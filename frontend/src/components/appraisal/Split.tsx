@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { myUserId, seesEverything } from "@/lib/permissions";
 import { Link } from "react-router-dom";
 import { Spinner } from "@heroui/react";
 import { CheckCircle2, Handshake, Hourglass, MessageSquareWarning, RotateCcw, Undo2 } from "lucide-react";
@@ -410,6 +411,7 @@ function RoundView({ r, onDone }: { r: Round; onDone: () => void }) {
 // Budget split (EL): the budget from the Finance Head (accept or negotiate), the department's appeals, and the split between
 // the EL's own hike, direct reports and the FLs; then each FL's proposal to approve, revise or reset.
 export default function Split() {
+    const admin = seesEverything();
     const [rounds, setRounds] = useState<Round[] | null>(null);
     const [pick, setPick] = useState(0);
     const load = useCallback(async () => {
@@ -420,7 +422,8 @@ export default function Split() {
     const r = rounds?.[pick];
     const todo = useMemo(() => (rounds ?? []).map((x) => (x.status === "BUDGET_WITH_EL" || x.status === "BUDGET_ACCEPTED" ? 1 : 0) + x.shares.filter((s) => s.status === "SUBMITTED").length), [rounds]);
     if (!rounds) return <div className="flex justify-center py-20"><Spinner /></div>;
-    if (!rounds.length || !r) return <Panel><p className="py-10 text-center text-sm text-ink-500">Nobody in the departments you lead has an appraisal yet.</p></Panel>;
+    if (!rounds.length || !r) return <Panel><p className="py-10 text-center text-sm text-ink-500">{admin ? "No department has an appraisal yet." : "Nobody in the departments you lead has an appraisal yet."}</p></Panel>;
+    const viewOnly = admin && r.el?.userId !== myUserId();
 
     return (
         <div className="flex flex-col gap-6">
@@ -428,7 +431,7 @@ export default function Split() {
                 <div className="flex flex-wrap gap-2">{rounds.map((x, i) => <Button key={`${x.departmentId}-${x.period}`} size="sm" variant={i === pick ? "solid" : "bordered"} color={i === pick ? "primary" : "default"} onPress={() => setPick(i)}>{x.department} · {periodLabel(x.period)}{todo[i] ? ` (${todo[i]})` : ""}</Button>)}</div>
             )}
             <div className="flex flex-wrap items-center justify-between gap-3">
-                <div><h2 className="text-2xl font-bold text-ink-900 dark:text-white">{r.department}</h2><p className="text-sm text-ink-500">{periodLabel(r.period)}</p></div>
+                <div><h2 className="text-2xl font-bold text-ink-900 dark:text-white">{r.department}</h2><p className="text-sm text-ink-500">{periodLabel(r.period)}{admin ? ` · EL: ${r.el?.name ?? "not set"}` : ""}</p></div>
                 <RoundChip status={r.status} />
             </div>
             <SummaryBar className="mb-0" items={[
@@ -437,6 +440,7 @@ export default function Split() {
                 { label: "Budget", value: r.elAcceptedAt ? inr(r.budget) : r.status === "BUDGET_WITH_EL" ? "Not accepted" : r.status === "BUDGET_NEGOTIATION" ? "Negotiating" : "Not set yet", hint: r.status === "BUDGET_WITH_EL" ? "Accept it in Budget discussion" : r.status === "BUDGET_NEGOTIATION" ? "With the Finance Head" : undefined },
                 { label: "FLs", value: r.shares.length || r.fls.length },
             ]} />
+            {viewOnly && <p className="border-l-2 border-brand-500 bg-brand-50/60 px-3 py-2 text-sm text-ink-700 dark:bg-brand-600/10 dark:text-ink-200">Admin view: you can see this department's budget and split; only its EL can change them.</p>}
             <RoundView key={`${r.departmentId}-${r.period}`} r={r} onDone={load} />
         </div>
     );

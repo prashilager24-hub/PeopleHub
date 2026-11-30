@@ -8,6 +8,8 @@ import PersonView from "@/components/appraisal/PersonView";
 import HrPostponements from "@/components/appraisal/HrPostponements";
 import PeopleSetup from "@/components/appraisal/PeopleSetup";
 import Overview from "@/components/appraisal/Overview";
+import EveryoneAppraisals from "@/components/appraisal/EveryoneAppraisals";
+import { seesEverything } from "@/lib/permissions";
 
 // Appraisal is a sidebar section after PMS. Each page is its own route; the section shows only the pages that
 // have something for this person (see /appraisal/availability). Requests go up, money comes down:
@@ -20,7 +22,7 @@ const Page = ({ title, subtitle, children }: { title: string; subtitle: string; 
     </div>
 );
 
-export const MyAppraisalPage = () => <Page title="My appraisal" subtitle="Your yearly appraisal: appeal for your hike, then see it and answer."><MyAppraisal /></Page>;
+export const MyAppraisalPage = () => <Page title="My appraisal" subtitle="Your yearly appraisal: appeal for your hike, then see it and answer.">{seesEverything() && <EveryoneAppraisals />}<MyAppraisal /></Page>;
 export const AppraisalDepartmentsPage = () => <Page title="Department budgets" subtitle="Every department's appeals. Set each department's budget once its appeals are in."><DepartmentBoard /></Page>;
 export const DepartmentDetailPage = () => <Page title="Department budget" subtitle="Every appeal in the department, the totals, and the budget you give its EL."><DepartmentDetail /></Page>;
 export const AppraisalOverviewPage = () => <Page title="Appraisal overview" subtitle="How the appraisal is going in every department: appeals, expectations, budgets and each department's split."><Overview /></Page>;

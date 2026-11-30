@@ -40,6 +40,14 @@ const me = (req: Request) => Number(req.user?.sub);
 const roleOf = (req: Request) => (req as Request & { appraisalRole?: number }).appraisalRole ?? Number(req.user?.role);
 const handler = (fn: (req: Request, res: Response) => Promise<unknown>) => (req: Request, res: Response, next: NextFunction) => { fn(req, res).catch(next); };
 const cycleId = (req: Request) => Number(req.params['cycleId']);
+/** Admin / Super Administrator: see every department's budget, every FL's team and every appraisal (view) */
+const seesAll = (req: Request) => svc.isAppraisalAdmin(roleOf(req));
+/** An Admin views every department's split but only the department's own EL changes it */
+const elOnly = (req: Request, _res: Response, next: NextFunction) => {
+  if (!seesAll(req)) return next();
+  flow.isElOf(me(req), Number(req.params['departmentId']))
+    .then((el) => next(el ? undefined : AppError.forbidden("Admins can view every department's budget split; only the department's EL can change it.")), next);
+};
 
 // ── Schemas ───────────────────────────────────────────────────────────────────────────────────────
 
@@ -106,6 +114,7 @@ router.all(SYNCED, (req, _res, next) => { svc.syncOpenCycles(req.method !== 'GET
 router.get('/finance-head', handler(async (_req, res) => { sendSuccess(res, await svc.financeHead()); }));
 router.get('/availability', handler(async (req, res) => { sendSuccess(res, await svc.availability(me(req), roleOf(req), (p, a) => has(req, p, a))); }));
 router.get('/my', page('appr_my'), handler(async (req, res) => { sendSuccess(res, await svc.myCycle(me(req), roleOf(req))); }));
+router.get('/all', handler(async (req, res) => { if (!seesAll(req)) throw AppError.forbidden('Only an Admin can see every appraisal'); sendSuccess(res, await svc.allCycles()); }));
 router.get('/hr', page('appr_hr'), handler(async (_req, res) => { sendSuccess(res, await svc.hrList()); }));
 router.get('/people', page('appr_setup'), handler(async (req, res) => { sendSuccess(res, await svc.people(roleOf(req))); }));
 // HR: saving the details is all it takes; the appraisal starts on its own when the person's April / October cycle is due
@@ -113,7 +122,7 @@ router.post('/people/bulk', page('appr_setup', 'update'), validate(People), hand
 router.put('/people/:userId', page('appr_setup', 'update'), validate(Person), handler(async (req, res) => { sendSuccess(res, await svc.updatePerson(me(req), roleOf(req), Number(req.params['userId']), req.body)); }));
 router.get('/cycles/:cycleId', handler(async (req, res) => { sendSuccess(res, await svc.cycleFor(cycleId(req), me(req), roleOf(req))); }));
 
-router.put('/cycles/:cycleId/self-review', page('appr_my'), validate(SelfReview), handler(async (req, res) => { await svc.saveSelfReview(cycleId(req), me(req), req.body); sendSuccess(res, true); }));
+router.put('/cycles/:cycleId/self-review', page('appr_my'), validate(SelfReview), handler(async (req, res) => { await svc.saveSelfReview(cycleId(req), me(req), req.body, seesAll(req)); sendSuccess(res, true); }));
 
 // Finance Head: every department of a period, one department's appeals, its budget with a reason
 const fin = (req: Request) => { if (!has(req, 'appr_departments')) throw AppError.forbidden('Only the Finance Head can see this'); };
@@ -134,16 +143,16 @@ router.get('/overview', validate(Period, 'query'), handler(async (req, res) => {
 }));
 
 // EL: the budget from the Finance Head, the split, the FL proposals to approve
-router.get('/split', page('appr_split'), handler(async (req, res) => { sendSuccess(res, await flow.elRounds(me(req))); }));
-router.put('/split/:departmentId/:period', page('appr_split', 'update'), validate(SplitBody), handler(async (req, res) => { const { departmentId, period } = deptPeriod(req); await flow.saveSplit(me(req), roleOf(req), departmentId, period, req.body); sendSuccess(res, true); }));
-router.put('/split/:departmentId/:period/budget-response', page('appr_split', 'update'), validate(BudgetResponse), handler(async (req, res) => { const { departmentId, period } = deptPeriod(req); await flow.respondBudget(me(req), roleOf(req), departmentId, period, req.body); sendSuccess(res, true); }));
-router.put('/split/:departmentId/:period/shares/:flUserId/approve', page('appr_split', 'update'), handler(async (req, res) => { const { departmentId, period } = deptPeriod(req); await flow.approveShare(me(req), roleOf(req), departmentId, period, Number(req.params['flUserId'])); sendSuccess(res, true); }));
-router.put('/split/:departmentId/:period/shares/:flUserId/revise', page('appr_split', 'update'), validate(Revise), handler(async (req, res) => { const { departmentId, period } = deptPeriod(req); await flow.reviseShare(me(req), roleOf(req), departmentId, period, Number(req.params['flUserId']), req.body.comment ?? ''); sendSuccess(res, true); }));
-router.put('/split/:departmentId/:period/reset', page('appr_split', 'update'), validate(Reset), handler(async (req, res) => { const { departmentId, period } = deptPeriod(req); await flow.resetSplit(me(req), roleOf(req), departmentId, period, req.body.comment); sendSuccess(res, true); }));
-router.put('/split/:departmentId/:period/direct/:cycleId', page('appr_split', 'update'), validate(DirectBody), handler(async (req, res) => { const { departmentId, period } = deptPeriod(req); await flow.offerDirect(me(req), roleOf(req), departmentId, period, Number(req.params['cycleId']), req.body.amount, req.body.reason ?? '', req.body.variable); sendSuccess(res, true); }));
+router.get('/split', page('appr_split'), handler(async (req, res) => { sendSuccess(res, await flow.elRounds(me(req), seesAll(req))); }));
+router.put('/split/:departmentId/:period', page('appr_split', 'update'), elOnly, validate(SplitBody), handler(async (req, res) => { const { departmentId, period } = deptPeriod(req); await flow.saveSplit(me(req), roleOf(req), departmentId, period, req.body); sendSuccess(res, true); }));
+router.put('/split/:departmentId/:period/budget-response', page('appr_split', 'update'), elOnly, validate(BudgetResponse), handler(async (req, res) => { const { departmentId, period } = deptPeriod(req); await flow.respondBudget(me(req), roleOf(req), departmentId, period, req.body); sendSuccess(res, true); }));
+router.put('/split/:departmentId/:period/shares/:flUserId/approve', page('appr_split', 'update'), elOnly, handler(async (req, res) => { const { departmentId, period } = deptPeriod(req); await flow.approveShare(me(req), roleOf(req), departmentId, period, Number(req.params['flUserId'])); sendSuccess(res, true); }));
+router.put('/split/:departmentId/:period/shares/:flUserId/revise', page('appr_split', 'update'), elOnly, validate(Revise), handler(async (req, res) => { const { departmentId, period } = deptPeriod(req); await flow.reviseShare(me(req), roleOf(req), departmentId, period, Number(req.params['flUserId']), req.body.comment ?? ''); sendSuccess(res, true); }));
+router.put('/split/:departmentId/:period/reset', page('appr_split', 'update'), elOnly, validate(Reset), handler(async (req, res) => { const { departmentId, period } = deptPeriod(req); await flow.resetSplit(me(req), roleOf(req), departmentId, period, req.body.comment); sendSuccess(res, true); }));
+router.put('/split/:departmentId/:period/direct/:cycleId', page('appr_split', 'update'), elOnly, validate(DirectBody), handler(async (req, res) => { const { departmentId, period } = deptPeriod(req); await flow.offerDirect(me(req), roleOf(req), departmentId, period, Number(req.params['cycleId']), req.body.amount, req.body.reason ?? '', req.body.variable); sendSuccess(res, true); }));
 
 // FL: the share from the EL, turned into hikes for the team and their own
-router.get('/allocation', page('appr_allocation'), handler(async (req, res) => { sendSuccess(res, { shares: await flow.flShares(me(req)), waiting: await flow.flWaiting(me(req)) }); }));
+router.get('/allocation', page('appr_allocation'), handler(async (req, res) => { sendSuccess(res, { shares: await flow.flShares(me(req), seesAll(req)), waiting: await flow.flWaiting(me(req), seesAll(req)) }); }));
 router.put('/allocation/:departmentId/:period', page('appr_allocation', 'update'), validate(AllocationBody), handler(async (req, res) => { const { departmentId, period } = deptPeriod(req); await flow.saveAllocation(me(req), departmentId, period, req.body); sendSuccess(res, true); }));
 
 // Designation / team requests: the FL forwards an Associate's / Intern's, the EL decides

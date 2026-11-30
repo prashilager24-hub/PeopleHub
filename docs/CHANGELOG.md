@@ -17,6 +17,51 @@ Summary: one or two lines on what and why.
 
 ---
 
+## 2026-11-30 — Appraisal: Admin / Super Admin see everything, with no cycle dates  (branch HRMS-Module-Update → main)
+Summary: in the Appraisal pages an Admin saw almost nothing. Each page loads the signed-in person's own part (their cycle, the departments they lead as EL, their team as FL), and Admins had no cycle. Now Admin and Super Administrator get both:
+- their own appraisal at any time, with no April / October dates
+- everyone's data on every page
+
+### Frontend
+- My Appraisal: Admins get **Everyone's appraisals** above their own (`components/appraisal/EveryoneAppraisals.tsx`):
+  - every person's appraisal in every cycle
+  - filter by cycle, search, status
+  - open anyone's appraisal page
+- Budget Split:
+  - Admins see every department that has appraisals, with its EL's name
+  - departments they don't lead show "Admin view: only its EL can change them"
+- Team Allocation: Admins see every FL's team budget and every FL still waiting, labelled with the FL's name.
+- `lib/permissions.ts`: `seesEverything()` (Admin or Super Administrator) and `myUserId()`. The sidebar uses `seesEverything()`.
+### Backend
+- `appraisal.service.ts`:
+  - **Admin's own appraisal:**
+    - `myCycle` starts one for Admin / Super Administrator at any time (even with date windows on), level Head / EL when none is set
+    - they can appeal any time (`employeeView` / `saveSelfReview` skip the date window for them)
+    - `departmentOf` returns no department for them, so their own appraisal never joins, or holds up, a department's budget round
+  - New `allCycles()`.
+- `appraisal.flow.ts`, with `all` = Admin / Super Administrator:
+  - `elRounds`: every department with appraisals
+  - `flShares`: every FL's share, with salaries visible to the Admin
+  - `flWaiting`: every waiting FL, with the FL's name
+- `appraisal.routes.ts`:
+  - new `GET /appraisal/all`, for Admin / Super Admin only
+  - the split / allocation loaders pass `all` for them
+  - the six Budget Split write routes refuse an Admin on a department they don't lead (`elOnly`): Admins view other departments; the EL changes them
+- Change Requests and HR Postponements already listed everyone's for Admins (unchanged).
+### Database
+- none
+### Env / config
+- none
+### Notes
+- Tested: new Admin appraisal checks 24/25. The one "failure" was the test itself: Admin is the EL of four departments, so the name shows as EL in the Overview. Their own appraisals are confirmed outside every round. Also:
+  - test appraisals removed
+  - HRMS 82/82
+  - backend tsc clean, frontend builds
+- An Admin's own appeal has no department, so nobody budgets it. It is there so Admins can see and try every My Appraisal feature.
+- On local data, Budget Split / Team Allocation have little to show until a department has finished appealing and the Finance Head has set its budget.
+
+---
+
 ## 2026-11-30 — EPA Review back to a plain module page (Excel upload removed)  (branch HRMS-Module-Update → main)
 Summary: EPA Review was meant to be a module like the other People Hub pages, not an EPA Excel upload. The upload, the Excel reader, the `/epa` API and the EPA tables are removed. EPA Review stays in People Hub → PMS, below Target & Goals, as a module page with sample data. The Admin / Super Admin "see every module" change from the previous entry stays.
 

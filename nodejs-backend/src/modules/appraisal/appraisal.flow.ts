@@ -377,10 +377,11 @@ export async function respondBudget(actor: number, appRole: number, departmentId
 }
 
 /** The rounds of the departments this person leads, newest first */
-export async function elRounds(userId: number) {
+/** The EL's departments; `all` (Admin / Super Admin): every department that has appraisals, to view */
+export async function elRounds(userId: number, all = false) {
   const [rows] = await pool.query<Row[]>(
-    `SELECT DISTINCT c.DepartmentID, ${D('c.PeriodStart', 'P')} FROM AppraisalCycle c JOIN Department d ON d.DepartmentID = c.DepartmentID
-      WHERE d.ExecutiveLeaderID = ? AND d.IsDepartmentArchived = 0 AND c.PeriodStart IS NOT NULL ORDER BY P DESC LIMIT 6`, [userId]);
+    `SELECT DISTINCT c.DepartmentID, ${D('c.PeriodStart', 'P')}, d.DepartmentName FROM AppraisalCycle c JOIN Department d ON d.DepartmentID = c.DepartmentID
+      WHERE ${all ? '1 = 1' : 'd.ExecutiveLeaderID = ?'} AND d.IsDepartmentArchived = 0 AND c.PeriodStart IS NOT NULL ORDER BY P DESC, d.DepartmentName LIMIT ${all ? 200 : 6}`, all ? [] : [userId]);
   const out: Round[] = [];
   for (const r of rows) out.push(await loadRound(pool, r['DepartmentID'] as number, r['P'] as string));
   return out;
@@ -577,33 +578,43 @@ export async function offerDirect(actor: number, appRole: number, departmentId: 
 
 // ── FL: allocate the share ───────────────────────────────────────────────────────────────────────
 
-export async function flShares(userId: number) {
+/** The FL's team budgets; `all` (Admin / Super Admin): every FL's, to view */
+export async function flShares(userId: number, all = false) {
   const [rows] = await pool.query<Row[]>(
-    `SELECT r.DepartmentID, ${D('r.PeriodStart', 'P')} FROM AppraisalShare s JOIN AppraisalRound r ON r.RoundID = s.RoundID
-      WHERE s.FlUserID = ? AND s.Status <> 'PLANNED' ORDER BY r.PeriodStart DESC LIMIT 6`, [userId]);
+    `SELECT r.DepartmentID, ${D('r.PeriodStart', 'P')}, s.FlUserID FROM AppraisalShare s JOIN AppraisalRound r ON r.RoundID = s.RoundID
+      WHERE ${all ? '1 = 1' : 's.FlUserID = ?'} AND s.Status <> 'PLANNED' ORDER BY r.PeriodStart DESC, r.DepartmentID LIMIT ${all ? 300 : 6}`, all ? [] : [userId]);
   const out = [];
+  const rounds = new Map<string, Round>();
   for (const x of rows) {
-    const r = await loadRound(pool, x['DepartmentID'] as number, x['P'] as string);
-    const share = r.shares.find((s) => s.flUserId === userId)!;
+    const key = `${x['DepartmentID']}|${x['P']}`;
+    const r = rounds.get(key) ?? await loadRound(pool, x['DepartmentID'] as number, x['P'] as string);
+    rounds.set(key, r);
+    const fl = Number(x['FlUserID']);
+    const share = r.shares.find((s) => s.flUserId === fl);
+    if (!share) continue;
     out.push({
       roundId: r.roundId, departmentId: r.departmentId, department: r.department, period: r.period, el: r.el, share,
-      // the FL sees their team's appeals and hikes, not their salaries
-      people: r.people.filter((p) => p.flUserId === userId).map((p) => ({ ...p, currentAnnualCtc: p.userId === userId ? p.currentAnnualCtc : null, own: p.source === 'FL_OWN', stage: stageOf(p, r) })),
+      // the FL sees their team's appeals and hikes, not their salaries (an Admin viewing sees them)
+      people: r.people.filter((p) => p.flUserId === fl).map((p) => ({ ...p, currentAnnualCtc: all || p.userId === userId ? p.currentAnnualCtc : null, own: p.source === 'FL_OWN', stage: stageOf(p, r) })),
     });
   }
   return out;
 }
 
 /** Waiting for a share: the FL is in a round whose EL has not sent the split yet */
-export async function flWaiting(userId: number) {
+/** `all` (Admin / Super Admin): every FL still waiting for their share, to view */
+export async function flWaiting(userId: number, all = false) {
   const [rows] = await pool.query<Row[]>(
     `SELECT DISTINCT c.DepartmentID, ${D('c.PeriodStart', 'P')} FROM AppraisalCycle c
-      WHERE (c.Assessor1UserID = ? OR c.UserID = ?) AND c.DepartmentID IS NOT NULL AND c.PeriodStart IS NOT NULL ORDER BY P DESC LIMIT 4`, [userId, userId]);
+      WHERE ${all ? '1 = 1' : '(c.Assessor1UserID = ? OR c.UserID = ?)'} AND c.DepartmentID IS NOT NULL AND c.PeriodStart IS NOT NULL ORDER BY P DESC LIMIT ${all ? 200 : 4}`, all ? [] : [userId, userId]);
   const out = [];
   for (const x of rows) {
     const r = await loadRound(pool, x['DepartmentID'] as number, x['P'] as string);
-    if (!r.fls.some((f) => f.userId === userId) || r.elSentAt) continue;
-    out.push({ department: r.department, period: r.period, status: r.status, el: r.el, team: r.people.filter((p) => p.flUserId === userId).length, submitted: r.people.filter((p) => p.flUserId === userId && p.status !== 'EMPLOYEE_OPEN').length });
+    if (r.elSentAt) continue;
+    for (const f of r.fls) {
+      if (!all && f.userId !== userId) continue;
+      out.push({ department: r.department, period: r.period, status: r.status, el: r.el, fl: { userId: f.userId, name: f.name }, team: r.people.filter((p) => p.flUserId === f.userId).length, submitted: r.people.filter((p) => p.flUserId === f.userId && p.status !== 'EMPLOYEE_OPEN').length });
+    }
   }
   return out;
 }

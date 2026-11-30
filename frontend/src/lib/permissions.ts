@@ -30,6 +30,26 @@ export function isAdminUser(): boolean {
     }
 }
 
+/** Admin or Super Administrator: every module shows, and pages list everyone's data (from /access/me isSuperAdmin) */
+export function seesEverything(): boolean {
+    if (isAdminUser()) return true;
+    try {
+        return JSON.parse(localStorage.getItem("roles") || "{}").isSuperAdmin === true;
+    } catch {
+        return false;
+    }
+}
+
+/** The signed-in user's id */
+export function myUserId(): number {
+    try {
+        const u = JSON.parse(localStorage.getItem("authUserLD") || "{}");
+        return Number(u.userID ?? u.userId) || 0;
+    } catch {
+        return 0;
+    }
+}
+
 /** Where the app opens after sign-in (and the logo goes): People Hub's PMS Dashboard, or the Taskly dashboard for anyone without it */
 export function homePath(): string {
     return hasModuleAccess("hub_dashboard_pms") ? "/hub/dashboard/pms" : "/dashboard";

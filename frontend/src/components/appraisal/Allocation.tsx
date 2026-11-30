@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { seesEverything } from "@/lib/permissions";
 import { Link } from "react-router-dom";
 import { Spinner } from "@heroui/react";
 import { Hourglass, Send, Undo2 } from "lucide-react";
@@ -124,6 +125,7 @@ function ShareCard({ s, onDone }: { s: FlShare; onDone: () => void }) {
 
 // Team allocation (FL): the share the EL gave, turned into a hike for each team member and the FL's own, sent to the EL.
 export default function Allocation() {
+    const admin = seesEverything();
     const [data, setData] = useState<{ shares: FlShare[]; waiting: FlWaiting[] } | null>(null);
     const [pick, setPick] = useState(0);
     const load = useCallback(async () => {
@@ -137,18 +139,18 @@ export default function Allocation() {
     return (
         <div className="flex flex-col gap-6">
             {data.waiting.map((w) => (
-                <Panel key={`${w.department}-${w.period}`} title={`${w.department} · ${periodLabel(w.period)}`}>
+                <Panel key={`${w.department}-${w.period}-${w.fl?.userId ?? ""}`} title={`${admin && w.fl ? `${w.fl.name} · ` : ""}${w.department} · ${periodLabel(w.period)}`}>
                     <div className="flex flex-col gap-4">
                         <div className="flex items-start gap-3">
                             <span className="flex h-10 w-10 shrink-0 items-center justify-center bg-brand-50 text-brand-600 dark:bg-brand-600/10"><Hourglass size={18} /></span>
-                            <div><p className="text-base font-bold text-ink-900 dark:text-white">Your team's appraisal is in progress</p><p className="text-sm text-ink-500">We will let you know soon.</p></div>
+                            <div><p className="text-base font-bold text-ink-900 dark:text-white">{admin && w.fl ? `${w.fl.name}'s team appraisal is in progress` : "Your team's appraisal is in progress"}</p><p className="text-sm text-ink-500">We will let you know soon.</p></div>
                         </div>
                         <SummaryBar className="mb-0" items={[{ label: "In your team (and you)", value: w.team }, { label: "Appeals in", value: `${w.submitted} / ${w.team}` }]} />
                     </div>
                 </Panel>
             ))}
-            {data.shares.length > 1 && <div className="flex flex-wrap gap-2">{data.shares.map((x, i) => <Button key={x.roundId} size="sm" variant={i === pick ? "solid" : "bordered"} color={i === pick ? "primary" : "default"} onPress={() => setPick(i)}>{x.department} · {periodLabel(x.period)}</Button>)}</div>}
-            {s ? <ShareCard key={`${s.roundId}-${s.share.status}`} s={s} onDone={load} /> : !data.waiting.length && <Panel><p className="py-10 text-center text-sm text-ink-500">You have no team budget yet.</p></Panel>}
+            {data.shares.length > 1 && <div className="flex flex-wrap gap-2">{data.shares.map((x, i) => <Button key={x.roundId} size="sm" variant={i === pick ? "solid" : "bordered"} color={i === pick ? "primary" : "default"} onPress={() => setPick(i)}>{admin ? `${x.share.name} · ` : ""}{x.department} · {periodLabel(x.period)}</Button>)}</div>}
+            {s ? <ShareCard key={`${s.roundId}-${s.share.status}`} s={s} onDone={load} /> : !data.waiting.length && <Panel><p className="py-10 text-center text-sm text-ink-500">{admin ? "No FL has a team budget yet." : "You have no team budget yet."}</p></Panel>}
         </div>
     );
 }

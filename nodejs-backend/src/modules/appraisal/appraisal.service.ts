@@ -256,17 +256,17 @@ function requestsOf(full: FullCycle, source: flow.Source | null) {
 const mayReject = (src: flow.Source | null) => src === null || src === 'FL_TEAM' || src === 'EL_DIRECT';
 const legacyStage = (s: Status): flow.Stage => (s === 'EMPLOYEE_OPEN' ? 'APPEAL_OPEN' : s);
 
-function employeeView(full: FullCycle, ctx: Ctx) {
+function employeeView(full: FullCycle, ctx: Ctx, anyTime = false) {
   const c = full.cycle;
   const src = ctx?.person.source ?? null;
   const out = c.status === 'OFFERED' || c.status === 'ACCEPTED' || c.status === 'POSTPONED';
   return {
-    role: 'EMPLOYEE' as const, timed: TIMED, today: todayIST(),
+    role: 'EMPLOYEE' as const, timed: TIMED && !anyTime, today: todayIST(),
     cycle: { ...c, currentAnnualCtc: c.currentAnnualCtc },
     stage: ctx?.stage ?? legacyStage(c.status), department: ctx?.round.department ?? null,
     route: { source: src, fl: ctx?.fl ?? null, el: ctx?.round.el ?? null },
     can: {
-      appeal: c.status === 'EMPLOYEE_OPEN' && (!TIMED || todayIST() <= c.employeeWindowEnd),
+      appeal: c.status === 'EMPLOYEE_OPEN' && (!TIMED || anyTime || todayIST() <= c.employeeWindowEnd),
       respond: c.status === 'OFFERED', reject: c.status === 'OFFERED' && mayReject(src), ask: true,
     },
     self: full.self, expected: full.expected, target: full.target, pms: full.pms, slots: full.slots,
@@ -277,14 +277,30 @@ function employeeView(full: FullCycle, ctx: Ctx) {
   };
 }
 
+/** Admin (role 1) and the Super Administrator: their own appraisal any time (no April / October dates), outside any department's budget */
+export const isAppraisalAdmin = (appRole: number) => appRole === 1 || appRole === OVERVIEW_ROLE;
+
 export async function myCycle(userId: number, appRole: number) {
-  if (appRole === OVERVIEW_ROLE) return null;
+  const admin = isAppraisalAdmin(appRole);
   const [rows] = await pool.execute<Row[]>('SELECT CycleID FROM AppraisalCycle WHERE UserID = ? ORDER BY CycleStartDate DESC, CycleID DESC', [userId]);
-  const id = (rows[0]?.['CycleID'] as number | undefined) ?? (!TIMED ? (await startForTesting(userId)) ?? undefined : undefined);
+  const id = (rows[0]?.['CycleID'] as number | undefined) ?? (!TIMED || admin ? (await startForTesting(userId, admin)) ?? undefined : undefined);
   if (!id) return null;
   await syncOpenCycles(true);
   const full = await loadFull(id);
-  return full ? employeeView(full, await flow.contextOf(id)) : null;
+  return full ? employeeView(full, await flow.contextOf(id), admin) : null;
+}
+
+/** Admin / Super Admin: every appraisal, newest first, to open any of them (My Appraisal → Everyone's appraisals) */
+export async function allCycles() {
+  const [rows] = await pool.query<Row[]>(
+    `SELECT c.CycleID, c.UserID, u.UserName, u.EmployeeID, c.Status, c.EmployeeLevel, ${D('c.CycleStartDate', 'Start')}, d.DepartmentName,
+            (SELECT SubmittedAt FROM AppraisalReview r WHERE r.CycleID = c.CycleID AND r.ReviewerRole = 'SELF') AS Appealed
+       FROM AppraisalCycle c JOIN Users u ON u.UserID = c.UserID LEFT JOIN Department d ON d.DepartmentID = c.DepartmentID
+      ORDER BY c.CycleStartDate DESC, u.UserName LIMIT 1000`);
+  return rows.map((r) => ({
+    cycleId: Number(r['CycleID']), userId: Number(r['UserID']), name: String(r['UserName']), employeeId: r['EmployeeID'] ?? null,
+    status: r['Status'] as Status, level: r['EmployeeLevel'] as EmployeeLevel, start: String(r['Start']), department: r['DepartmentName'] ?? null, appealed: !!r['Appealed'],
+  }));
 }
 
 /** One person's appraisal for the people who decide it: their FL, their EL, the Finance Head (and Admins) */
@@ -292,7 +308,7 @@ export async function cycleFor(cycleId: number, userId: number, appRole: number)
   const full = await loadFull(cycleId);
   if (!full) throw AppError.notFound('Appraisal not found');
   const ctx = await flow.contextOf(cycleId);
-  if (full.cycle.userId === userId) return employeeView(full, ctx);
+  if (full.cycle.userId === userId) return employeeView(full, ctx, isAppraisalAdmin(appRole));
   const isEl = ctx?.round.el?.userId === userId;
   const isFl = !!ctx && ctx.person.flUserId === userId;
   const named = full.cycle.assessor1?.userId === userId || full.cycle.assessor2?.userId === userId;
@@ -340,12 +356,12 @@ export async function requestsInbox(userId: number, appRole: number) {
  * flow can be tried by every user without HR setting them up first. Level comes from HR's setup, else from the role.
  * With windows on this never runs: cycles start from HR's details and the April / October dates.
  */
-async function startForTesting(userId: number): Promise<number | null> {
+async function startForTesting(userId: number, admin = false): Promise<number | null> {
   const [rows] = await pool.execute<Row[]>(
-    `SELECT UserID, RoleID, EmployeeLevel, CurrentAnnualCtc, ${D('DateOfJoining', 'Joined')} FROM Users WHERE UserID = ? AND UserStatus = 1 AND IsUserArchived = 0 AND RoleID <> 1`, [userId]);
+    `SELECT UserID, RoleID, EmployeeLevel, CurrentAnnualCtc, ${D('DateOfJoining', 'Joined')} FROM Users WHERE UserID = ? AND UserStatus = 1 AND IsUserArchived = 0 ${admin ? '' : 'AND RoleID <> 1'}`, [userId]);
   const u = rows[0];
   if (!u) return null;
-  const level: EmployeeLevel = (u['EmployeeLevel'] as EmployeeLevel | null) ?? ({ el: 'HEAD_EL', fl: 'MANAGER' } as Record<string, EmployeeLevel>)[levelOf(u['RoleID'] as number)] ?? 'ASSOCIATE';
+  const level: EmployeeLevel = (u['EmployeeLevel'] as EmployeeLevel | null) ?? ({ el: 'HEAD_EL', fl: 'MANAGER', admin: 'HEAD_EL' } as Record<string, EmployeeLevel>)[levelOf(u['RoleID'] as number)] ?? (admin ? 'HEAD_EL' : 'ASSOCIATE');
   const today = todayIST();
   const due = u['Joined'] ? currentCycleStart(cycleMonthOf(u['Joined'] as string), today) : null;
   // no joining date yet: the period running today, so the whole department lands in the same round
@@ -404,13 +420,13 @@ async function putHike(c: Conn, cycleId: number, kind: 'EXPECTED' | 'TARGET' | '
     [cycleId, kind, by, s.annualAmount, s.fixed, s.variable, s.variablePct, s.override, actor]);
 }
 
-export async function saveSelfReview(cycleId: number, userId: number, input: SelfReviewInput) {
+export async function saveSelfReview(cycleId: number, userId: number, input: SelfReviewInput, anyTime = false) {
   const round = await tx(async (c) => {
     const cy = await lock(c, cycleId);
     if (cy.userId !== userId) throw AppError.forbidden('Only the employee can fill the self review');
     const today = todayIST();
     // status and date must both say open
-    if (cy.status !== 'EMPLOYEE_OPEN' || (TIMED && today > cy.empEnd)) throw AppError.conflict(CLOSED);
+    if (cy.status !== 'EMPLOYEE_OPEN' || (TIMED && !anyTime && today > cy.empEnd)) throw AppError.conflict(CLOSED);
     if (input.submit && (input.expectedHike == null || input.targetHike == null)) throw new AppError('Enter your expected and target hike before you submit', 422);
 
     const [old] = await c.execute<Row[]>("SELECT SubmittedAt FROM AppraisalReview WHERE CycleID = ? AND ReviewerRole = 'SELF'", [cycleId]);
@@ -588,6 +604,9 @@ export interface Appraisee { UserID: number; EmployeeLevel: EmployeeLevel; Curre
  * own hike sits in their own department's budget), then the first; someone in none falls back to a department they lead.
  */
 async function departmentOf(db: Db, userId: number): Promise<number | null> {
+  // Admin / Super Administrator: their own appraisal is personal, never part of a department's budget round
+  const [adm] = await db.execute<Row[]>("SELECT 1 FROM Users u LEFT JOIN AMRole r ON r.RoleID = u.RoleID WHERE u.UserID = ? AND (u.RoleID = 1 OR r.UserType = 'SUPER_ADMIN')", [userId]);
+  if (adm.length) return null;
   const [d] = await db.execute<Row[]>(
     `SELECT COALESCE((SELECT du.DepartmentID FROM DepartmentUser du JOIN Department d ON d.DepartmentID = du.DepartmentID
                        WHERE du.UserID = ? AND d.IsDepartmentArchived = 0 ORDER BY (d.ExecutiveLeaderID <=> ?) DESC, du.DepartmentID LIMIT 1),

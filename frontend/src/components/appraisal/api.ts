@@ -86,7 +86,9 @@ export interface BoardRow { departmentId: number; department: string; el: Person
     /** When something last happened in the department this cycle (appeal, budget step, split, proposal, answer) */
     lastActivity: string | null }
 export interface FlShare { roundId: number; departmentId: number; department: string; period: string; el: Person | null; share: Share; people: (RoundPerson & { own: boolean; stage: Stage })[] }
-export interface FlWaiting { department: string; period: string; status: RoundStatus; el: Person | null; team: number; submitted: number }
+export interface FlWaiting { department: string; period: string; status: RoundStatus; el: Person | null; fl?: Person; team: number; submitted: number }
+/** Admin: every appraisal (My Appraisal → Everyone's appraisals) */
+export interface CycleListItem { cycleId: number; userId: number; name: string; employeeId: string | null; status: Status; level: Level; start: string; department: string | null; appealed: boolean }
 export interface InboxItem { cycleId: number; name: string; level: Level; department: string | null; role: PersonView["role"]; source: Source | null; fl: Person | null; approved: Money | null; requests: ChangeRequest[]; can: { forward: boolean; decide: boolean } }
 
 /** HR list: the person, the cycle and the decision only */
@@ -129,6 +131,7 @@ export const errorText = (err: any, fallback = "Something went wrong.") => {
 export const appraisalApi = {
     availability: () => unwrap<Availability>(axios.get(`${BASE}/availability`)),
     my: () => unwrap<MyView | null>(axios.get(`${BASE}/my`)),
+    all: () => unwrap<CycleListItem[]>(axios.get(`${BASE}/all`)),
     cycle: (id: number) => unwrap<PersonView | MyView>(axios.get(`${BASE}/cycles/${id}`)),
     appeal: (id: number, body: AppealBody) => axios.put(`${BASE}/cycles/${id}/self-review`, body),
     accept: (id: number, request?: { newDesignation?: string; designationComment?: string; newTeam?: string; teamComment?: string }) => axios.post(`${BASE}/cycles/${id}/respond`, { decision: "ACCEPT", request }),

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import axios from "axios";
 import { showOnboarding } from "@/lib/onboarding";
-import { homePath, isAdminUser } from "@/lib/permissions";
+import { homePath, seesEverything } from "@/lib/permissions";
 import { appraisalApi, type Availability } from "@/components/appraisal/api";
 import { NAV as HUB_NAV, FLAT_NAV as HUB_FLAT, hubGroupAccess, hubPageAccess } from "@/peoplehub/nav";
 import {
@@ -209,7 +209,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, toggleSidebar, current
   }, []);
 
   // Admin / Super Admin see every module in the menu, whether or not it applies to them (e.g. My Appraisal, team pages)
-  const seesAll = isAdminUser() || readJson("roles")?.isSuperAdmin === true;
+  const seesAll = seesEverything();
   const hasAccess = (module: string, permission = "read") => seesAll || rolePermissions?.[module]?.includes(permission);
 
   // Appraisal follows each person's cycle: ask the server what is open for them whenever they move to another page
