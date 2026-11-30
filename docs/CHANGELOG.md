@@ -17,6 +17,97 @@ Summary: one or two lines on what and why.
 
 ---
 
+## ▶ PRODUCTION: what to do after `git pull` (read this first)
+
+**Covers** every change on `main` after **b1703bd** (2026-11-27, MariaDB server fixes), up to the latest entry below:
+- Talent Acquisition
+- HRMS module
+- security fixes
+- EPA Review module
+- Admin sees everything in Appraisal
+- clean-up and new folder structure
+
+Every step is safe to run again: if the server already has some of this, the same steps still work.
+
+**1. Back up the database first.** The migrations add tables and columns, and drop the two unused `Epa*` tables.
+```bash
+mysqldump -u <user> -p utilization > ~/backup-utilization-$(date +%F).sql
+```
+
+**2. Pull.** The server must have no local edits. Before, server-only fixes were lost on every pull.
+```bash
+cd <repo>
+git status                 # must be clean; if not: git stash (and tell the team what was there)
+git pull origin main
+```
+
+**3. Backend: install packages, migrate, restart**
+```bash
+cd nodejs-backend
+npm install                # new: multer, googleapis, pdf-parse, pdfjs-dist, tesseract.js, @napi-rs/canvas
+                           # removed: ioredis, rate-limit-redis, supertest
+npm run db:migrate         # migrate.ts now lives in src/database/ (the npm script already points there)
+```
+
+`db:migrate` should list some or all of the files below, then say `Migrations applied.` (or `Database is up to date.` on a re-run):
+
+| Migration | Purpose |
+|---|---|
+| `030_open_roles` … `037_application_interview_stage` | Talent Acquisition |
+| `037a_application_source_notes` | adds `JobApplications.source` / `internal_notes` only if missing; this is what makes 038 work |
+| `038_application_sourced_fields` … `044_backfill_round_statuses` | Talent Acquisition |
+| `045_hrms` | 13 `Hrms*` tables, leave types, HRMS settings, HRMS page access for roles |
+| `047_epa_review_module` | EPA Review page access; drops `EpaQuarter` / `EpaUpload` if they exist |
+
+- If it stops with **"Move these to src/database/migrations"**, someone added a `.sql` file in the old `src/config/migrations`. Move it, then run again.
+- Everything is MariaDB 10.11 safe (no MySQL-only SQL, exact table-name case).
+
+Then **restart the backend** (however it runs on the server: pm2 / systemd / `npm run dev`). This is required, because new packages and moved files need a fresh start.
+
+**4. Frontend: install packages, restart**
+```bash
+cd ../frontend
+npm install                # added: @internationalized/date; removed: unused @heroui/* parts, clsx, line-clamp
+```
+Then **restart the frontend** (`npm run dev` behind nginx, or `npm run build` if it serves `dist/`). This is required: many files moved, and a running Vite keeps the old paths.
+
+**5. nginx: only if nginx serves the built frontend (`dist/`) instead of the Vite dev server.** Add a pass-through for uploaded resumes / JDs:
+```nginx
+location /uploads/ { proxy_pass http://127.0.0.1:8080; }
+```
+With the Vite dev server, nothing is needed: `vite.config.ts` already proxies `/uploads`.
+
+**6. Env (`nodejs-backend/.env`):** nothing new is required.
+- Optional, for e-mails:
+  - `SMTP_HOST`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`: HRMS welcome / resignation mails, careers mails
+  - `TA_EMAIL`: Talent team inbox
+- Optional: `CDN_USERNAME` / `CDN_API_KEY` (resume storage) and `GOOGLE_*` (Meet links). Without them, resumes are stored on the server's disk.
+- `REDIS_URL` is no longer read; leaving it there is harmless.
+- **The sign-in code `000000` no longer works**: that backdoor is removed. Use the real code from the e-mail (or the dev log, if SMTP is not set).
+
+**7. Check that it works**
+- `curl http://localhost:8080/health` returns `{"status":"ok"…}`.
+- Sign in, then check:
+  - People Hub → HRMS → Leave and Attendance open with data.
+  - People Hub → PMS shows Worklog, Target & Goals and EPA Review.
+- Sign in as Admin. The menu shows every module, and Appraisal → My Appraisal shows **Everyone's appraisals**.
+- Sign in as Super Admin. Talent Acquisition → Applicants opens; a normal employee gets "no access" there.
+- Run `npm run db:migrate` again. It says `Database is up to date.`
+
+**First-day set-up for HR (in the app, not the server)**
+- Leave → Leave Admin → Holidays: add this year's holidays. The list starts empty, and leave counts skip holidays.
+- The probation feedback questions are a default set, until HR's own template is shared.
+
+**Rollback**
+```bash
+git checkout b1703bd
+cd nodejs-backend && npm install
+cd ../frontend && npm install
+```
+Restart both. Then, only if needed, restore the backup from step 1. HRMS has an undo script: `nodejs-backend/src/database/migrations/down/045_hrms.down.sql`.
+
+---
+
 ## 2026-11-30 — Folder and file structure arranged  (branch HRMS-Module-Update)
 Summary: files moved into one clear place each, with consistent names. Only file locations, names and import paths changed; no behaviour changed. The layout and its rules are in **`docs/PROJECT_STRUCTURE.md`**.
 
