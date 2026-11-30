@@ -9,6 +9,8 @@ import { subscribeToPush } from "../lib/pushClient";
 import { SIGN_OUT_MESSAGES, saveSession } from "../lib/session";
 import { getTheme, setTheme, type Theme } from "../lib/theme";
 import { homePath } from "@/lib/permissions";
+import { GeoError, getLocation, watchPermission, type GeoFix, type GeoProblem } from "@/lib/geo";
+import { LocationHelp, LocationStatus } from "@/components/auth/LocationHelp";
 
 // Sign-in (requirements AUTH-01 – AUTH-11): password → emailed code → (first time) theme → app.
 // Split screen in the TapMind CRM style: editorial hero on the left, the form on the right.
@@ -41,7 +43,7 @@ const STEP_EYEBROW: Record<Step, string> = {
 };
 
 const errorMessage = (err: any, fallback: string) =>
-  err?.response?.data?.errors?.code?.[0] ?? err?.response?.data?.message ?? fallback;
+  err?.response?.data?.errors?.code?.[0] ?? (err?.response?.data?.errors?.location ? "Allow location access to sign in." : null) ?? err?.response?.data?.message ?? fallback;
 
 const FIELD =
   "h-12 w-full border border-white/10 bg-white/[0.03] px-4 text-sm text-white placeholder:text-ink-500 outline-none transition-colors " +
@@ -112,6 +114,12 @@ export default function LoginPage() {
   const [resendIn, setResendIn] = useState(0);
   const [resendsLeft, setResendsLeft] = useState(3);
 
+  // Geo location: required to sign in (sent with the password and with the code)
+  const [geo, setGeo] = useState<{ fix: GeoFix; at: number } | null>(null);
+  const [geoProblem, setGeoProblem] = useState<GeoProblem | null>(null);
+  const [geoBusy, setGeoBusy] = useState(false);
+  const [geoAsk, setGeoAsk] = useState(true); // the browser has not been asked yet
+
   const [forgetEmail, setForgetEmail] = useState("");
   const [chosenTheme, setChosenTheme] = useState<Theme>(getTheme());
   const [pendingUser, setPendingUser] = useState<any>(null);
@@ -119,6 +127,34 @@ export default function LoginPage() {
   useEffect(() => {
     if (localStorage.getItem("authUserLD")) navigate(homePath());
   }, []);
+
+  // Location: read it straight away when already allowed; hear when the permission changes
+  useEffect(() => {
+    let stop = () => undefined as void;
+    watchPermission((st) => {
+      if (st === "granted") { setGeoAsk(false); setGeoProblem(null); readLocation(); }
+      else if (st === "denied") { setGeoAsk(false); setGeoProblem("DENIED"); }
+      else setGeoAsk(true);
+    }).then((f) => { stop = f; });
+    return () => stop();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /** A location reading for sign-in (a reading under 2 minutes old is reused); null when it is off */
+  const readLocation = async (): Promise<GeoFix | null> => {
+    if (geo && Date.now() - geo.at < 120000) return geo.fix;
+    setGeoBusy(true);
+    try {
+      const fix = await getLocation();
+      setGeo({ fix, at: Date.now() }); setGeoProblem(null); setGeoAsk(false);
+      return fix;
+    } catch (e) {
+      setGeoProblem(e instanceof GeoError ? e.problem : "UNAVAILABLE"); setGeoAsk(false);
+      return null;
+    } finally {
+      setGeoBusy(false);
+    }
+  };
+  const geoState = geoBusy ? "checking" : geoProblem ? "off" : geo ? "on" : "needed";
 
   // Resend countdown
   useEffect(() => {
@@ -137,8 +173,10 @@ export default function LoginPage() {
     e.preventDefault();
     setIsLoading(true);
     setError("");
+    const location = await readLocation();
+    if (!location) { setIsLoading(false); return; }
     try {
-      const { data } = await axios.post(`${API}/authenticate`, { username: email, password, keepSignedIn });
+      const { data } = await axios.post(`${API}/authenticate`, { username: email, password, keepSignedIn, location });
       if (data.token && data.otpRequired === false) {
         await completeSignIn(data);
         return;
@@ -185,8 +223,10 @@ export default function LoginPage() {
     if (!challenge || value.length !== 6 || isLoading) return;
     setIsLoading(true);
     setError("");
+    const location = await readLocation();
+    if (!location) { setIsLoading(false); return; }
     try {
-      const { data } = await axios.post(`${API}/authenticate/verify-otp`, { challengeId: challenge.challengeId, code: value });
+      const { data } = await axios.post(`${API}/authenticate/verify-otp`, { challengeId: challenge.challengeId, code: value, location });
       await completeSignIn(data);
     } catch (err: any) {
       setCode("");
@@ -312,10 +352,17 @@ export default function LoginPage() {
                 </p>
               </div>
 
-              <Button type="submit" color="primary" size="lg" className="h-13 w-full" isLoading={isLoading}
-                endContent={!isLoading && <ArrowRight size={16} />}>
-                Sign in
-              </Button>
+              {geoProblem ? (
+                <LocationHelp problem={geoProblem} busy={geoBusy} onRetry={readLocation} />
+              ) : (
+                <div className="flex flex-col gap-3">
+                  <Button type="submit" color="primary" size="lg" className="h-13 w-full" isLoading={isLoading || geoBusy}
+                    endContent={!isLoading && !geoBusy && <ArrowRight size={16} />}>
+                    {geoBusy && !isLoading ? "Getting your location…" : "Sign in"}
+                  </Button>
+                  <LocationStatus state={geoAsk && !geo && !geoBusy ? "needed" : geoState} accuracy={geo?.fix.accuracy} />
+                </div>
+              )}
 
               {import.meta.env.DEV && (
                 <div className="text-center">
@@ -352,8 +399,9 @@ export default function LoginPage() {
                   Development only — email is not configured. Your code is <span className="font-bold tracking-pw text-white">{challenge.devOtp}</span>.
                 </p>
               )}
+              {geoProblem && <LocationHelp problem={geoProblem} busy={geoBusy} onRetry={readLocation} />}
               <Button type="submit" color="primary" size="lg" className="h-13 w-full" isLoading={isLoading}
-                isDisabled={code.length !== 6} endContent={!isLoading && <ArrowRight size={16} />}>
+                isDisabled={code.length !== 6 || !!geoProblem} endContent={!isLoading && <ArrowRight size={16} />}>
                 Verify & sign in
               </Button>
               <div className="flex items-center justify-between">

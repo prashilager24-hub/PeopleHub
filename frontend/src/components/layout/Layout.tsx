@@ -3,6 +3,7 @@ import { Sidebar } from "@/components/layout/Sidebar";
 import { Topbar } from "@/components/layout/Topbar";
 import SwitchedUserBanner from "@/components/layout/SwitchedUserBanner";
 import ForcePasswordChange from "@/components/auth/ForcePasswordChange";
+import LocationGuard from "@/components/layout/LocationGuard";
 import { useEffect, useState } from "react";
 import axios from "axios";
 import { useLocation } from "react-router-dom";
@@ -68,6 +69,8 @@ export default function Layout({ children }) {
                     {children}
                     {/* signed in with a temporary password: must set their own before anything else */}
                     <ForcePasswordChange />
+                    {/* location must stay on while signed in: reports it every few minutes, blocks the app while it is off */}
+                    <LocationGuard />
                     </div>
                 </main>
 

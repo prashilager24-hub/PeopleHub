@@ -10,6 +10,7 @@ import {
   PenLine,
   BarChart3,
   Bell,
+  MapPinned,
   Building2,
   GitPullRequestArrow,
   LayoutGrid,
@@ -126,6 +127,7 @@ export const MENU: MenuItem[] = [
       { icon: ShieldCheck, label: "Access Management", href: "access-management", module: "accessmgmt" },
       { icon: Building2, label: "Department Management", href: "departments", module: "deptmgmt", prefix: true },
       { icon: Bell, label: "Notifications", href: "notifications", module: "notifications" },
+      { icon: MapPinned, label: "User Locations", href: "user-locations", module: "userLocations" },
     ],
   },
   // HR Experience: the onboarding and engagement surveys. Support: queries to HR. (The pages keep their /support/… links.)

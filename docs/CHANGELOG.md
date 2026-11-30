@@ -61,6 +61,9 @@ npm run db:migrate         # migrate.ts now lives in src/database/ (the npm scri
 | `048_pms_entry_documents` | Target & Goals supporting documents (`PmsEntryDocument`) |
 | `049_epa_review` | EPA Review comments and feedback per quarter (`EpaReview`) |
 | `050_variable_pay_top_slab_100` | Variable Pay policy: a PMS score of 100% or more pays 100% (was "at the score, up to 120%") |
+| `051_geo_location` | Geo location: location / device time / clock drift columns on `AuthEvent` and `UserSession` |
+
+**Geo location needs HTTPS:** browsers give the location only on `https://` pages (and `localhost`). Signing in is not possible without it, so the site must be served over HTTPS before this goes live.
 
 **nginx upload size (needed for Target & Goals documents, up to 50 MB each):** in the nginx server block that proxies the API, set `client_max_body_size 60m;` and run `sudo nginx -t && sudo systemctl reload nginx`. The backend saves the files in `nodejs-backend/uploads/pms-docs`; keep `uploads/` in backups.
 
@@ -112,6 +115,43 @@ cd ../frontend && npm install
 Restart both. Then, only if needed, restore the backup from step 1. HRMS has an undo script: `nodejs-backend/src/database/migrations/down/045_hrms.down.sql`.
 
 ---
+
+## 2026-11-30 — Geo location: required to sign in, Active logs, Admin → User Locations  (branch HRMS-Module-Update)
+Summary:
+- **Sign-in needs location.** The browser asks for it when you click Sign in. If it is blocked or the device's location service is off, sign-in is not possible: the page says exactly what is wrong and gives the steps for this browser and system (Chrome / Edge / Firefox / Safari; Windows / macOS / Android / iOS), with Try again. The server refuses a sign-in without a location too (password step and code step).
+- **Recorded:** with every sign-in event and session: IP, latitude / longitude with accuracy, the device's own time and time zone, and how far the device clock is from the server's.
+- **While signed in:** the app reports the location every 5 minutes and when the tab comes back into view. If location is turned off or blocked, Taskly is covered by a "Turn on your location" screen (steps, Try again, Sign out) until it is back. Logged as events: Location turned off, Location turned on, and Location or network changed (moved more than 1 km, or a new IP).
+- **My profile → Active logs** (was "Activity log"): sessions and events now show Location (coordinates, accuracy, map link), IP, Device and Device time (warns when the device clock is more than 5 minutes off), plus "now" location / IP for the open session.
+- **Admin → User Locations** (new Access Management module `userLocations`; Admin / Super Admin have it):
+  - Cards: online now, signed in, location off, signed in today, IP addresses today, failed sign-ins today.
+  - **Users:** status (Online / Signed in · idle / Offline, plus Location off), last seen, location, IP, device, device time, and Active logs per person. Filters, search, refresh every minute, Excel.
+  - **Recent activity:** everyone's sign-in and location events (24 h / 7 days / 30 days; sign-ins / failed / location).
+- No outside service is used: places are shown as coordinates with an OpenStreetMap link (no city names).
+
+### Frontend
+- `lib/geo.ts` (new): location reading, permission watch, browser / system detection.
+- `components/auth/LocationHelp.tsx` (new): turn-on-location help and status line.
+- `components/layout/LocationGuard.tsx` (new, in `Layout`): reporting and the blocking screen.
+- `components/common/GeoCells.tsx` (new): location / device time cells.
+- `pages/login.tsx`: location step. `pages/profile.tsx`: Active logs. `pages/userLocations.tsx` (new), route `/user-locations`, Admin menu "User Locations".
+### Backend
+- `modules/auth/geo.ts` (new): `GeoSchema`, clock drift, distance.
+- `auth.schema.ts`: `location` required on `/authenticate` and `/authenticate/verify-otp`. `session.service.ts`: stores it on `AuthEvent` / `UserSession`.
+- `modules/activity` (new, `/activity`): `POST /ping`; `GET /users` and `GET /events` (module `userLocations`).
+- `profile.service.ts`: Active logs data; a `userLocations` admin can open anyone's profile activity. `access/catalog.ts`: `userLocations` module.
+### Database
+- `051_geo_location.sql` (undo: `down/051_geo_location.down.sql`). Run `npm run db:migrate`.
+### Env / config
+- **HTTPS is required** for the browser to give the location (see the PRODUCTION note above).
+### Notes
+- Checked (local, appraisal.emp2):
+  - Sign-in without a location or with bad coordinates is refused ("Allow location access to sign in"), on both steps. With a location it works, and the session and events store the location, IP, device time and time zone.
+  - Ping: a 120 km move logs one Location changed; off logged once, then on; the last location is updated.
+  - An employee gets 403 on User Locations; no sign-in gives 401.
+  - The User Locations queries run (status, cards, events).
+  - Frontend builds; backend tsc clean; unit tests 37/37.
+- **Breaking for other clients:** any script or app that calls `/authenticate` must now send `location`.
+- Production: `npm run db:migrate` (applies 051), restart both. HTTPS must be on. Give the `User Locations` module to anyone besides Admins who should see it (Access Management).
 
 ## 2026-11-30 — Variable Pay: 100% at a score of 100% or more; above 120% apply for Performance Bonus  (branch HRMS-Module-Update)
 Summary:

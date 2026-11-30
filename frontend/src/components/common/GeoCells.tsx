@@ -1,0 +1,53 @@
+import { AlertTriangle, ExternalLink, MapPin } from "lucide-react";
+
+/** Pieces for showing where and when someone used Taskly (My profile → Active logs, Admin → User Locations) */
+export interface GeoPoint { lat: number; lng: number; accuracy: number | null }
+
+/** "Chrome on Windows" */
+export function deviceName(ua: string | null): string {
+  if (!ua) return "—";
+  const b = /Edg\//.test(ua) ? "Edge" : /OPR\//.test(ua) ? "Opera" : /Firefox\//.test(ua) ? "Firefox" : /Chrome\//.test(ua) ? "Chrome" : /Safari\//.test(ua) ? "Safari" : "Browser";
+  const o = /Windows/.test(ua) ? "Windows" : /Android/.test(ua) ? "Android" : /iPhone|iPad/.test(ua) ? "iOS" : /Mac OS/.test(ua) ? "macOS" : /Linux/.test(ua) ? "Linux" : "";
+  return o ? `${b} on ${o}` : b;
+}
+
+export const mapUrl = (p: GeoPoint) => `https://www.openstreetmap.org/?mlat=${p.lat}&mlon=${p.lng}#map=16/${p.lat}/${p.lng}`;
+export const accuracyText = (m: number | null) => (m == null ? "" : m < 1000 ? `±${m} m` : `±${(m / 1000).toFixed(1)} km`);
+export const coordText = (p: GeoPoint) => `${p.lat.toFixed(5)}, ${p.lng.toFixed(5)}`;
+
+/** Coordinates, accuracy and a link to the map */
+export function LocationCell({ loc, off }: { loc: GeoPoint | null; off?: boolean }) {
+  if (off) return <span className="inline-flex items-center gap-1 text-xs font-semibold text-amber-600 dark:text-amber-400"><AlertTriangle size={12} />Location off</span>;
+  if (!loc) return <span className="text-ink-400">—</span>;
+  return (
+    <div className="flex flex-col">
+      <a href={mapUrl(loc)} target="_blank" rel="noopener noreferrer" title="Open on the map" className="inline-flex items-center gap-1 font-mono text-xs text-ink-800 hover:text-brand-600 dark:text-ink-100">
+        <MapPin size={12} className="shrink-0 text-brand-600" />{coordText(loc)}<ExternalLink size={11} className="shrink-0 opacity-60" />
+      </a>
+      {loc.accuracy != null && <span className={`text-[11px] ${loc.accuracy > 1000 ? "text-amber-600 dark:text-amber-400" : "text-ink-500"}`}>{accuracyText(loc.accuracy)}{loc.accuracy > 1000 ? " · approximate" : ""}</span>}
+    </div>
+  );
+}
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+/** The device's own clock as it reported it (not converted), e.g. "30 Nov 2026, 5:45 PM" + "GMT+05:30" */
+function deviceClock(iso: string) {
+  const m = iso.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::\d{2})?([+-]\d{2}:\d{2}|Z)?/);
+  if (!m) return { when: iso, offset: "" };
+  const h = Number(m[4]);
+  return { when: `${Number(m[3])} ${MONTHS[Number(m[2]) - 1]} ${m[1]}, ${h % 12 || 12}:${m[5]} ${h < 12 ? "AM" : "PM"}`, offset: m[6] ? (m[6] === "Z" ? "GMT" : `GMT${m[6]}`) : "" };
+}
+const skewText = (s: number) => { const a = Math.abs(s); const t = a < 3600 ? `${Math.round(a / 60)} min` : a < 86400 ? `${(a / 3600).toFixed(1)} h` : `${Math.round(a / 86400)} days`; return `${t} ${s > 0 ? "ahead" : "behind"}`; };
+
+/** Device time and time zone; warns when the device clock is more than 5 minutes off */
+export function DeviceTimeCell({ time, zone, skewSec }: { time: string | null; zone: string | null; skewSec?: number | null }) {
+  if (!time) return <span className="text-ink-400">—</span>;
+  const c = deviceClock(time);
+  return (
+    <div className="flex flex-col whitespace-nowrap">
+      <span className="text-xs text-ink-800 dark:text-ink-100">{c.when}</span>
+      <span className="text-[11px] text-ink-500">{[zone, c.offset].filter(Boolean).join(" · ")}</span>
+      {skewSec != null && Math.abs(skewSec) > 300 && <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-600 dark:text-amber-400"><AlertTriangle size={11} />Clock {skewText(skewSec)}</span>}
+    </div>
+  );
+}

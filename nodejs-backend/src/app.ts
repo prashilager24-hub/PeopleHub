@@ -30,6 +30,7 @@ import adminRouter, { adminTicketsRouter, positionsRouter } from './modules/admi
 import reportsRouter from './modules/reports/reports.routes';
 import targetGoalsRouter from './modules/reports/targetGoals.routes';
 import epaRouter from './modules/epa/epa.routes';
+import activityRouter from './modules/activity/activity.routes';
 import variablePayRouter from './modules/variablePay/variablePay.routes';
 import hrmsRouter from './modules/hrms/hrms.routes';
 import metaRouter from './modules/users/meta.routes';
@@ -184,6 +185,7 @@ app.use(`${BASE}`, adminRouter);
 // People Hub → PMS → Target & Goals and the PMS Dashboard (every signed-in user; scoped to self / team / company)
 app.use(`${BASE}/target-goals`, targetGoalsRouter);
 app.use(`${BASE}/epa`, epaRouter); // PMS → EPA Review
+app.use(`${BASE}/activity`, activityRouter); // geo location while signed in; Admin → User Locations
 // People Hub → Variable Pay (requests up the A1 / A2 / Finance Head chain, based on the PMS score)
 app.use(`${BASE}/variable-pay`, variablePayRouter);
 app.use(`${BASE}/hrms`, hrmsRouter);

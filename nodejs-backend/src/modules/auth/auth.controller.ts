@@ -1,11 +1,12 @@
 import { Request, Response, NextFunction } from 'express';
+import { geoFrom } from './geo';
 import * as authService from './auth.service';
 import { sendSuccess } from '../../utils/response';
 
 // Login, role lookup and user switch keep the Java response shapes (flat /
 // { status, statusCode, message, response }) because the frontend reads them
 // directly — they intentionally bypass sendSuccess().
-const clientOf = (req: Request) => ({ ip: req.ip ?? null, userAgent: req.get('user-agent') ?? null });
+const clientOf = (req: Request) => ({ ip: req.ip ?? null, userAgent: req.get('user-agent') ?? null, geo: geoFrom(req.body) });
 
 export async function loginHandler(req: Request, res: Response, next: NextFunction) {
   try {

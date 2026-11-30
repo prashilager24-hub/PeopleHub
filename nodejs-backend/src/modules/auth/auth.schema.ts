@@ -1,15 +1,18 @@
 import { z } from 'zod';
 import { USER_ROLES } from '../access/userTypes';
+import { GeoSchema } from './geo';
 
 export const LoginSchema = z.object({
   username: z.string().min(1, 'username is required'),
   password: z.string().min(1, 'password is required'),
   keepSignedIn: z.boolean().optional(), // 7-day session instead of 1 day, kept across browser restarts
+  location: GeoSchema, // the browser location: signing in is not possible without it
 });
 
 export const VerifyOtpSchema = z.object({
   challengeId: z.string().uuid(),
   code: z.string().regex(/^[0-9]{6}$/, 'Enter the 6-digit code'),
+  location: GeoSchema,
 });
 
 export const ResendOtpSchema = z.object({

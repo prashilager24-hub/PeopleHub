@@ -34,6 +34,7 @@ export const CATALOG: ModuleDef[] = [
       { id: 'accessmgmt', label: 'Access Management', description: 'Roles, users, departments and sign-in security' },
       { id: 'deptmgmt', label: 'Departments', description: 'Primary and sub departments' },
       { id: 'notifications', label: 'Notifications', description: 'Send notifications to departments, roles or people' },
+      { id: 'userLocations', label: 'User Locations', description: 'Who is online, where they signed in from (location, IP, device, device time) and the sign-in / location events' },
     ],
   },
   {
