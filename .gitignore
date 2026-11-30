@@ -42,3 +42,6 @@ coverage/
 # Schema migrations are code, unlike DB dumps
 !nodejs-backend/src/config/migrations/*.sql
 !nodejs-backend/src/config/migrations/down/*.sql
+
+# ── Uploaded files (resumes, JDs) saved by the backend when the CDN is not configured ──
+nodejs-backend/uploads/

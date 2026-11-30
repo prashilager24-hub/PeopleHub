@@ -17,6 +17,54 @@ Summary: one or two lines on what and why.
 
 ---
 
+## 2026-11-30 — Security fixes after merging Talent Acquisition  (branch HRMS-Module-Update → main)
+Summary: a review after the merge found security gaps and a broken migration in the Talent Acquisition code. They are fixed here. Talent pages work as before for people who have access to them.
+
+### Frontend
+- Talent pages (`OpenRoles.tsx`, `InterviewTracker.tsx`, `InterviewStages.tsx`): resume / JD links no longer point at `http://localhost:8080`, which did not work on the server. They now use the same site: `/uploads/...`.
+- `vite.config.ts`: `/uploads` is proxied to the backend, like `/api`.
+- `HubShell.tsx`: Open Roles, Applicants, Upload Applicants and Interview Tracker are real pages, so the "sample data" bar is gone from them.
+### Backend
+- **Removed a sign-in backdoor** (`auth/session.service.ts`): with `NODE_ENV=development` (as on the dev server), the one-time code `000000` was always accepted, skipping the second sign-in step.
+- **Talent APIs now check Access Management**; before, any signed-in employee could read every applicant's personal data and change or delete roles.
+  - `/open-roles`: listing needs read on any Talent page. Create / update / delete need that action on Open Roles.
+  - `/applications`: by method (read / create / update) on the applicant pages: Applicants, Upload Applicants, Interview Tracker, Applicants Database.
+  - `/talent-logs`: read on any Talent page.
+  - New helpers `requireAnyModule` and `requireByMethod` in `middlewares/permission.ts`.
+- **Public careers form** (`POST /api/apply`):
+  - rate limit: 10 per hour per IP in production (`publicFormLimiter`)
+  - length limits on every field
+  - LinkedIn / portfolio links must be `http(s)`
+  - the service keeps only `http(s)` links for staff edits too
+- **Emails** (`talent/mail.service.ts`):
+  - every value is HTML-escaped (applicants could put HTML or links into the emails sent to the talent team)
+  - links only if `http(s)`
+  - the resume is attached only from our CDN or our uploads folder
+- **Uploaded resumes / JDs**:
+  - random 128-bit file names, locally (`talent/localUpload.ts`) and on the CDN; they were timestamps, so anyone could guess them
+  - only `/uploads/resumes` and `/uploads/jd` are served, with no folder listing
+  - no more `Access-Control-Allow-Origin: *` or removed frame protection
+  - CDN content type set from the file extension
+- Resume parsing no longer prints resume text (personal data) to the server log.
+- **OCR for scanned resumes**: pdfjs-dist v6 has no `legacy/build/pdf.js`, so OCR always failed. It now loads `pdf.mjs`, which was tested rendering a PDF.
+- `npm run build` (tsc) is clean again: types for `pdf-parse` (`src/types/pdf-parse.d.ts`) and the pdfjs render call.
+- Access catalog: new `hub_talent_upload_applicants` page permission. Talent labels match the menu: Applicants, Interview Tracker, Applicants Database.
+### Database
+- New **`037a_application_source_notes.sql`**: adds `JobApplications.source` and `internal_notes`. The code uses them, but no migration created them, so `038` failed on any fresh database. Each column is added only when missing, so it is a no-op where they already exist.
+- `config/migrate.ts` runs every file on one connection, so a migration can use session variables / PREPARE.
+- Run `npm run db:migrate`.
+### Env / config
+- `.gitignore`: `nodejs-backend/uploads/` (applicant resumes must never be committed).
+- On the server, if nginx serves the frontend build instead of Vite, it must also proxy `/uploads/` to the backend.
+### Notes
+- Resumes already uploaded keep their old (timestamp) names.
+- Tested:
+  - HRMS end-to-end: 82/82
+  - new Talent security checks: 20/20 (employee 403, super admin 200, public form limits, random names, no listing, no CORS *)
+- `frontend/.../InterviewStages.tsx` has an unused `quickMove` function (unfinished drag-to-move); left for its author.
+
+---
+
 ## 2026-11-30 — HRMS module, sidebar order, old Java backend removed  (branch HRMS-Module-Update → main)
 Summary: HRMS in People Hub is now real (it was sample data), built from the HRMS sheet of PeopleHub.xlsx. It covers leave, attendance, probation, exit (F&F), onboarding, documents, team change, org chart, reports and the HRMS dashboard. The sidebar order is now PMS → Appraisal → Variable Pay → Growth & Rewards. The unused Java `backend/` folder is deleted. Includes main's Talent Acquisition work (merged in).
 

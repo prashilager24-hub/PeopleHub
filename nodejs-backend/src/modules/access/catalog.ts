@@ -123,10 +123,11 @@ export const CATALOG: ModuleDef[] = [
   },
   {
     id: 'hubg_talent_acquisition', label: 'People Hub: Talent Acquisition', description: 'The Talent Acquisition section of the People Hub menu; each page below is its own permission', children: [
-      { id: 'hub_talent_open_roles', label: 'Open Roles', description: 'People Hub page (sample data for now)' },
-      { id: 'hub_talent_interview_tracker', label: 'Interview Tracker', description: 'People Hub page (sample data for now)' },
-      { id: 'hub_talent_interview_stages', label: 'Interview Stages', description: 'People Hub page (sample data for now)' },
-      { id: 'hub_talent_employee_database', label: 'Employee Database', description: 'People Hub page (sample data for now)' },
+      { id: 'hub_talent_open_roles', label: 'Open Roles', description: 'Open roles (also shown on the careers website); create / update / delete to manage them' },
+      { id: 'hub_talent_interview_tracker', label: 'Applicants', description: 'Every applicant with their details, resume and history; update to edit them' },
+      { id: 'hub_talent_upload_applicants', label: 'Upload Applicants', description: 'Add applicants by hand or from a resume; create to add' },
+      { id: 'hub_talent_interview_stages', label: 'Interview Tracker', description: 'Move applicants through screening, interview rounds and offer; update to move them' },
+      { id: 'hub_talent_employee_database', label: 'Applicants Database', description: 'Search all applicants (read only)' },
       { id: 'hub_talent_offer_letter', label: 'Offer Letter Generation', description: 'People Hub page (sample data for now)' },
       { id: 'hub_talent_new_hire', label: 'New Hire Notification', description: 'People Hub page (sample data for now)' },
     ],

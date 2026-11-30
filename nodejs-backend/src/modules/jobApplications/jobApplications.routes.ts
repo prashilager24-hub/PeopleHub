@@ -1,5 +1,4 @@
 import path from 'path';
-import fs from 'fs';
 import type mysql from 'mysql2/promise';
 import { Router, Request, Response, NextFunction } from 'express';
 import cors from 'cors';
@@ -10,6 +9,7 @@ import * as svc from './jobApplications.service';
 import { addLog, getLogs } from '../talent/talentLogs.service';
 import { sendApplicationEmails, sendInterviewScheduleEmail } from '../talent/mail.service';
 import { uploadToCDN, cdnConfigured } from '../talent/cdn.service';
+import { saveLocalUpload } from '../talent/localUpload';
 import { createMeetEvent, googleConfigured } from '../talent/google.service';
 import pdfParse from 'pdf-parse';
 
@@ -50,22 +50,24 @@ function handleUpload(field: string) {
   };
 }
 
+// Public form: every field has a length limit (the columns' sizes) and links must be http(s)
+const webUrl = z.string().trim().max(500).url().refine((u) => /^https?:\/\//i.test(u), 'Must start with http:// or https://');
 const ApplySchema = z.object({
   openRoleId: z.coerce.number().int().positive().optional(),
-  roleTitle: z.string().min(1),
-  fullName: z.string().min(1),
-  email: z.string().email(),
-  phone: z.string().min(1),
-  currentLocation: z.string().optional(),
-  currentCompany: z.string().optional(),
-  currentDesignation: z.string().optional(),
-  totalExperience: z.string().optional(),
-  currentCtc: z.string().optional(),
-  expectedCtc: z.string().optional(),
-  noticePeriod: z.string().optional(),
-  linkedinUrl: z.string().url().optional().or(z.literal('')),
-  portfolioUrl: z.string().url().optional().or(z.literal('')),
-  coverNote: z.string().optional(),
+  roleTitle: z.string().trim().min(1).max(200),
+  fullName: z.string().trim().min(1).max(200),
+  email: z.string().trim().max(255).email(),
+  phone: z.string().trim().min(1).max(20),
+  currentLocation: z.string().trim().max(100).optional(),
+  currentCompany: z.string().trim().max(200).optional(),
+  currentDesignation: z.string().trim().max(200).optional(),
+  totalExperience: z.string().trim().max(20).optional(),
+  currentCtc: z.string().trim().max(50).optional(),
+  expectedCtc: z.string().trim().max(50).optional(),
+  noticePeriod: z.string().trim().max(50).optional(),
+  linkedinUrl: webUrl.optional().or(z.literal('')),
+  portfolioUrl: webUrl.optional().or(z.literal('')),
+  coverNote: z.string().max(5000).optional(),
 });
 
 // ── Public router (no auth, wide CORS) ───────────────────────────────────────
@@ -92,11 +94,7 @@ publicApplicationsRouter.post('/', handleUpload('resume'), async (req: Request, 
       }
     }
     if (!usedCdn) {
-      const uploadDir = path.join(__dirname, '..', '..', '..', 'uploads', 'resumes');
-      if (!fs.existsSync(uploadDir)) fs.mkdirSync(uploadDir, { recursive: true });
-      const filename = `resume-${Date.now()}${path.extname(req.file.originalname)}`;
-      fs.writeFileSync(path.join(uploadDir, filename), req.file.buffer);
-      resumePath = `/uploads/resumes/${filename}`;
+      resumePath = saveLocalUpload('resumes', req.file!);
     }
   }
   const application = await svc.submitApplication({ ...parsed.data, resumePath });
@@ -135,7 +133,6 @@ adminApplicationsRouter.post('/parse-resume', handleUpload('resume'), async (req
   try {
     const pdfData = await pdfParse(req.file.buffer);
     const raw = pdfData.text ?? '';
-    console.log('[parse-resume] raw text (first 1000 chars):\n', raw.slice(0, 1000));
 
     // Image-based / scanned PDF — fall back to OCR
     let ocrUsed = false;
@@ -296,7 +293,6 @@ adminApplicationsRouter.post('/parse-resume', handleUpload('resume'), async (req
     const parseWarning = emptyCount >= 8
       ? 'Could not extract enough data from this PDF — please fill in the fields manually.'
       : undefined;
-    console.log('[parse-resume] extracted:', result);
     res.json({ success: true, ...(parseWarning ? { parseWarning } : {}), ...(ocrUsed ? { ocrUsed: true } : {}), data: result });
   } catch (err) {
     console.error('[parse-resume] error:', (err as Error)?.message ?? err);
@@ -333,11 +329,7 @@ adminApplicationsRouter.post('/upload-applicant', handleUpload('resume'), async 
       } catch { /* fall through */ }
     }
     if (!resumePath) {
-      const uploadDir = path.join(__dirname, '..', '..', '..', 'uploads', 'resumes');
-      if (!fs.existsSync(uploadDir)) fs.mkdirSync(uploadDir, { recursive: true });
-      const filename = `resume-${Date.now()}${path.extname(req.file.originalname)}`;
-      fs.writeFileSync(path.join(uploadDir, filename), req.file.buffer);
-      resumePath = `/uploads/resumes/${filename}`;
+      resumePath = saveLocalUpload('resumes', req.file!);
     }
   }
 

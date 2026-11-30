@@ -1,5 +1,4 @@
 import path from 'path';
-import fs from 'fs';
 import { Router, Request, Response, NextFunction } from 'express';
 import cors from 'cors';
 import multer from 'multer';
@@ -7,6 +6,7 @@ import { z } from 'zod';
 import * as svc from './openRoles.service';
 import { addLog, getLogs } from '../talent/talentLogs.service';
 import { uploadToCDN, cdnConfigured } from '../talent/cdn.service';
+import { saveLocalUpload } from '../talent/localUpload';
 
 const ALLOWED_EXTS = ['.pdf', '.doc', '.docx'];
 const MAX_SIZE_MB = 10;
@@ -55,11 +55,7 @@ async function handleJdUpload(file: Express.Multer.File): Promise<string> {
       // fall through to local disk
     }
   }
-  const uploadDir = path.join(__dirname, '..', '..', '..', 'uploads', 'jd');
-  if (!fs.existsSync(uploadDir)) fs.mkdirSync(uploadDir, { recursive: true });
-  const filename = `jd-${Date.now()}${path.extname(file.originalname)}`;
-  fs.writeFileSync(path.join(uploadDir, filename), file.buffer);
-  return `/uploads/jd/${filename}`;
+  return saveLocalUpload('jd', file);
 }
 
 const CreateSchema = z.object({

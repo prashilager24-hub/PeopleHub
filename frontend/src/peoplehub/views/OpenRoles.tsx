@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import axios from "axios";
 import { Plus, X, Activity, Briefcase, Users, Clock, User, FileText, Download, ExternalLink } from "lucide-react";
 
-const FILES_BASE = "http://localhost:8080";
+// Uploaded files (/uploads/...) are served by the backend through the same site (Vite proxy locally, nginx on the server)
+const FILES_BASE = "";
 
 function JdViewer({ jdPath, roleId, onUpdated }: { jdPath?: string | null; roleId?: number; onUpdated?: (newPath: string) => void }) {
   const [blobUrl, setBlobUrl] = useState<string | null>(null);

@@ -5,7 +5,7 @@ import pinoHttp from 'pino-http';
 import { env } from './config/env';
 import { logger } from './config/logger';
 import { requestId } from './middlewares/requestId';
-import { apiLimiter } from './middlewares/rateLimiter';
+import { apiLimiter, publicFormLimiter } from './middlewares/rateLimiter';
 import { errorHandler, notFoundHandler } from './middlewares/errorHandler';
 
 // Route imports
@@ -15,7 +15,7 @@ import deptMgmtRouter from './modules/deptmgmt/deptmgmt.routes';
 import notificationsRouter from './modules/notifications/notifications.routes';
 import appraisalRouter from './modules/appraisal/appraisal.routes';
 import { authenticate } from './middlewares/auth';
-import { guardWrites } from './middlewares/permission';
+import { guardWrites, requireAnyModule, requireByMethod } from './middlewares/permission';
 import { departmentsRouter, primaryDepartmentsRouter } from './modules/departments/departments.routes';
 import tasksRouter from './modules/tasks/tasks.routes';
 import goalsRouter from './modules/goals/goals.routes';
@@ -79,12 +79,12 @@ app.use(
 // ── Rate limiting ─────────────────────────────────────────────────────────────
 app.use(apiLimiter);
 
-// ── Static: uploaded files (resumes, JDs) — no frame restrictions so PDF embeds work ──
-app.use('/uploads', (_req, res, next) => {
-  res.removeHeader('X-Frame-Options');
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  next();
-}, express.static(path.join(__dirname, '..', 'uploads')));
+// ── Static: uploaded resumes and JDs (local fallback when the CDN is not configured) ──
+// Only these two folders; file names are random (not guessable); no directory listing. People Hub opens them through
+// the same site (Vite proxy / nginx), so the default same-origin framing rule still lets the PDF preview work.
+const UPLOADS = path.join(__dirname, '..', 'uploads');
+app.use('/uploads/resumes', express.static(path.join(UPLOADS, 'resumes'), { index: false, dotfiles: 'deny' }));
+app.use('/uploads/jd', express.static(path.join(UPLOADS, 'jd'), { index: false, dotfiles: 'deny' }));
 
 // ── Health check ──────────────────────────────────────────────────────────────
 app.get('/health', (_req, res) => {
@@ -197,17 +197,21 @@ app.use('/api/users', usersRouter);
 // ── Open Roles ────────────────────────────────────────────────────────────────
 // Public (no auth, wide CORS): GET /api/open-roles — for external TapMind website
 // Authenticated: /t2.0/.../open-roles — for People Hub admin panel
+// People Hub: each call needs the matching Talent page permission (Access Management). Every Talent page lists roles;
+// only Open Roles may create / change / delete them.
+const TALENT_PAGES = ['hub_talent_open_roles', 'hub_talent_interview_tracker', 'hub_talent_upload_applicants', 'hub_talent_interview_stages', 'hub_talent_employee_database'];
+const APPLICANT_PAGES = TALENT_PAGES.filter((m) => m !== 'hub_talent_open_roles');
 app.use('/api/open-roles', publicOpenRolesRouter);
-app.use(`${BASE}/open-roles`, authenticate, adminOpenRolesRouter);
+app.use(`${BASE}/open-roles`, authenticate, (req, res, next) => (req.method === 'GET' ? requireAnyModule(TALENT_PAGES)(req, res, next) : requireByMethod(['hub_talent_open_roles'])(req, res, next)), adminOpenRolesRouter);
 
 // ── Job Applications ──────────────────────────────────────────────────────────
 // Public: POST /api/apply — candidates submit from the TapMind careers website
 // Authenticated: /t2.0/.../applications — People Hub interview tracker
-app.use('/api/apply', publicApplicationsRouter);
-app.use(`${BASE}/applications`, authenticate, adminApplicationsRouter);
+app.use('/api/apply', publicFormLimiter, publicApplicationsRouter);
+app.use(`${BASE}/applications`, authenticate, requireByMethod(APPLICANT_PAGES), adminApplicationsRouter);
 
 // ── Combined talent activity log (all entities, recent first) ─────────────────
-app.get(`${BASE}/talent-logs`, authenticate, async (_req, res) => {
+app.get(`${BASE}/talent-logs`, authenticate, requireAnyModule(TALENT_PAGES), async (_req, res) => {
   const data = await getRecentAll(60);
   res.json({ success: true, data });
 });

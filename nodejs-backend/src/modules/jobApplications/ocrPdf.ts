@@ -2,13 +2,17 @@ import { createCanvas } from '@napi-rs/canvas';
 import { createWorker } from 'tesseract.js';
 import { logger } from '../../config/logger';
 
+// eslint-disable-next-line @typescript-eslint/no-implied-eval
+type RenderParams = Parameters<import('pdfjs-dist').PDFPageProxy['render']>[0];
+const importEsm = new Function('specifier', 'return import(specifier)') as (specifier: string) => Promise<unknown>;
+
 // Render every page of a PDF buffer to PNG buffers using pdfjs-dist + @napi-rs/canvas
 async function pdfToImages(buffer: Buffer): Promise<Buffer[]> {
-  // pdfjs-dist must be loaded as CJS in tsx environment
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const pdfjs = require('pdfjs-dist/legacy/build/pdf.js') as typeof import('pdfjs-dist');
+  // pdfjs-dist v6 ships ES modules only (legacy/build/pdf.mjs is the Node build). A real import() is needed: tsc
+  // (module commonjs) would turn a plain import() into require().
+  const pdfjs = (await importEsm('pdfjs-dist/legacy/build/pdf.mjs')) as typeof import('pdfjs-dist');
 
-  const doc = await pdfjs.getDocument({ data: new Uint8Array(buffer), useWorkerFetch: false, isEvalSupported: false }).promise;
+  const doc = await pdfjs.getDocument({ data: new Uint8Array(buffer), useWorkerFetch: false, isEvalSupported: false } as Parameters<typeof pdfjs.getDocument>[0]).promise;
   const images: Buffer[] = [];
   const SCALE = 2.5; // higher = better OCR accuracy, slower
 
@@ -23,9 +27,10 @@ async function pdfToImages(buffer: Buffer): Promise<Buffer[]> {
     ctx.fillRect(0, 0, canvas.width, canvas.height);
 
     await page.render({
-      canvasContext: ctx as unknown as CanvasRenderingContext2D,
+      canvas: canvas as unknown as RenderParams["canvas"],
+      canvasContext: ctx as unknown as RenderParams["canvasContext"],
       viewport,
-    }).promise;
+    } as RenderParams).promise;
 
     images.push(canvas.toBuffer('image/png'));
   }

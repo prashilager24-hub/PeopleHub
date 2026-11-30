@@ -43,7 +43,8 @@ function ActivityLog({ entityId, refreshKey }: { entityId: number; refreshKey: n
 }
 
 const BASE = "/t2.0/authentificationUtilization/applications";
-const FILES_BASE = "http://localhost:8080";
+// Uploaded files (/uploads/...) are served by the backend through the same site (Vite proxy locally, nginx on the server)
+const FILES_BASE = "";
 
 const STAGES = [
   { value: "NEW",         label: "New",         dot: "#38bdf8", ring: "ring-sky-400",     pill: "bg-sky-100 text-sky-700 dark:bg-sky-500/20 dark:text-sky-300" },

@@ -27,6 +27,12 @@ export default defineConfig({
         changeOrigin: true,
         secure: false,
       },
+      // Uploaded resumes / JDs (Talent Acquisition), served by the backend
+      '/uploads': {
+        target: 'http://localhost:8080',
+        changeOrigin: true,
+        secure: false,
+      },
       '/health': {
         target: 'http://localhost:8080',
         changeOrigin: true,

@@ -82,6 +82,9 @@ function toApplication(row: ApplicationRow) {
   };
 }
 
+/** Links are shown as clickable links: keep only http(s) ones (never javascript: / data:) */
+const webLink = (u?: string | null) => { const t = String(u ?? '').trim(); return /^https?:\/\//i.test(t) ? t.slice(0, 500) : null; };
+
 export async function submitApplication(data: {
   openRoleId?: number;
   roleTitle: string;
@@ -125,8 +128,8 @@ export async function submitApplication(data: {
       data.currentCtc ?? null,
       data.expectedCtc ?? null,
       data.noticePeriod ?? null,
-      data.linkedinUrl ?? null,
-      data.portfolioUrl ?? null,
+      webLink(data.linkedinUrl),
+      webLink(data.portfolioUrl),
       data.coverNote ?? null,
       data.resumePath ?? null,
       data.source ?? null,
@@ -231,7 +234,7 @@ export async function updateApplication(id: number, fields: {
   for (const [k, v] of Object.entries(fields)) {
     if (v === undefined || !colMap[k]) continue;
     sets.push(`${colMap[k]} = ?`);
-    vals.push(v);
+    vals.push(k === 'linkedinUrl' || k === 'portfolioUrl' ? webLink(v as string) : v);
   }
   if (!sets.length) return getById(id);
   vals.push(id);

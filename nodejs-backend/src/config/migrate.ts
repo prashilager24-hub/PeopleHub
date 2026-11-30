@@ -30,13 +30,19 @@ async function migrate() {
   const applied = new Set(rows.map((r) => r['Name'] as string));
 
   const files = fs.readdirSync(DIR).filter((f) => f.endsWith('.sql')).sort();
-  for (const file of files) {
-    if (applied.has(file)) continue;
-    console.log(`→ ${file}`);
-    for (const stmt of statements(fs.readFileSync(path.join(DIR, file), 'utf8'))) {
-      await pool.query(stmt);
+  // One connection for the whole run, so a file can use session variables / PREPARE across its statements
+  const conn = await pool.getConnection();
+  try {
+    for (const file of files) {
+      if (applied.has(file)) continue;
+      console.log(`→ ${file}`);
+      for (const stmt of statements(fs.readFileSync(path.join(DIR, file), 'utf8'))) {
+        await conn.query(stmt);
+      }
+      await conn.query('INSERT INTO SchemaMigration (Name) VALUES (?)', [file]);
     }
-    await pool.query('INSERT INTO SchemaMigration (Name) VALUES (?)', [file]);
+  } finally {
+    conn.release();
   }
   console.log(applied.size === files.length ? 'Database is up to date.' : 'Migrations applied.');
 }

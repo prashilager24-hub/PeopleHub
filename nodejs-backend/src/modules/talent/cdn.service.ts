@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import path from 'path';
 import { env } from '../../config/env';
 import { logger } from '../../config/logger';
@@ -53,6 +54,8 @@ export interface UploadResult {
   objectPath: string; // container/filename
 }
 
+const MIME: Record<string, string> = { '.pdf': 'application/pdf', '.doc': 'application/msword', '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' };
+
 /**
  * Upload a file buffer to BlazingCDN via Swift PUT.
  * Returns the public CDN URL.
@@ -64,7 +67,8 @@ export async function uploadToCDN(
   mimeType: string,
 ): Promise<UploadResult> {
   const ext = path.extname(originalName).toLowerCase();
-  const objectName = `${prefix}/${prefix}-${Date.now()}${ext}`;
+  // Public URL: the name is random (128 bits) so nobody can guess other people's resumes
+  const objectName = `${prefix}/${prefix}-${crypto.randomBytes(16).toString('hex')}${ext}`;
 
   const { token, storageUrl } = await getSwiftToken();
   const url = `${storageUrl}/${env.CDN_CONTAINER}/${objectName}`;
@@ -73,7 +77,7 @@ export async function uploadToCDN(
     method: 'PUT',
     headers: {
       'X-Auth-Token': token,
-      'Content-Type': mimeType,
+      'Content-Type': MIME[ext] ?? mimeType,
       'Content-Length': String(buffer.length),
     },
     body: buffer,

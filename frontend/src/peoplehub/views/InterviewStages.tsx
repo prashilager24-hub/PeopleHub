@@ -575,7 +575,7 @@ function CandidateDrawer({ app, onClose, onMoved, onAppUpdated, initialMoveTarge
     } finally { setMoving(false) }
   }
 
-  const F_BASE = "http://localhost:8080"
+  const F_BASE = "" // same site: /uploads/... goes through the Vite proxy / nginx
   const fileUrl = app.resumePath ? (app.resumePath.startsWith("http") ? app.resumePath : `${F_BASE}${app.resumePath}`) : null
 
   return (

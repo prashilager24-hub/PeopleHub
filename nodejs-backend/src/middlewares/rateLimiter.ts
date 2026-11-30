@@ -24,3 +24,14 @@ export const authLimiter = rateLimit({
   message: { success: false, message: 'Too many login attempts, please try again in 15 minutes.' },
   skip: () => env.NODE_ENV === 'test',
 });
+
+// Public forms anyone on the internet can post (careers page: POST /api/apply) — 10 per hour per IP in production,
+// so the form cannot be used to flood the database or send mail to arbitrary addresses
+export const publicFormLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  max: isProd ? 10 : 200,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, message: 'Too many applications from this network. Please try again in an hour.' },
+  skip: (req) => env.NODE_ENV === 'test' || req.method === 'OPTIONS',
+});
