@@ -8,7 +8,7 @@ import {
     addToast,
 } from "@/components/ui";
 import queryString from 'query-string';
-import { EyeFilledIcon, EyeSlashFilledIcon } from "@heroui/shared-icons";
+import { Eye, EyeOff } from "lucide-react";
 import { title } from "@/components/primitives";
 import axios from "axios";
 import { useNavigate } from "react-router-dom";
@@ -136,9 +136,9 @@ export default function ResetPasswordPage() {
                                         onClick={toggleVisibility}
                                     >
                                         {isVisible ? (
-                                            <EyeSlashFilledIcon className="text-2xl text-default-400" />
+                                            <EyeOff className="h-5 w-5 text-default-400" />
                                         ) : (
-                                            <EyeFilledIcon className="text-2xl text-default-400" />
+                                            <Eye className="h-5 w-5 text-default-400" />
                                         )}
                                     </button>
                                 }

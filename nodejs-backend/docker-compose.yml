@@ -21,18 +21,6 @@ services:
       timeout: 5s
       retries: 10
 
-  redis:
-    image: redis:7-alpine
-    container_name: taskly_redis
-    restart: unless-stopped
-    ports:
-      - "6379:6379"
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 5s
-      timeout: 3s
-      retries: 5
-
   api:
     build:
       context: .
@@ -41,8 +29,6 @@ services:
     restart: unless-stopped
     depends_on:
       mysql:
-        condition: service_healthy
-      redis:
         condition: service_healthy
     environment:
       NODE_ENV: development
@@ -54,7 +40,6 @@ services:
       DB_NAME: utilization
       JWT_SECRET: dev_secret_change_in_production_min_32chars!!
       JWT_EXPIRES_IN: 5h
-      REDIS_URL: redis://redis:6379
       FRONTEND_URL: http://localhost:3030
       APP_BASE_URL: http://localhost:8080
     ports:

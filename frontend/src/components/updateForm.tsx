@@ -10,7 +10,7 @@ import { CalendarDate, parseDate } from "@internationalized/date";
 import { today } from "@internationalized/date";
 import CustomDatePicker from "../components/customDatePicker"
 import { Textarea } from "@/components/ui";
-import { Divider } from "@heroui/divider";
+import { Divider } from "@/components/ui";
 import axios from "axios";
 import EmptyContainer from "./EmptyContainer";
 import { de } from "date-fns/locale";

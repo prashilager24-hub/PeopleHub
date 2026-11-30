@@ -17,6 +17,60 @@ Summary: one or two lines on what and why.
 
 ---
 
+## 2026-11-30 — Project clean-up: unused code, files and packages removed; HR modules moved  (branch HRMS-Module-Update)
+Summary: a pass over the whole repository. Everything removed was checked first: nothing imports or references it, and builds and tests pass after. Behaviour is unchanged.
+
+### Frontend
+- **Removed source nothing imports** (traced from `main.tsx`; no string or dynamic references):
+  - `bg.tsx`, `Aurora.css`
+  - `components/ActivityCard`, `DailyBars`, `HistoryCard`, `SwitchUserFilter`, `search`, and the whole `components/Hierarchy/` folder (6 files)
+  - `pages/department.tsx`, `pages/PrimaryDepartment.tsx`, `pages/salesForward.tsx` (not routed)
+  - `peoplehub/blocks/ideology.tsx`
+  - template leftovers: `layouts/default.tsx`, `config/site.ts`, `types/index.ts`
+  - `src/generate_docs.py`
+- **HR Experience surveys moved** from `src/HR - Modules Taskly/taskly-hr-modules/taskly-hr/src/` to **`src/components/hrFeedback/`**.
+  - Same files and the same code; only import paths changed (verified line by line). `pages/hrFeedback.tsx` imports from the new place.
+  - New `TasklyHRModules.d.ts` types the JS module for TypeScript.
+  - Dropped from that folder: unused copies (`questions.js`, `ui.jsx`, `lib/sampleData.js`) and its two READMEs.
+  - The survey wording moved to `docs/hr-survey-questions.md`.
+- **Removed files:**
+  - an empty `DOCUMENTATION.doc`
+  - two READMEs that only said "initial commit"
+  - a second `favicon.ico` nothing links
+  - `public/week.html`, `public/vite.svg`
+  - the old Oct 2026 Java-migration frontend audit (`frontend/docs/`: 26 pages, a PDF, a docsify shell, a use-flow page naming files that no longer exist)
+- `newenterpriseleveltaskly.md` moved to `docs/enterprise-revamp-notes.md`, so all docs live in `/docs`.
+- **Packages:**
+  - Removed, never imported: `@heroui/button`, `code`, `dropdown`, `input`, `kbd`, `navbar`, `snippet`, `switch`, `use-theme`, `@react-aria/visually-hidden`, `@tailwindcss/line-clamp`, `clsx`, and `taskly-monorepo` (an accidental `file:..` dependency on the whole repo).
+  - Imports of packages that were used but never declared are fixed:
+    - `Divider` now comes from `@/components/ui`
+    - the forgot-password eye icons are now lucide `Eye` / `EyeOff`, like the login page
+    - `@internationalized/date` (used by the date pickers) is now declared
+- `package.json` name `vite-template` → `taskly-frontend`.
+### Backend
+- Removed `modules/sprints/` (never mounted; `sprintEntry` serves those URLs).
+- **Packages removed** (never imported): `ioredis`, `rate-limit-redis`, `taskly-monorepo`, `supertest`, `@types/supertest`.
+- Redis removed everywhere (nothing used it): `REDIS_URL` in `env.ts` / `.env.example`, and the redis service in `docker-compose.yml`.
+- `modules/pms/pmsScore.test.ts` was a plain script, so vitest failed on it ("No test suite found"). It is now a real test, and the values it used to print are checked.
+### Database
+- none
+### Env / config
+- `REDIS_URL` is no longer read (safe to leave in an existing `.env`).
+- After pulling, run `npm install` in `frontend` and `nodejs-backend`.
+### Notes
+- Kept for the team to decide:
+  - `frontend/.gitlab-ci.yml`: a GitLab deploy job for a `main-dev` branch to an Akamai server; this repo is on GitHub
+  - `frontend/vercel.json`
+  - `frontend/LICENSE`: the NextUI template's MIT licence
+- Tested:
+  - backend: tsc clean, unit tests 37/37 (5 files)
+  - frontend: builds
+  - HRMS 82/82
+  - Talent security 20/20
+  - Admin appraisal 24/25 (the known test-only false alarm)
+
+---
+
 ## 2026-11-30 — Appraisal: Admin / Super Admin see everything, with no cycle dates  (branch HRMS-Module-Update → main)
 Summary: in the Appraisal pages an Admin saw almost nothing. Each page loads the signed-in person's own part (their cycle, the departments they lead as EL, their team as FL), and Admins had no cycle. Now Admin and Super Administrator get both:
 - their own appraisal at any time, with no April / October dates

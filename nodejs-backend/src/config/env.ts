@@ -22,9 +22,6 @@ const EnvSchema = z.object({
   JWT_SECRET: z.string().min(32, 'JWT_SECRET must be at least 32 characters'),
   JWT_EXPIRES_IN: z.string().default('5h'),
 
-  // Redis (optional)
-  REDIS_URL: z.string().optional(),
-
   // CDN (BlazingCDN Swift)
   CDN_AUTH_URL: z.string().default('https://cdn15359691.blazingcdn.net/auth/v1.0'),
   CDN_USERNAME: z.string().optional(),

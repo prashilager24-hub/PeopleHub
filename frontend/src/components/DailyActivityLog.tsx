@@ -10,7 +10,7 @@ import { Select, SelectItem, addToast, DatePicker, Autocomplete, Chip, CheckboxG
 import { CalendarDate } from "@internationalized/date";
 import CustomDatePicker from "../components/customDatePicker"
 import { Textarea } from "@/components/ui";
-import { Divider } from "@heroui/divider";
+import { Divider } from "@/components/ui";
 import axios from "axios";
 import EmptyContainer from "./EmptyContainer";
 import { EntrySteps, useEntryPreview } from "./EntryPreview";

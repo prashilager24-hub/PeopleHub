@@ -3,7 +3,7 @@ import { showOnboarding } from "@/lib/onboarding";
 import { hasModuleAccess } from "@/lib/permissions";
 import AccessDenied from "@/components/AccessDenied";
 
-import TasklyHRModules from "../HR - Modules Taskly/taskly-hr-modules/taskly-hr/src/TasklyHRModules";
+import TasklyHRModules from "@/components/hrFeedback/TasklyHRModules";
 
 // HR Support: /support/onboarding | /support/query | /support/engagement. Each page is its own access module.
 const SECTIONS: { key: string; module: string }[] = [
