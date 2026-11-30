@@ -114,7 +114,6 @@ router.all(SYNCED, (req, _res, next) => { svc.syncOpenCycles(req.method !== 'GET
 router.get('/finance-head', handler(async (_req, res) => { sendSuccess(res, await svc.financeHead()); }));
 router.get('/availability', handler(async (req, res) => { sendSuccess(res, await svc.availability(me(req), roleOf(req), (p, a) => has(req, p, a))); }));
 router.get('/my', page('appr_my'), handler(async (req, res) => { sendSuccess(res, await svc.myCycle(me(req), roleOf(req))); }));
-router.get('/all', handler(async (req, res) => { if (!seesAll(req)) throw AppError.forbidden('Only an Admin can see every appraisal'); sendSuccess(res, await svc.allCycles()); }));
 router.get('/hr', page('appr_hr'), handler(async (_req, res) => { sendSuccess(res, await svc.hrList()); }));
 router.get('/people', page('appr_setup'), handler(async (req, res) => { sendSuccess(res, await svc.people(roleOf(req))); }));
 // HR: saving the details is all it takes; the appraisal starts on its own when the person's April / October cycle is due

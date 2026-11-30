@@ -1,44 +1,20 @@
-
-import { createContext, useCallback, useContext, useSyncExternalStore } from "react"
-export type Role = "admin" | "employee"
+import { createContext, useContext, useMemo } from "react"
 import { ME } from "@/peoplehub/mocks/people"
+import { isAdminUser } from "@/lib/permissions"
+
+export type Role = "admin" | "employee"
 
 /**
- * "View As" role switch for the blueprint.
- * Later this is replaced by the real session (JWT / SSO) from the backend.
+ * Which view the sample-data People Hub pages show: the Admin view for Admins / Super Admins, otherwise the
+ * employee view. It follows the signed-in user (the old "View as" switch is gone).
  */
-const KEY = "peoplehub.role"
-const listeners = new Set<() => void>()
-
-function read(): Role {
-  try {
-    return localStorage.getItem(KEY) === "employee" ? "employee" : "admin"
-  } catch {
-    return "admin"
-  }
-}
-
-function subscribe(cb: () => void) {
-  listeners.add(cb)
-  window.addEventListener("storage", cb)
-  return () => {
-    listeners.delete(cb)
-    window.removeEventListener("storage", cb)
-  }
-}
-
-type RoleCtx = { role: Role; setRole: (r: Role) => void; user: typeof ME }
+type RoleCtx = { role: Role; user: typeof ME }
 const Ctx = createContext<RoleCtx | null>(null)
 
 export function RoleProvider({ children }: { children: React.ReactNode }) {
-  const role = useSyncExternalStore(subscribe, read, () => "admin" as Role)
-  const setRole = useCallback((r: Role) => {
-    try {
-      localStorage.setItem(KEY, r)
-    } catch {}
-    listeners.forEach((l) => l())
-  }, [])
-  return <Ctx.Provider value={{ role, setRole, user: ME }}>{children}</Ctx.Provider>
+  const role: Role = isAdminUser() ? "admin" : "employee"
+  const value = useMemo(() => ({ role, user: ME }), [role])
+  return <Ctx.Provider value={value}>{children}</Ctx.Provider>
 }
 
 export function useRole() {

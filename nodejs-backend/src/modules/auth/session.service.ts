@@ -5,6 +5,8 @@ import { env } from '../../config/env';
 import { logger } from '../../config/logger';
 import { sendMail } from '../../utils/mailer';
 import { AppError } from '../../utils/AppError';
+import { geoValues, type Geo } from './geo';
+import { queuePlaces } from './geocode';
 
 // Sessions, emailed one-time codes and the sign-in audit trail (requirements AUTH-01 – AUTH-10).
 
@@ -16,11 +18,14 @@ export const OTP_MAX_RESENDS = 3;
 export interface ClientInfo {
   ip?: string | null;
   userAgent?: string | null;
+  /** the browser location sent with the request (sign-in, location check) */
+  geo?: Geo | null;
 }
 
 export type AuthEventName =
   | 'PASSWORD_FAIL' | 'PASSWORD_OK' | 'OTP_SENT' | 'OTP_RESENT' | 'OTP_FAIL' | 'OTP_LOCKED'
-  | 'OTP_OK' | 'SESSION_REPLACED' | 'LOGOUT';
+  | 'OTP_OK' | 'SESSION_REPLACED' | 'LOGOUT'
+  | 'LOCATION_OFF' | 'LOCATION_ON' | 'LOCATION_CHANGED';
 
 export async function logAuthEvent(
   event: AuthEventName,
@@ -30,9 +35,12 @@ export async function logAuthEvent(
 ) {
   try {
     await pool.execute(
-      'INSERT INTO AuthEvent (UserID, Email, Event, SessionID, IPAddress, UserAgent) VALUES (?, ?, ?, ?, ?, ?)',
-      [who.userId ?? null, who.email ?? null, event, sessionId ?? null, client.ip ?? null, client.userAgent?.slice(0, 255) ?? null],
+      `INSERT INTO AuthEvent (UserID, Email, Event, SessionID, IPAddress, UserAgent, Latitude, Longitude, AccuracyM, ClientTime, ClientTimeZone, ClockSkewSec)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [who.userId ?? null, who.email ?? null, event, sessionId ?? null, client.ip ?? null, client.userAgent?.slice(0, 255) ?? null, ...geoValues(client.geo)],
     );
+    // the place name ("Bengaluru, KA, India") is looked up afterwards and written into the row
+    if (client.geo) queuePlaces([{ lat: client.geo.latitude, lng: client.geo.longitude }]);
   } catch (err) {
     // Auditing must never block sign-in
     logger.error({ err, event }, 'Could not record auth event');
@@ -170,9 +178,12 @@ export async function startSession(userId: number, keepSignedIn: boolean, client
   if (replaced.affectedRows) await logAuthEvent('SESSION_REPLACED', { userId }, client);
 
   await pool.execute(
-    `INSERT INTO UserSession (SessionID, UserID, KeepSignedIn, UserAgent, IPAddress, ExpiresAt)
-     VALUES (?, ?, ?, ?, ?, NOW() + INTERVAL ? HOUR)`,
-    [sessionId, userId, keepSignedIn ? 1 : 0, client.userAgent?.slice(0, 255) ?? null, client.ip ?? null, lifetimeHours],
+    `INSERT INTO UserSession (SessionID, UserID, KeepSignedIn, UserAgent, IPAddress, ExpiresAt,
+       Latitude, Longitude, AccuracyM, ClientTime, ClientTimeZone,
+       LastSeenAt, LastIP, LastLatitude, LastLongitude, LastAccuracyM, LastClientTime, LastClientTimeZone, LastClockSkewSec)
+     VALUES (?, ?, ?, ?, ?, NOW() + INTERVAL ? HOUR, ?, ?, ?, ?, ?, NOW(), ?, ?, ?, ?, ?, ?, ?)`,
+    [sessionId, userId, keepSignedIn ? 1 : 0, client.userAgent?.slice(0, 255) ?? null, client.ip ?? null, lifetimeHours,
+      ...geoValues(client.geo).slice(0, 5), client.ip ?? null, ...geoValues(client.geo)],
   );
   return { sessionId, expiresInSeconds };
 }

@@ -6,6 +6,8 @@
  * local time, so they are formatted in SQL instead of passing through a Date.
  */
 import type mysql from 'mysql2/promise';
+import { eventOf } from '../activity/activity.service';
+import { fillPlaces } from '../auth/geocode';
 import { pool } from '../../config/db';
 import { AppError } from '../../utils/AppError';
 import { can } from '../access/access.service';
@@ -15,7 +17,7 @@ const STAMP = (col: string) => `DATE_FORMAT(${col}, '%Y-%m-%d %H:%i:%s')`;
 
 export async function assertCanView(requesterId: number, targetId: number) {
   if (requesterId === targetId) return;
-  if (!(await can(requesterId, 'accessmgmt', 'read'))) throw AppError.forbidden('You can only open your own profile.');
+  if (!(await can(requesterId, 'accessmgmt', 'read')) && !(await can(requesterId, 'userLocations', 'read'))) throw AppError.forbidden('You can only open your own profile.');
 }
 
 export async function getProfile(userId: number) {
@@ -56,17 +58,19 @@ export async function getProfile(userId: number) {
 }
 
 type EndedBy = 'ACTIVE' | 'LOGOUT' | 'REPLACED' | 'EXPIRED' | 'REVOKED';
+const pt = (lat: unknown, lng: unknown, acc: unknown, place: unknown) => (lat == null || lng == null ? null : { lat: Number(lat), lng: Number(lng), accuracy: acc == null ? null : Number(acc), place: place == null ? null : String(place) });
 
 /** Sign-ins with when each ended and how, plus every sign-in event, for the last `days` days */
 export async function getActivity(userId: number, days: number) {
   const range = Math.min(Math.max(Math.floor(days) || 90, 1), 365);
   const [sessions] = await pool.query<Row[]>(
-    `SELECT SessionID, KeepSignedIn, UserAgent, IPAddress, ${STAMP('CreatedAt')} AS SignedIn, ${STAMP('ExpiresAt')} AS ExpiresAt,
+    `SELECT SessionID, KeepSignedIn, UserAgent, IPAddress, ${STAMP('CreatedAt')} AS SignedIn, ${STAMP('LastSeenAt')} AS LastSeen, LastIP,
+            Latitude, Longitude, AccuracyM, PlaceName, ClientTime, ClientTimeZone, LastLatitude, LastLongitude, LastAccuracyM, LastPlaceName, LastClientTime, LastClockSkewSec, LocationOff, ${STAMP('ExpiresAt')} AS ExpiresAt,
             ${STAMP('RevokedAt')} AS RevokedAt, RevokedReason, ExpiresAt < NOW() AS Expired,
             TIMESTAMPDIFF(MINUTE, CreatedAt, COALESCE(RevokedAt, LEAST(ExpiresAt, NOW()))) AS Minutes
      FROM UserSession WHERE UserID = ? AND CreatedAt >= NOW() - INTERVAL ? DAY ORDER BY CreatedAt DESC LIMIT 300`, [userId, range]);
   const [events] = await pool.query<Row[]>(
-    `SELECT EventID, Event, IPAddress, UserAgent, ${STAMP('CreatedAt')} AS At
+    `SELECT EventID, UserID, Event, IPAddress, UserAgent, ${STAMP('CreatedAt')} AS At, Latitude, Longitude, AccuracyM, PlaceName, ClientTime, ClientTimeZone, ClockSkewSec
      FROM AuthEvent WHERE UserID = ? AND CreatedAt >= NOW() - INTERVAL ? DAY ORDER BY CreatedAt DESC, EventID DESC LIMIT 500`, [userId, range]);
 
   const rows = sessions.map((s) => {
@@ -75,9 +79,16 @@ export async function getActivity(userId: number, days: number) {
     return {
       id: s['SessionID'], signedIn: s['SignedIn'], endedAt: revoked ? s['RevokedAt'] : endedBy === 'EXPIRED' ? s['ExpiresAt'] : null, endedBy,
       minutes: Number(s['Minutes']) || 0, keepSignedIn: !!s['KeepSignedIn'], device: s['UserAgent'] ?? null, ip: s['IPAddress'] ?? null,
+      // where they signed in from, and (while signed in) where they were last seen
+      location: pt(s['Latitude'], s['Longitude'], s['AccuracyM'], s['PlaceName']), deviceTime: s['ClientTime'] ?? null, timeZone: s['ClientTimeZone'] ?? null,
+      lastSeen: s['LastSeen'] ?? null, lastIp: s['LastIP'] ?? null, lastLocation: pt(s['LastLatitude'], s['LastLongitude'], s['LastAccuracyM'], s['LastPlaceName']),
+      lastDeviceTime: s['LastClientTime'] ?? null, clockSkewSec: s['LastClockSkewSec'] == null ? null : Number(s['LastClockSkewSec']), locationOff: Number(s['LocationOff']) === 1,
     };
   });
   const failed = events.filter((e) => ['PASSWORD_FAIL', 'OTP_FAIL', 'OTP_LOCKED'].includes(e['Event'])).length;
+  const evs = events.map(eventOf);
+  // place names ("Bengaluru, KA, India") from the cache; any not known yet are looked up for next time
+  await fillPlaces([...rows.flatMap((r) => [r.location, r.lastLocation]), ...evs.map((e) => e.location)]);
   return {
     days: range,
     summary: {
@@ -87,6 +98,6 @@ export async function getActivity(userId: number, days: number) {
       failedAttempts: failed,
     },
     sessions: rows,
-    events: events.map((e) => ({ id: e['EventID'], event: e['Event'], at: e['At'], ip: e['IPAddress'] ?? null, device: e['UserAgent'] ?? null })),
+    events: evs,
   };
 }

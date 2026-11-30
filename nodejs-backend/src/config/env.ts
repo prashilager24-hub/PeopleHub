@@ -22,6 +22,13 @@ const EnvSchema = z.object({
   JWT_SECRET: z.string().min(32, 'JWT_SECRET must be at least 32 characters'),
   JWT_EXPIRES_IN: z.string().default('5h'),
 
+  // Place names for sign-in locations ("Bengaluru, KA, India"): reverse geocoding on the server, cached in GeoPlace.
+  // Default: OpenStreetMap Nominatim (free; at most 1 request a second, results cached). GEOCODE_ENABLED=false turns it off.
+  GEOCODE_ENABLED: z.enum(['true', 'false']).default('true').transform((v) => v === 'true'),
+  GEOCODE_URL: z.string().default('https://nominatim.openstreetmap.org/reverse'),
+  // Nominatim asks every app to identify itself; set your own name / contact here
+  GEOCODE_USER_AGENT: z.string().default('geo-lookup/1.0'),
+
   // CDN (BlazingCDN Swift)
   CDN_AUTH_URL: z.string().default('https://cdn15359691.blazingcdn.net/auth/v1.0'),
   CDN_USERNAME: z.string().optional(),

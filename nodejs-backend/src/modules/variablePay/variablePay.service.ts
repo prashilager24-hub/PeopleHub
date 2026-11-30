@@ -16,6 +16,7 @@ import { hierarchyTeamOf } from '../access/hierarchy';
 import { VARIABLE_PCT, type EmployeeLevel } from '../appraisal/appraisal.calc';
 import { isFinance, isFinanceHead, pmsQuartersBetween } from '../appraisal/appraisal.service';
 import { performanceReport } from '../reports/performanceReport.service';
+import { epaRows, slotQuarter } from '../epa/epa.service';
 import type { ReasonCode } from '../pms/pmsScore';
 
 type Row = mysql.RowDataPacket;
@@ -59,7 +60,7 @@ export function periodsFor(cycle: Cycle, on = today()) {
 }
 
 // ── Policy ──
-const DEFAULT_SLABS: Slab[] = [{ from: 0, to: 60, payout: 0 }, { from: 60, to: 75, payout: 50 }, { from: 75, to: 90, payout: 80 }, { from: 90, to: 100, payout: 100 }, { from: 100, to: null, payout: null, cap: 120 }];
+const DEFAULT_SLABS: Slab[] = [{ from: 0, to: 60, payout: 0 }, { from: 60, to: 75, payout: 50 }, { from: 75, to: 90, payout: 80 }, { from: 90, to: 100, payout: 100 }, { from: 100, to: null, payout: 100 }];
 export async function slabs(): Promise<Slab[]> {
   const [[r]] = await pool.query<Row[]>("SELECT SettingValue FROM AppSetting WHERE SettingKey = 'variablePaySlabs'");
   try { const s = JSON.parse(String(r?.['SettingValue'] ?? '')); if (Array.isArray(s) && s.length) return s; } catch { /* default */ }
@@ -254,7 +255,9 @@ export async function myPeriod(userId: number, periodKey: string) {
     const note = notes.find((x) => x['Quarter'] === q.quarter && Number(x['QuarterYear']) === q.year);
     return { n: i + 1, quarter: q.quarter, year: q.year, achievement: String(note?.['BiggestAchievement'] ?? ''), failure: String(note?.['BiggestFailure'] ?? '') };
   });
-  return { period, quarters, pms, slots };
+  // the EPA Review rows of these quarters (figures, self comments, manager and HR feedback)
+  const epa = await epaRows(userId, slots.map(slotQuarter));
+  return { period, quarters, pms, slots, epa };
 }
 
 async function financeHeadRef() {

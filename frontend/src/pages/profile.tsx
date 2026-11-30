@@ -7,6 +7,7 @@ import { PageHeader, Segmented } from "@/components/layout/Page";
 import { addToast } from "@/components/ui";
 import { errorText } from "@/components/access/api";
 import { userRoleLabel, userTypeLabel } from "@/components/access/userTypes";
+import { DeviceTimeCell, LocationCell, deviceName, type GeoPoint } from "@/components/common/GeoCells";
 
 const API = "/t2.0/authentificationUtilization/profile";
 
@@ -21,8 +22,12 @@ interface Profile {
     leads: { id: number; name: string; as: string }[];
 }
 type Ended = "ACTIVE" | "LOGOUT" | "REPLACED" | "EXPIRED" | "REVOKED";
-interface Session { id: number; signedIn: string; endedAt: string | null; endedBy: Ended; minutes: number; keepSignedIn: boolean; device: string | null; ip: string | null }
-interface AuthEvt { id: number; event: string; at: string; ip: string | null; device: string | null }
+interface Session {
+    id: number; signedIn: string; endedAt: string | null; endedBy: Ended; minutes: number; keepSignedIn: boolean; device: string | null; ip: string | null;
+    location: GeoPoint | null; deviceTime: string | null; timeZone: string | null;
+    lastSeen: string | null; lastIp: string | null; lastLocation: GeoPoint | null; lastDeviceTime: string | null; clockSkewSec: number | null; locationOff: boolean;
+}
+interface AuthEvt { id: number; event: string; at: string; ip: string | null; device: string | null; location: GeoPoint | null; deviceTime: string | null; timeZone: string | null; clockSkewSec: number | null }
 interface Activity { days: number; summary: { lastSignIn: string | null; activeNow: number; signIns: number; failedAttempts: number }; sessions: Session[]; events: AuthEvt[] }
 
 const ENDED: Record<Ended, { label: string; tone: string }> = {
@@ -35,9 +40,10 @@ const ENDED: Record<Ended, { label: string; tone: string }> = {
 const EVENTS: Record<string, string> = {
     LOGIN_SUCCESS: "Signed in", LOGIN: "Signed in", LOGOUT: "Signed out", PASSWORD_OK: "Password accepted", PASSWORD_FAIL: "Wrong password",
     OTP_SENT: "Code sent", OTP_RESENT: "Code sent again", OTP_OK: "Code accepted", OTP_FAIL: "Wrong code", OTP_LOCKED: "Too many wrong codes", SESSION_REPLACED: "Signed out by a newer sign-in",
+    LOCATION_OFF: "Location turned off", LOCATION_ON: "Location turned on", LOCATION_CHANGED: "Location or network changed",
 };
 const eventLabel = (e: string) => EVENTS[e] ?? e.toLowerCase().replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
-const bad = (e: string) => /FAIL|LOCK|REVOK/.test(e);
+const bad = (e: string) => /FAIL|LOCK|REVOK|LOCATION_OFF/.test(e);
 
 const stamp = (s: string | null) => {
     if (!s) return "—";
@@ -45,12 +51,7 @@ const stamp = (s: string | null) => {
     return isNaN(+d) ? s : d.toLocaleString("en-IN", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: true });
 };
 const length = (m: number) => (m < 1 ? "under a minute" : m < 60 ? `${m} min` : `${Math.floor(m / 60)}h ${m % 60}m`);
-const browser = (ua: string | null) => {
-    if (!ua) return "—";
-    const b = /Edg\//.test(ua) ? "Edge" : /Chrome\//.test(ua) ? "Chrome" : /Firefox\//.test(ua) ? "Firefox" : /Safari\//.test(ua) ? "Safari" : "Browser";
-    const o = /Windows/.test(ua) ? "Windows" : /Android/.test(ua) ? "Android" : /iPhone|iPad/.test(ua) ? "iOS" : /Mac OS/.test(ua) ? "macOS" : /Linux/.test(ua) ? "Linux" : "";
-    return o ? `${b} on ${o}` : b;
-};
+const browser = deviceName;
 
 const Field = ({ label, children }: { label: string; children: ReactNode }) => (
     <div className="min-w-0">
@@ -87,7 +88,7 @@ export default function ProfilePage() {
 
     return (
         <div className="flex flex-col gap-6">
-            <PageHeader title={userId ? profile.name : "My profile"} subtitle={userId ? "User profile" : "Your details and sign-in activity"}>
+            <PageHeader title={userId ? profile.name : "My profile"} subtitle={userId ? "User profile" : "Your details and active logs"}>
                 {userId && <Link to="/access-management" className="inline-flex items-center gap-1.5 text-sm font-semibold text-brand-600 hover:underline"><ArrowLeft size={14} /> Back to users</Link>}
             </PageHeader>
 
@@ -124,8 +125,8 @@ export default function ProfilePage() {
             <section className="border border-ink-200 bg-white dark:border-white/10 dark:bg-ink-900">
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-ink-200 px-6 py-4 dark:border-white/10">
                     <div>
-                        <h3 className="text-sm font-bold uppercase tracking-wide text-ink-900 dark:text-white">Activity log</h3>
-                        <p className="mt-0.5 text-xs text-ink-500 dark:text-ink-400">When {userId ? "they" : "you"} signed in and out</p>
+                        <h3 className="text-sm font-bold uppercase tracking-wide text-ink-900 dark:text-white">Active logs</h3>
+                        <p className="mt-0.5 text-xs text-ink-500 dark:text-ink-400">When {userId ? "they" : "you"} signed in and out, from where (location and IP), on which device, and the device's own time</p>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
                         <Segmented size="sm" label="Period" value={days} onChange={setDays} options={[{ key: "7", label: "7 days" }, { key: "30", label: "30 days" }, { key: "90", label: "90 days" }]} />
@@ -145,7 +146,7 @@ export default function ProfilePage() {
                             {view === "sessions" ? (
                                 <table className="w-full text-sm">
                                     <thead><tr className="border-y border-ink-200 bg-ink-50 dark:border-white/10 dark:bg-white/5">
-                                        {["Signed in", "Signed out", "How it ended", "Duration", "Device", "IP"].map((h) => <th key={h} className="px-4 py-2.5 text-left">{h}</th>)}
+                                        {["Signed in", "Signed out", "How it ended", "Duration", "Location", "IP", "Device", "Device time"].map((h) => <th key={h} className="whitespace-nowrap px-4 py-2.5 text-left">{h}</th>)}
                                     </tr></thead>
                                     <tbody>
                                         {activity.sessions.map((s) => (
@@ -154,28 +155,37 @@ export default function ProfilePage() {
                                                 <td className="whitespace-nowrap px-4 py-2.5">{s.endedBy === "ACTIVE" ? <span className="text-ink-400">Still signed in</span> : stamp(s.endedAt)}</td>
                                                 <td className={`whitespace-nowrap px-4 py-2.5 font-semibold ${ENDED[s.endedBy].tone}`}>{ENDED[s.endedBy].label}</td>
                                                 <td className="whitespace-nowrap px-4 py-2.5">{length(s.minutes)}</td>
+                                                <td className="px-4 py-2.5">
+                                                    <LocationCell loc={s.location} />
+                                                    {s.endedBy === "ACTIVE" && (s.locationOff || (s.lastLocation && (s.lastLocation.lat !== s.location?.lat || s.lastLocation.lng !== s.location?.lng))) && (
+                                                        <div className="mt-1 border-t border-ink-100 pt-1 dark:border-white/5"><p className="text-[10px] font-semibold uppercase tracking-wide text-ink-400">Now</p><LocationCell loc={s.lastLocation} off={s.locationOff} /></div>
+                                                    )}
+                                                </td>
+                                                <td className="whitespace-nowrap px-4 py-2.5 text-ink-500">{s.ip || "—"}{s.endedBy === "ACTIVE" && s.lastIp && s.lastIp !== s.ip && <div className="text-[11px]">now {s.lastIp}</div>}</td>
                                                 <td className="whitespace-nowrap px-4 py-2.5">{browser(s.device)}</td>
-                                                <td className="whitespace-nowrap px-4 py-2.5 text-ink-500">{s.ip || "—"}</td>
+                                                <td className="px-4 py-2.5"><DeviceTimeCell time={s.deviceTime ?? s.lastDeviceTime} zone={s.timeZone} skewSec={s.endedBy === "ACTIVE" ? s.clockSkewSec : null} /></td>
                                             </tr>
                                         ))}
-                                        {!activity.sessions.length && <tr><td colSpan={6} className="px-4 py-10 text-center text-xs text-ink-500">No sign-ins in this period.</td></tr>}
+                                        {!activity.sessions.length && <tr><td colSpan={8} className="px-4 py-10 text-center text-xs text-ink-500">No sign-ins in this period.</td></tr>}
                                     </tbody>
                                 </table>
                             ) : (
                                 <table className="w-full text-sm">
                                     <thead><tr className="border-y border-ink-200 bg-ink-50 dark:border-white/10 dark:bg-white/5">
-                                        {["When", "Event", "Device", "IP"].map((h) => <th key={h} className="px-4 py-2.5 text-left">{h}</th>)}
+                                        {["When", "Event", "Location", "IP", "Device", "Device time"].map((h) => <th key={h} className="whitespace-nowrap px-4 py-2.5 text-left">{h}</th>)}
                                     </tr></thead>
                                     <tbody>
                                         {activity.events.map((e) => (
                                             <tr key={e.id} className="border-b border-ink-100 last:border-0 dark:border-white/5">
                                                 <td className="whitespace-nowrap px-4 py-2.5">{stamp(e.at)}</td>
                                                 <td className={`whitespace-nowrap px-4 py-2.5 font-semibold ${bad(e.event) ? "text-red-600 dark:text-red-400" : ""}`}>{eventLabel(e.event)}</td>
-                                                <td className="whitespace-nowrap px-4 py-2.5">{browser(e.device)}</td>
+                                                <td className="px-4 py-2.5"><LocationCell loc={e.location} /></td>
                                                 <td className="whitespace-nowrap px-4 py-2.5 text-ink-500">{e.ip || "—"}</td>
+                                                <td className="whitespace-nowrap px-4 py-2.5">{browser(e.device)}</td>
+                                                <td className="px-4 py-2.5"><DeviceTimeCell time={e.deviceTime} zone={e.timeZone} skewSec={e.clockSkewSec} /></td>
                                             </tr>
                                         ))}
-                                        {!activity.events.length && <tr><td colSpan={4} className="px-4 py-10 text-center text-xs text-ink-500">No events in this period.</td></tr>}
+                                        {!activity.events.length && <tr><td colSpan={6} className="px-4 py-10 text-center text-xs text-ink-500">No events in this period.</td></tr>}
                                     </tbody>
                                 </table>
                             )}

@@ -36,6 +36,9 @@ coverage/
 # ── Database dumps (don't commit these) ──────────────────
 *.sql
 *.dump
+# …but migrations are code: always commit them
+!nodejs-backend/src/database/migrations/*.sql
+!nodejs-backend/src/database/migrations/down/*.sql
 
 # ── TypeScript cache ─────────────────────────────────────
 *.tsbuildinfo

@@ -8,8 +8,7 @@ import { Button, Chip, addToast } from "@/components/ui";
 import { appraisalApi, errorText, type MyView, type PersonView as View } from "./api";
 import { LEVEL_LABEL, REQ_COLOR, REQ_LABEL, day, inr, periodLabel, periodOfDate } from "./format";
 import { COLS2, MoneyCard, ReadText, StageChip, WHY_KEY, WHY_LABEL } from "./parts";
-import PmsTable from "./PmsTable";
-import QuarterGrid from "./QuarterGrid";
+import { EpaQuarterTable } from "@/components/pms/EpaQuarterTable";
 
 const DECIDER = { EL_OWN: "Their EL themselves, agreed with Management", EL_DIRECT: "The EL (reports to them directly)", FL_TEAM: "Their FL, approved by the EL", FL_OWN: "Themselves as FL, approved by the EL" } as const;
 
@@ -75,7 +74,8 @@ export default function PersonView() {
             )}
 
             <Panel title="Goals and targets by quarter">
-                <div className="flex flex-col gap-6"><PmsTable quarters={v.pms ?? []} /><QuarterGrid slots={v.slots ?? []} pms={v.pms ?? []} /></div>
+                <p className="mb-3 max-w-[72ch] text-sm text-ink-500 dark:text-ink-400">From EPA Review (PMS menu): each quarter's figures, the employee's comments, and the manager and HR feedback.</p>
+                <EpaQuarterTable rows={v.epa ?? []} empty="No quarters for this appraisal." />
             </Panel>
         </div>
     );

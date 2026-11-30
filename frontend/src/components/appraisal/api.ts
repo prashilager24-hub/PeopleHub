@@ -1,4 +1,5 @@
 import axios from "axios";
+import type { EpaRow } from "@/components/pms/EpaQuarterTable";
 
 // Appraisal API (/appraisal/*). Responses are { success, response }; errors carry { message }.
 // Flow v2: everyone appeals; the Finance Head sets each department's budget; the EL splits it; each FL allocates their share
@@ -48,6 +49,8 @@ interface ViewBase {
     cycle: CycleInfo; stage: Stage; department: string | null; route: Route; timed: boolean; today: string;
     self: { answers: Record<string, string>; submittedAt: string | null } | null;
     expected: Money | null; target: Money | null; pms: PmsQuarter[]; slots: { n: number; quarter: string; year: number; achievement?: string; failure?: string }[];
+    /** the EPA Review rows of the appraisal's quarters ("Goals and targets by quarter") */
+    epa?: EpaRow[];
     approved: Money | null; requests: ChangeRequest[]; response: Response | null;
 }
 /** My Appraisal */
@@ -87,8 +90,6 @@ export interface BoardRow { departmentId: number; department: string; el: Person
     lastActivity: string | null }
 export interface FlShare { roundId: number; departmentId: number; department: string; period: string; el: Person | null; share: Share; people: (RoundPerson & { own: boolean; stage: Stage })[] }
 export interface FlWaiting { department: string; period: string; status: RoundStatus; el: Person | null; fl?: Person; team: number; submitted: number }
-/** Admin: every appraisal (My Appraisal → Everyone's appraisals) */
-export interface CycleListItem { cycleId: number; userId: number; name: string; employeeId: string | null; status: Status; level: Level; start: string; department: string | null; appealed: boolean }
 export interface InboxItem { cycleId: number; name: string; level: Level; department: string | null; role: PersonView["role"]; source: Source | null; fl: Person | null; approved: Money | null; requests: ChangeRequest[]; can: { forward: boolean; decide: boolean } }
 
 /** HR list: the person, the cycle and the decision only */
@@ -131,7 +132,6 @@ export const errorText = (err: any, fallback = "Something went wrong.") => {
 export const appraisalApi = {
     availability: () => unwrap<Availability>(axios.get(`${BASE}/availability`)),
     my: () => unwrap<MyView | null>(axios.get(`${BASE}/my`)),
-    all: () => unwrap<CycleListItem[]>(axios.get(`${BASE}/all`)),
     cycle: (id: number) => unwrap<PersonView | MyView>(axios.get(`${BASE}/cycles/${id}`)),
     appeal: (id: number, body: AppealBody) => axios.put(`${BASE}/cycles/${id}/self-review`, body),
     accept: (id: number, request?: { newDesignation?: string; designationComment?: string; newTeam?: string; teamComment?: string }) => axios.post(`${BASE}/cycles/${id}/respond`, { decision: "ACCEPT", request }),

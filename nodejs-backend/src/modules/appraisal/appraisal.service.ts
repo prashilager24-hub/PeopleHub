@@ -5,6 +5,7 @@ import { AppError } from '../../utils/AppError';
 import { assessorsOf, assessorsOfMany, levelOf } from '../access/hierarchy';
 import { addMonths, currentCycleStart, cycleMonthOf, cycleWindows, periodOf, quarterSlots, splitWith, todayIST, VARIABLE_PCT, type EmployeeLevel, type VariableOverride } from './appraisal.calc';
 import * as flow from './appraisal.flow';
+import { epaRows, slotQuarter } from '../epa/epa.service';
 import { maskCycle, type FullCycle, type Money, type PmsQuarter, type RequestField, type RequestReviews, type Status } from './appraisal.mask';
 
 type Row = mysql.RowDataPacket;
@@ -256,7 +257,7 @@ function requestsOf(full: FullCycle, source: flow.Source | null) {
 const mayReject = (src: flow.Source | null) => src === null || src === 'FL_TEAM' || src === 'EL_DIRECT';
 const legacyStage = (s: Status): flow.Stage => (s === 'EMPLOYEE_OPEN' ? 'APPEAL_OPEN' : s);
 
-function employeeView(full: FullCycle, ctx: Ctx, anyTime = false) {
+async function employeeView(full: FullCycle, ctx: Ctx, anyTime = false) {
   const c = full.cycle;
   const src = ctx?.person.source ?? null;
   const out = c.status === 'OFFERED' || c.status === 'ACCEPTED' || c.status === 'POSTPONED';
@@ -269,7 +270,7 @@ function employeeView(full: FullCycle, ctx: Ctx, anyTime = false) {
       appeal: c.status === 'EMPLOYEE_OPEN' && (!TIMED || anyTime || todayIST() <= c.employeeWindowEnd),
       respond: c.status === 'OFFERED', reject: c.status === 'OFFERED' && mayReject(src), ask: true,
     },
-    self: full.self, expected: full.expected, target: full.target, pms: full.pms, slots: full.slots,
+    self: full.self, expected: full.expected, target: full.target, pms: full.pms, slots: full.slots, epa: await epaRows(c.userId, full.slots.map(slotQuarter)),
     approved: out ? full.approved : null,
     // the person is told the decision on each request, never what the FL or EL wrote about it
     requests: requestsOf(full, src).map(({ field, value, why, stage, decision }) => ({ field, value, why, stage, decision })),
@@ -290,19 +291,6 @@ export async function myCycle(userId: number, appRole: number) {
   return full ? employeeView(full, await flow.contextOf(id), admin) : null;
 }
 
-/** Admin / Super Admin: every appraisal, newest first, to open any of them (My Appraisal → Everyone's appraisals) */
-export async function allCycles() {
-  const [rows] = await pool.query<Row[]>(
-    `SELECT c.CycleID, c.UserID, u.UserName, u.EmployeeID, c.Status, c.EmployeeLevel, ${D('c.CycleStartDate', 'Start')}, d.DepartmentName,
-            (SELECT SubmittedAt FROM AppraisalReview r WHERE r.CycleID = c.CycleID AND r.ReviewerRole = 'SELF') AS Appealed
-       FROM AppraisalCycle c JOIN Users u ON u.UserID = c.UserID LEFT JOIN Department d ON d.DepartmentID = c.DepartmentID
-      ORDER BY c.CycleStartDate DESC, u.UserName LIMIT 1000`);
-  return rows.map((r) => ({
-    cycleId: Number(r['CycleID']), userId: Number(r['UserID']), name: String(r['UserName']), employeeId: r['EmployeeID'] ?? null,
-    status: r['Status'] as Status, level: r['EmployeeLevel'] as EmployeeLevel, start: String(r['Start']), department: r['DepartmentName'] ?? null, appealed: !!r['Appealed'],
-  }));
-}
-
 /** One person's appraisal for the people who decide it: their FL, their EL, the Finance Head (and Admins) */
 export async function cycleFor(cycleId: number, userId: number, appRole: number) {
   const full = await loadFull(cycleId);
@@ -321,7 +309,7 @@ export async function cycleFor(cycleId: number, userId: number, appRole: number)
     cycle: { ...full.cycle, currentAnnualCtc: isEl || fin ? full.cycle.currentAnnualCtc : undefined },
     stage: ctx?.stage ?? legacyStage(full.cycle.status), department: ctx?.round.department ?? null,
     route: { source: src, fl: ctx?.fl ?? null, el: ctx?.round.el ?? null },
-    self: full.self, expected: full.expected, target: full.target, pms: full.pms, slots: full.slots,
+    self: full.self, expected: full.expected, target: full.target, pms: full.pms, slots: full.slots, epa: await epaRows(full.cycle.userId, full.slots.map(slotQuarter)),
     allocation: ctx?.person.allocation ?? null,
     // the reason behind a hike travels upwards only: the FL who wrote it, the EL and the Finance Head
     reason: isEl || isFl || fin ? ctx?.person.reason ?? '' : undefined,

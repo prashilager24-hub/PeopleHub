@@ -4,10 +4,10 @@ import { AlertTriangle, Award, Check, CheckCircle2, ChevronDown, CornerUpLeft, F
 import {
   addToast, Button, Card, Checkbox, Chip, Input, Modal, ModalBody, ModalContent, ModalFooter, ModalHeader, Select, SelectItem, Spinner, Tab, Tabs, Textarea,
 } from "@/components/ui";
+import { useNavigate } from "react-router-dom";
 import { hasModuleAccess } from "@/lib/permissions";
-import PmsTable from "@/components/appraisal/PmsTable";
-import QuarterGrid, { type Slot } from "@/components/appraisal/QuarterGrid";
-import type { PmsQuarter } from "@/components/appraisal/api";
+import { hubPageAccess } from "@/peoplehub/nav";
+import { EpaQuarterTable, type EpaRow } from "@/components/pms/EpaQuarterTable";
 
 /**
  * People Hub → Variable Pay (server: /variable-pay, see variablePay.service.ts).
@@ -143,10 +143,42 @@ interface Mine {
   requests: Req[];
 }
 interface QuarterCalc { quarter: string; year: number; start: string; end: string; goalPct: number | null; targetPct: number | null; score: number | null; goalEntries: number; targetEntries: number }
-interface Detail { period: Period; quarters: QuarterCalc[]; pms: PmsQuarter[]; slots: Slot[] }
+interface Detail { period: Period; quarters: QuarterCalc[]; epa: EpaRow[] }
 type Calc = { goalPct: number | null; targetPct: number | null; score: number | null; slabPct: number; targetAmount: number | null; computedAmount: number | null };
 
 const shortLabel = (label: string) => label.split(" (")[0]!;
+/** Above this PMS score the employee may apply for a Performance Bonus (Growth & Rewards) */
+const BONUS_ABOVE = 120;
+const BONUS_PAGE = "/hub/pms/performance-bonus";
+
+/**
+ * PMS score 100% or more: "You are getting 100% Variable Pay". Above 120%: also "Apply for Performance Bonus", which
+ * opens Growth & Rewards → Performance Bonus with its apply form already open (half year and score filled in).
+ */
+function TopScore({ score, slabPct, half }: { score: number | null; slabPct: number; half: string }) {
+  const navigate = useNavigate();
+  if (score == null || score < 100) return null;
+  const bonus = score > BONUS_ABOVE;
+  const canBonus = hasModuleAccess(hubPageAccess(BONUS_PAGE));
+  const open = () => navigate(`${BONUS_PAGE}?${new URLSearchParams({ action: "apply", period: half, score: pct(score) })}`);
+  return (
+    <div className="flex flex-col gap-3 border-t border-emerald-500/30 pt-4">
+      <p className="flex items-start gap-2 text-sm font-semibold text-emerald-700 dark:text-emerald-300">
+        <PartyPopper size={16} className="mt-0.5 shrink-0" />
+        <span>Your PMS score is {pct(score)}: you are getting {slabPct}% Variable Pay.</span>
+      </p>
+      {bonus && (
+        <div className="flex flex-col gap-2 border border-brand-500/30 bg-brand-50/60 p-3 dark:bg-brand-500/10">
+          <p className="text-sm text-ink-700 dark:text-ink-200">Your score is above {BONUS_ABOVE}%, so you can also apply for a <b>Performance Bonus</b> (Growth &amp; Rewards).</p>
+          {canBonus
+            ? <Button color="primary" variant="flat" startContent={<Award size={15} />} onPress={open}>Apply for Performance Bonus</Button>
+            : <p className="text-xs text-ink-500">Performance Bonus is not open for your role yet. Ask HR to give you access.</p>}
+        </div>
+      )}
+    </div>
+  );
+}
+
 /** The slab a score falls in (same rule as the server) */
 const slabOf = (score: number | null, list: Slab[]) => (score == null ? null : list.find((s) => score >= s.from && (s.to == null || score < s.to)) ?? null);
 const slabPay = (s: Slab) => (s.payout == null ? `at the score, up to ${s.cap ?? 120}%` : `${s.payout}%`);
@@ -300,13 +332,8 @@ export function MyVariablePay() {
               <Tabs aria-label="Variable pay sections" selectedKey={tab} onSelectionChange={(k) => setTab(String(k) as VpTab)}>
                 <Tab key="goals" title="Goals and targets by quarter">
                   <div className="flex flex-col gap-6 pb-5 pt-3">
-                    <p className="max-w-[72ch] text-sm text-ink-500 dark:text-ink-400">{p.label}. Everything here comes from your PMS Quarterly Reviews and your Quarter Highlights (PMS menu). There is nothing to fill in here.</p>
-                    {!detail ? <Spinner /> : (
-                      <>
-                        <PmsTable quarters={detail.pms} />
-                        <QuarterGrid slots={detail.slots} pms={detail.pms} />
-                      </>
-                    )}
+                    <p className="max-w-[72ch] text-sm text-ink-500 dark:text-ink-400">{p.label}. From EPA Review (PMS menu): each quarter's Goal %, Target % and PMS Score, your comments, biggest achievement and biggest failure, and the manager and HR feedback. To change your comments, use EPA Review.</p>
+                    {!detail ? <Spinner /> : <EpaQuarterTable rows={detail.epa ?? []} empty="No quarters in this half year." />}
                     <div className="flex justify-end border-t border-ink-200 pt-4 dark:border-white/10">
                       <Button color="primary" onPress={() => setTab("calc")}>Next: Variable pay calculation</Button>
                     </div>
@@ -347,6 +374,7 @@ export function MyVariablePay() {
                             <p className="flex items-start gap-1.5 text-sm text-ink-600 dark:text-ink-300"><Info size={14} className="mt-0.5 shrink-0 text-ink-400" />{p.eligibility?.short || "Not eligible for this half year."}</p>
                           </>
                         )}
+                        <TopScore score={calc.score} slabPct={calc.slabPct} half={half} />
                       </div>
                     </div>
                   </div>

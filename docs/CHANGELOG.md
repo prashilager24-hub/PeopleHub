@@ -58,6 +58,15 @@ npm run db:migrate         # migrate.ts now lives in src/database/ (the npm scri
 | `038_application_sourced_fields` … `044_backfill_round_statuses` | Talent Acquisition |
 | `045_hrms` | 13 `Hrms*` tables, leave types, HRMS settings, HRMS page access for roles |
 | `047_epa_review_module` | EPA Review page access; drops `EpaQuarter` / `EpaUpload` if they exist |
+| `048_pms_entry_documents` | Target & Goals supporting documents (`PmsEntryDocument`) |
+| `049_epa_review` | EPA Review comments and feedback per quarter (`EpaReview`) |
+| `050_variable_pay_top_slab_100` | Variable Pay policy: a PMS score of 100% or more pays 100% (was "at the score, up to 120%") |
+| `051_geo_location` | Geo location: location / device time / clock drift columns on `AuthEvent` and `UserSession` |
+| `052_geo_place_names` | Place names for locations ("Bengaluru, KA, India"): `GeoPlace` cache, `PlaceName` columns |
+
+**Geo location needs HTTPS:** browsers give the location only on `https://` pages (and `localhost`). Signing in is not possible without it, so the site must be served over HTTPS before this goes live.
+
+**nginx upload size (needed for Target & Goals documents, up to 50 MB each):** in the nginx server block that proxies the API, set `client_max_body_size 60m;` and run `sudo nginx -t && sudo systemctl reload nginx`. The backend saves the files in `nodejs-backend/uploads/pms-docs`; keep `uploads/` in backups.
 
 - If it stops with **"Move these to src/database/migrations"**, someone added a `.sql` file in the old `src/config/migrations`. Move it, then run again.
 - Everything is MariaDB 10.11 safe (no MySQL-only SQL, exact table-name case).
@@ -107,6 +116,177 @@ cd ../frontend && npm install
 Restart both. Then, only if needed, restore the backup from step 1. HRMS has an undo script: `nodejs-backend/src/database/migrations/down/045_hrms.down.sql`.
 
 ---
+
+## 2026-11-30 — Geo location: place names ("Bengaluru, KA, India")  (branch HRMS-Module-Update)
+Summary: every location in My profile → Active logs and Admin → User Locations now shows the place name ("Bengaluru, KA, India") above the coordinates. Search and Excel include it. Device time on an open session falls back to the latest reading (it showed "—" for sessions started before geo location).
+How: reverse geocoding on the server with OpenStreetMap Nominatim.
+- Coordinates are rounded to ~100 m before they are sent, and each ~100 m square is looked up once and cached in `GeoPlace`.
+- At most one lookup a second. Lookups run after the response, so they never slow or block signing in.
+- A new place appears a few seconds later. Older rows get names when they are first shown.
+- If the service cannot be reached, only the coordinates show.
+
+### Frontend
+- `components/common/GeoCells.tsx`: place name in `LocationCell`. `pages/profile.tsx`: device time fallback. `pages/userLocations.tsx`: place in search and Excel.
+### Backend
+- `modules/auth/geocode.ts` (new): lookup, cache, throttle, fill. Used by `session.service.ts` (sign-in events), `activity.service.ts` (ping, User Locations) and `profile.service.ts` (Active logs).
+### Database
+- `052_geo_place_names.sql` (undo: `down/052_geo_place_names.down.sql`).
+### Env / config
+- Optional: `GEOCODE_ENABLED` (default `true`), `GEOCODE_URL` (default Nominatim), `GEOCODE_USER_AGENT` (default `geo-lookup/1.0`; Nominatim asks apps to identify themselves, so set your app name / contact).
+- The server needs outgoing HTTPS to `nominatim.openstreetmap.org`.
+### Notes
+- Checked: live lookups gave "Bengaluru, KA, India", "Mysuru, KA, India", "New Delhi, DL, India"; a sign-in at Hyderabad showed "Hyderabad, TS, India" on the session and the event a few seconds later; frontend builds; backend tsc clean.
+- Production: `npm run db:migrate` (applies 052), restart both.
+
+## 2026-11-30 — Geo location: required to sign in, Active logs, Admin → User Locations  (branch HRMS-Module-Update)
+Summary:
+- **Sign-in needs location.** The browser asks for it when you click Sign in. If it is blocked or the device's location service is off, sign-in is not possible: the page says exactly what is wrong and gives the steps for this browser and system (Chrome / Edge / Firefox / Safari; Windows / macOS / Android / iOS), with Try again. The server refuses a sign-in without a location too (password step and code step).
+- **Recorded:** with every sign-in event and session: IP, latitude / longitude with accuracy, the device's own time and time zone, and how far the device clock is from the server's.
+- **While signed in:** the app reports the location every 5 minutes and when the tab comes back into view. If location is turned off or blocked, Taskly is covered by a "Turn on your location" screen (steps, Try again, Sign out) until it is back. Logged as events: Location turned off, Location turned on, and Location or network changed (moved more than 1 km, or a new IP).
+- **My profile → Active logs** (was "Activity log"): sessions and events now show Location (coordinates, accuracy, map link), IP, Device and Device time (warns when the device clock is more than 5 minutes off), plus "now" location / IP for the open session.
+- **Admin → User Locations** (new Access Management module `userLocations`; Admin / Super Admin have it):
+  - Cards: online now, signed in, location off, signed in today, IP addresses today, failed sign-ins today.
+  - **Users:** status (Online / Signed in · idle / Offline, plus Location off), last seen, location, IP, device, device time, and Active logs per person. Filters, search, refresh every minute, Excel.
+  - **Recent activity:** everyone's sign-in and location events (24 h / 7 days / 30 days; sign-ins / failed / location).
+- No outside service is used: places are shown as coordinates with an OpenStreetMap link (no city names).
+
+### Frontend
+- `lib/geo.ts` (new): location reading, permission watch, browser / system detection.
+- `components/auth/LocationHelp.tsx` (new): turn-on-location help and status line.
+- `components/layout/LocationGuard.tsx` (new, in `Layout`): reporting and the blocking screen.
+- `components/common/GeoCells.tsx` (new): location / device time cells.
+- `pages/login.tsx`: location step. `pages/profile.tsx`: Active logs. `pages/userLocations.tsx` (new), route `/user-locations`, Admin menu "User Locations".
+### Backend
+- `modules/auth/geo.ts` (new): `GeoSchema`, clock drift, distance.
+- `auth.schema.ts`: `location` required on `/authenticate` and `/authenticate/verify-otp`. `session.service.ts`: stores it on `AuthEvent` / `UserSession`.
+- `modules/activity` (new, `/activity`): `POST /ping`; `GET /users` and `GET /events` (module `userLocations`).
+- `profile.service.ts`: Active logs data; a `userLocations` admin can open anyone's profile activity. `access/catalog.ts`: `userLocations` module.
+### Database
+- `051_geo_location.sql` (undo: `down/051_geo_location.down.sql`). Run `npm run db:migrate`.
+### Env / config
+- **HTTPS is required** for the browser to give the location (see the PRODUCTION note above).
+### Notes
+- Checked (local, appraisal.emp2):
+  - Sign-in without a location or with bad coordinates is refused ("Allow location access to sign in"), on both steps. With a location it works, and the session and events store the location, IP, device time and time zone.
+  - Ping: a 120 km move logs one Location changed; off logged once, then on; the last location is updated.
+  - An employee gets 403 on User Locations; no sign-in gives 401.
+  - The User Locations queries run (status, cards, events).
+  - Frontend builds; backend tsc clean; unit tests 37/37.
+- **Breaking for other clients:** any script or app that calls `/authenticate` must now send `location`.
+- Production: `npm run db:migrate` (applies 051), restart both. HTTPS must be on. Give the `User Locations` module to anyone besides Admins who should see it (Access Management).
+
+## 2026-11-30 — Variable Pay: 100% at a score of 100% or more; above 120% apply for Performance Bonus  (branch HRMS-Module-Update)
+Summary:
+- **Policy change (user's decision):** a PMS score of 100% or more now pays exactly **100%** variable pay. Before, it paid at the score, up to 120%. Variable pay already appealed or approved keeps its saved amount.
+- **My Variable Pay:** a score of 100% or more shows "Your PMS score is …: you are getting 100% Variable Pay." Above 120% it also offers **Apply for Performance Bonus**, which goes to Growth & Rewards → Performance Bonus with the apply form already open and the half year and score filled in.
+- **Performance Bonus:** an "Apply for Performance Bonus" action for employees (half year, PMS score, basis, what you delivered). The table shows PMS Score instead of a star rating. The page is still sample data: applications stay in the browser until Performance Bonus gets a backend.
+
+### Frontend
+- `peoplehub/views/variablePay/VariablePay.tsx`: `TopScore` message and bonus button (shown only with access to Performance Bonus).
+- `peoplehub/ModulePage.tsx` + `modules/types.ts`: an action can be opened from a link (`?action=<key>`, other `?<field>=` values fill the form).
+- `peoplehub/modules/data/performance.ts`: Performance Bonus apply action, PMS Score column.
+### Backend
+- `modules/variablePay/variablePay.service.ts`: default top slab `{ from: 100, payout: 100 }`.
+### Database
+- `050_variable_pay_top_slab_100.sql`: changes the saved policy's top slab from "at the score, cap 120%" to 100%.
+### Env / config
+- none
+### Notes
+- Checked: policy payouts 95 / 100 / 110 / 120 / 135% → 100%; frontend builds; backend tsc clean.
+- Production: `npm run db:migrate` (applies 050). If HR changed the slabs in Policy & Slabs to something other than the old default top slab, check them there afterwards.
+
+## 2026-11-30 — Appraisal and Variable Pay show the EPA quarter table; People Hub preview bar removed  (branch HRMS-Module-Update)
+Summary:
+- **No ratings.** "Goals and targets by quarter" in My Appraisal, in the assessor's appraisal view and in My Variable Pay now shows the same table as EPA Review: Quarter | Avg % Goals | Avg % Targets | PMS Score | Self comments | Biggest achievement | Biggest failure | Manager feedback | HR feedback. It covers the quarters of that appraisal (the 4 before the cycle) or that half year, and is read-only there (comments are written in EPA Review).
+- The old rating tables (Utilization, Efficiency, System grade, Manager rating, Final rating, and the PMS Quarterly Review comments grid) are removed.
+- **People Hub preview bar removed:** the "People Hub preview: sample data only … View as Admin / Employee" bar is gone. Sample-data People Hub pages now show the Admin view to Admins / Super Admins and the employee view to everyone else.
+
+### Frontend
+- `components/pms/EpaQuarterTable.tsx` (new): the shared EPA quarter table (EPA Review adds an Edit button per quarter).
+- `components/appraisal/MyAppraisal.tsx`, `PersonView.tsx`, `peoplehub/views/variablePay/VariablePay.tsx`: use it. `components/appraisal/PmsTable.tsx` and `QuarterGrid.tsx` deleted.
+- `peoplehub/HubShell.tsx`: preview bar removed. `peoplehub/lib/role.tsx`: the role follows the signed-in user (no "View as" switch, no localStorage).
+### Backend
+- `modules/epa/epa.service.ts`: `epaRows(userId, quarters)` shared by EPA Review, Appraisal and Variable Pay.
+- Appraisal employee and person views, and `GET /variable-pay/me/period/:key`, return `epa` (each keeps its own access rules).
+### Database
+- none
+### Env / config
+- none
+### Notes
+- Checked: My Appraisal returns the 4 appraisal quarters and Variable Pay the half year's quarters with the EPA rows, including saved comments and manager feedback; EPA Review e2e 14/14 after the shared function; backend tsc clean, unit tests 37/37; frontend builds.
+- Production: nothing extra; pull and restart (049 from the EPA Review entry is still needed).
+
+## 2026-11-30 — EPA Review: real quarter-wise page  (branch HRMS-Module-Update)
+Summary: EPA Review (PMS) is no longer sample data.
+- **My EPA Review:** one row per quarter (newest first, quarters that have started): Quarter | Avg % Goals | Avg % Targets | PMS Score | Self comments | Biggest achievement | Biggest failure | Manager feedback | HR feedback. Goal %, Target % and Score come from Target & Goals, worked out like the PMS Dashboard's quarter figures. "Edit" opens that quarter alone, where the employee writes self comments, biggest achievement and biggest failure.
+- **Team EPA Review** (leaders, by Access Management → Hierarchy): the list of their employees. Click an employee to see their quarter-wise profile, then open a quarter: only the Manager feedback can be added there.
+- **HR feedback:** written by Admin / Super Admin, or any role given "update" on EPA Review in Access Management (they see everyone in Team EPA Review).
+
+### Frontend
+- `peoplehub/views/pms/EpaReview.tsx` (new), route `taskly/epa-review` in `peoplehub/routes.tsx`; the sample config removed from `peoplehub/modules/data/performance.ts`.
+### Backend
+- `modules/epa/epa.routes.ts` + `epa.service.ts` (new), mounted at `/epa`: `GET /context`, `GET /team`, `GET /:userId/:year`, `PUT /:userId/:year/:quarter/self`, `PUT /:userId/:year/:quarter/manager`, `PUT /:userId/:year/:quarter/hr`. Every route needs the EPA Review page (`hub_taskly_epa_review`).
+### Database
+- `049_epa_review.sql`: new table `EpaReview` (undo: `down/049_epa_review.down.sql`). Run `npm run db:migrate`.
+### Env / config
+- none
+### Notes
+- Checked (local; test users appraisal.emp2 / emp3 / el): own quarters 2026 listed Q4 → Q1, no quarters for 2027; saving own comments works, future quarter refused; an employee cannot write manager or HR feedback; another employee gets 403 on view and write; the leader sees the team list, opens the employee, saves manager feedback, cannot write the employee's comments; the employee then sees the manager feedback. Test row removed. HR feedback as an Admin was not run (no Admin test login locally). Frontend builds; backend tsc clean.
+- Production: `npm run db:migrate` (applies 049), restart backend and frontend. To let HR write HR feedback, give their role "update" on PMS → EPA Review in Access Management.
+
+## 2026-11-30 — Target & Goals: bulk upload (Excel template) and supporting documents  (branch HRMS-Module-Update)
+Summary: Add target and Add goal now have two tabs: "One entry" (as before, plus attaching documents) and "Bulk upload (Excel)". Bulk upload means: download the template (it lists your targets, or for an Admin the associates and goals, with their IDs), fill one row per entry, upload it, and check the preview. Every row is checked; if any row is wrong, nothing is saved and the wrong rows are shown. Every target and goal entry can carry supporting documents (PDF, Word, Excel / CSV, images, videos; up to 10 files, 50 MB each) through the new "Docs" paperclip column in the entries tables (Target & Goals and PMS Dashboard).
+Who: an employee adds and attaches to their own entries; a leader can attach to their team's entries; goals stay Admin-only. Documents are seen by the entry's owner, their leaders (Hierarchy) and Admins. The uploader or an Admin can remove one.
+
+### Frontend
+- `peoplehub/views/pms/BulkEntryUpload.tsx` (new): template download, Excel reading, row checks, preview, save.
+- `peoplehub/views/pms/EntryDocuments.tsx` (new): attach field, Docs column cell, documents window (download / remove / add).
+- `peoplehub/views/pms/TargetGoals.tsx`: One entry / Bulk upload tabs in the Add window, attachments on save, Docs column on the entries tables.
+### Backend
+- `modules/reports/targetGoals.routes.ts`: `POST /target-goals/target/bulk` and `/goal/bulk` (max 1000 rows, all-or-nothing); `GET/POST /target-goals/documents`, `GET /target-goals/documents/:id/file`, `DELETE /target-goals/documents/:id`; `/report` returns `docs` counts; `/target` and `/goal` return the new entry `id`.
+- `modules/reports/entryDocuments.ts` (new): storage in `nodejs-backend/uploads/pms-docs` (random names, not served publicly; downloads go through the API with access checks).
+### Database
+- `048_pms_entry_documents.sql`: new table `PmsEntryDocument`. Run `npm run db:migrate`.
+### Env / config
+- none
+### Notes
+- Production:
+  1. `cd nodejs-backend && npm run db:migrate` (applies 048), then restart the backend and frontend.
+  2. nginx: allow uploads up to 50 MB on the API, e.g. `client_max_body_size 60m;` in the server block (the default 1 MB blocks most documents).
+  3. `nodejs-backend/uploads/` must be writable by the backend and included in backups (it now also holds `pms-docs`).
+- Checked (local, test user appraisal.emp2): bulk with a wrong row → 400 and nothing saved; future date rejected; goal bulk blocked for non-admins; 2 bulk rows + 1 single entry saved and shown in the report; PDF + PNG attached, `.exe` rejected, list / count / download work; no login → 401; another associate → 403 on list and download; remove works. Test entries and files cleaned up. Goal bulk as an Admin was not run (no Admin test login locally). Frontend builds; backend tsc clean.
+
+## 2026-11-30 — PMS Dashboard: quarter tabs on My PMS Dashboard  (branch HRMS-Module-Update)
+Summary: on My PMS Dashboard (a user's own view), the filters and the Avg Goal % / Avg Target % / PMS Score cards stay as they were and follow the filters. The All / Goals / Targets tabs above the cards are removed. Below the cards are new quarter tabs: the picked quarters together (e.g. "Q1 + Q2"), then each quarter on its own. Each tab shows "Why your score is what it is" with its quarters named (e.g. "Q1 + Q2 2026"), the Goal / Target / Score charts, and the entries with All / Goals / Targets tabs. Working hours are removed from this view. Team PMS Overview and PMS Overview are unchanged.
+
+### Frontend
+- `peoplehub/views/pms/TargetGoals.tsx` (`PmsDashboardView`): quarter tabs, a per-quarter load of `/target-goals/report` (own figures, one quarter), All / Goals / Targets moved onto the entries table, working hours hidden for the own view.
+### Backend
+- none (uses the existing `/target-goals/report` with `quarters: [n]`)
+### Database
+- none
+### Env / config
+- none
+### Notes
+- Checked: frontend builds.
+- Production: nothing extra; pull and restart the frontend.
+
+## 2026-11-30 — My Appraisal: "Everyone's appraisals" list removed for Admins  (branch HRMS-Module-Update)
+Summary: the Admin's list of every appraisal on My Appraisal repeated what Overview and Department Budgets already show, so it is removed. Admins still have their own My Appraisal (any time), and still see every department in Budget Split and every FL in Team Allocation.
+
+### Frontend
+- Removed `components/appraisal/EveryoneAppraisals.tsx`, its use in `pages/appraisalPages.tsx`, and `appraisalApi.all` / `CycleListItem` in `components/appraisal/api.ts`.
+### Backend
+- Removed `GET /appraisal/all` (`appraisal.routes.ts`) and `allCycles()` (`appraisal.service.ts`).
+### Database
+- none
+### Env / config
+- none
+### Notes
+- Checked:
+  - backend tsc clean; frontend builds
+  - Admin: `/appraisal/my` 200, `/appraisal/overview` 200, `/appraisal/all` 404
+- Production: nothing extra. The steps above are unchanged; restart the frontend and backend after pulling as usual.
 
 ## 2026-11-30 — Folder and file structure arranged  (branch HRMS-Module-Update)
 Summary: files moved into one clear place each, with consistent names. Only file locations, names and import paths changed; no behaviour changed. The layout and its rules are in **`docs/PROJECT_STRUCTURE.md`**.
