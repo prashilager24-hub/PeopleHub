@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, useCallback } from "react"
 import axios from "axios"
-import { CalendarDays, X, Activity, Mail, Phone, MapPin, Briefcase, Clock, Link2, FileText, Loader2, Users, ExternalLink, MessageSquare, AlertCircle } from "lucide-react"
+import { CalendarDays, X, Activity, Mail, Phone, MapPin, Briefcase, Clock, Link2, FileText, Loader2, Users, ExternalLink, MessageSquare, AlertCircle, Send } from "lucide-react"
 import { NativeSelect, PageHeader, StatGrid } from "@/peoplehub/blocks/page"
 import { PersonAvatar } from "@/peoplehub/blocks/person-cell"
 import { cn, toast } from "@/peoplehub/ui"
@@ -22,6 +22,7 @@ function useCurrentUserName(): string {
 type UserOption = { id: number; name: string }
 let _usersCache: UserOption[] | null = null
 let _elCache: UserOption[] | null = null
+let _taCache: UserOption[] | null = null
 
 function useUsers(): UserOption[] {
   const [users, setUsers] = useState<UserOption[]>(_usersCache ?? [])
@@ -31,6 +32,20 @@ function useUsers(): UserOption[] {
       const raw = (r.data as any)?.response ?? (r.data as any)?.data ?? r.data ?? []
       const list: UserOption[] = (Array.isArray(raw) ? raw : []).map((u: any) => ({ id: u.UserID ?? u.id, name: u.Name ?? u.name }))
       _usersCache = list
+      setUsers(list)
+    }).catch(() => {})
+  }, [])
+  return users
+}
+
+function useTalentUsers(): UserOption[] {
+  const [users, setUsers] = useState<UserOption[]>(_taCache ?? [])
+  useEffect(() => {
+    if (_taCache) return
+    axios.get("/api/users?primaryDepartment=Talent+Acquisition").then(r => {
+      const raw = (r.data as any)?.response ?? (r.data as any)?.data ?? r.data ?? []
+      const list: UserOption[] = (Array.isArray(raw) ? raw : []).map((u: any) => ({ id: u.UserID ?? u.id, name: u.Name ?? u.name }))
+      _taCache = list
       setUsers(list)
     }).catch(() => {})
   }, [])
@@ -70,6 +85,7 @@ type App = {
   currentCtc: string | null; expectedCtc: string | null; noticePeriod: string | null;
   source: string | null; internalNotes: string | null;
   sourcedBy: string | null; screenedBy: string | null; screeningNotes: string | null;
+  referralEmployeeId: string | null;
   rejectionReason: string | null; rejectedAtStage: string | null;
   finalStatus: string | null; offeredCtc: string | null; expectedDoj: string | null;
   currentRoundDate: string | null; currentRoundInterviewer: string | null; currentRoundStatus: string | null;
@@ -247,7 +263,7 @@ type TransitionData = {
   note?: string
   // screened
   sourcedBy?: string; screenedBy?: string; screeningNotes?: string
-  expectedCtc?: string; noticePeriod?: string
+  expectedCtc?: string; noticePeriod?: string; referralEmployeeId?: string
   // rejection
   rejectionReason?: string
   // offer
@@ -311,18 +327,20 @@ function Select({ label, value, onChange, options }: { label: string; value: str
 function ModeField({ mode, venue, onMode, onVenue }: { mode: string; venue: string; onMode: (v: string) => void; onVenue: (v: string) => void }) {
   return (
     <div className="space-y-2">
-      <div className="flex gap-3">
-        {["online", "in_person"].map(m => (
-          <label key={m} className="flex items-center gap-1.5 text-xs font-semibold text-ink-600 dark:text-ink-300 cursor-pointer">
-            <input type="radio" name="mode" value={m} checked={mode === m} onChange={() => onMode(m)} className="accent-brand-600" />
-            {m === "online" ? "Online" : "In Person"}
-          </label>
+      <div className="flex gap-1.5">
+        {[["video_call", "Video Call"], ["phone_call", "Phone Call"], ["in_person", "In Person"]].map(([val, label]) => (
+          <button key={val} type="button" onClick={() => onMode(val)}
+            className={cn("px-2.5 py-1 text-xs font-bold rounded border transition-all",
+              mode === val ? "bg-brand-600 text-white border-brand-600" : "border-ink-200 dark:border-white/10 text-ink-500 dark:text-ink-400 hover:border-ink-400")}>
+            {label}
+          </button>
         ))}
       </div>
-      {mode === "online"
-        ? <TF label="Meeting Link" value={venue} onChange={onVenue} placeholder="https://meet.google.com/…" />
-        : <TF label="Venue / Location" value={venue} onChange={onVenue} placeholder="e.g. Office, Room 2A" />
-      }
+      {mode !== "phone_call" && (
+        mode === "video_call"
+          ? <TF label="Meeting Link" value={venue} onChange={onVenue} placeholder="https://meet.google.com/…" />
+          : <TF label="Venue / Location" value={venue} onChange={onVenue} placeholder="e.g. Office, Room 2A" />
+      )}
     </div>
   )
 }
@@ -331,7 +349,7 @@ function StageTransitionForm({ target, data, onChange, currentUser }: {
   target: StageKey; data: TransitionData; onChange: (d: TransitionData) => void; currentUser?: string
 }) {
   const set = useCallback((patch: Partial<TransitionData>) => onChange({ ...data, ...patch }), [data, onChange])
-  const users = useUsers()
+  const talentUsers = useTalentUsers()
   const elManagers = useElManagers()
 
   if (target === "screened") return (
@@ -346,26 +364,40 @@ function StageTransitionForm({ target, data, onChange, currentUser }: {
             className="h-9 w-full rounded border border-ink-200 dark:border-white/10 bg-white dark:bg-ink-900 px-2.5 text-sm text-ink-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-brand-500"
           >
             <option value="">— select —</option>
-            {["LinkedIn", "Naukri", "Indeed", "Referral", "Company Website", "Campus", "Walk-in", "Other"].map(p => (
+            {["LinkedIn", "Naukri", "Employee Referral", "Candidate Referral", "Walk-in candidate", "Campus"].map(p => (
               <option key={p} value={p}>{p}</option>
             ))}
           </select>
         </div>
         <div className="flex flex-col gap-1">
-          <label className="text-[10px] font-bold uppercase tracking-widest text-ink-500 dark:text-ink-400">Screened By</label>
+          <label className="text-[10px] font-bold uppercase tracking-widest text-ink-500 dark:text-ink-400">Screening By</label>
           <select
             value={data.screenedBy || currentUser || ""}
             onChange={e => set({ screenedBy: e.target.value })}
             className="h-9 w-full rounded border border-ink-200 dark:border-white/10 bg-white dark:bg-ink-900 px-2.5 text-sm text-ink-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-brand-500"
           >
             <option value="">— select —</option>
-            {users.map(u => <option key={u.id} value={u.name}>{u.name}</option>)}
+            {talentUsers.map(u => <option key={u.id} value={u.name}>{u.name}</option>)}
           </select>
         </div>
       </div>
+      {data.sourcedBy === "Employee Referral" && (
+        <div className="flex flex-col gap-1">
+          <label className="text-[10px] font-bold uppercase tracking-widest text-ink-500 dark:text-ink-400">
+            Employee ID <span className="text-rose-500">*</span>
+          </label>
+          <input
+            type="text"
+            value={data.referralEmployeeId ?? ""}
+            onChange={e => set({ referralEmployeeId: e.target.value })}
+            placeholder="e.g. EMP-1042"
+            className="h-9 w-full rounded border border-ink-200 dark:border-white/10 bg-white dark:bg-ink-900 px-2.5 text-sm text-ink-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-brand-500"
+          />
+        </div>
+      )}
       <div className="grid grid-cols-2 gap-2">
-        <TF label="Expected CTC (edit if changed)" value={data.expectedCtc ?? ""} onChange={v => set({ expectedCtc: v })} placeholder="e.g. 18 LPA" />
-        <TF label="Notice Period (edit if changed)" value={data.noticePeriod ?? ""} onChange={v => set({ noticePeriod: v })} placeholder="e.g. 30 days" />
+        <TF label="Expected CTC" value={data.expectedCtc ?? ""} onChange={v => set({ expectedCtc: v })} placeholder="e.g. 18 LPA" />
+        <TF label="Notice Period (days)" value={data.noticePeriod ?? ""} onChange={v => set({ noticePeriod: v })} placeholder="e.g. 30" />
       </div>
       <div className="flex flex-col gap-1">
         <label className="text-[10px] font-bold uppercase tracking-widest text-ink-400">Screening Notes</label>
@@ -391,7 +423,7 @@ function StageTransitionForm({ target, data, onChange, currentUser }: {
           </select>
         </div>
       </div>
-      <ModeField mode={data.r1Mode ?? "online"} venue={data.r1Link ?? ""} onMode={v => set({ r1Mode: v })} onVenue={v => set({ r1Link: v })} />
+      <ModeField mode={data.r1Mode ?? "video_call"} venue={data.r1Link ?? ""} onMode={v => set({ r1Mode: v })} onVenue={v => set({ r1Link: v })} />
       <TA label="Note (optional)" value={data.note ?? ""} onChange={v => set({ note: v })} placeholder="Any notes…" />
     </div>
   )
@@ -410,7 +442,7 @@ function StageTransitionForm({ target, data, onChange, currentUser }: {
           </select>
         </div>
       </div>
-      <ModeField mode={data.r2Mode ?? "online"} venue={data.r2Link ?? ""} onMode={v => set({ r2Mode: v })} onVenue={v => set({ r2Link: v })} />
+      <ModeField mode={data.r2Mode ?? "video_call"} venue={data.r2Link ?? ""} onMode={v => set({ r2Mode: v })} onVenue={v => set({ r2Link: v })} />
       <TA label="Note (optional)" value={data.note ?? ""} onChange={v => set({ note: v })} placeholder="Any notes…" />
     </div>
   )
@@ -429,7 +461,7 @@ function StageTransitionForm({ target, data, onChange, currentUser }: {
           </select>
         </div>
       </div>
-      <ModeField mode={data.r3Mode ?? "online"} venue={data.r3Link ?? ""} onMode={v => set({ r3Mode: v })} onVenue={v => set({ r3Link: v })} />
+      <ModeField mode={data.r3Mode ?? "video_call"} venue={data.r3Link ?? ""} onMode={v => set({ r3Mode: v })} onVenue={v => set({ r3Link: v })} />
       <TA label="Note (optional)" value={data.note ?? ""} onChange={v => set({ note: v })} placeholder="Any notes…" />
     </div>
   )
@@ -553,28 +585,12 @@ function CandidateDrawer({ app, onClose, onMoved, onAppUpdated, initialMoveTarge
   initialMoveTarget?: StageKey
   roundsRefreshKey?: number
 }) {
-  const currentUser = useCurrentUserName()
-  const [tab, setTab] = useState("info")
   const [rounds, setRounds] = useState<Round[]>([])
-  const [moveTarget, setMoveTarget] = useState<StageKey | null>(initialMoveTarget ?? null)
-  const [transData, setTransData] = useState<TransitionData>({})
-  const [moving, setMoving] = useState(false)
   const [offerStatus, setOfferStatus] = useState("")
   const [savingOffer, setSavingOffer] = useState(false)
 
   useEffect(() => {
     if (!app) return
-    setTab("info"); setMoveTarget(initialMoveTarget ?? null)
-    // Pre-populate form with existing candidate data
-    setTransData({
-      sourcedBy: app.sourcedBy ?? "",
-      screenedBy: app.screenedBy ?? "",
-      screeningNotes: app.screeningNotes ?? "",
-      expectedCtc: app.expectedCtc ?? "",
-      noticePeriod: app.noticePeriod ?? "",
-      offeredCtc: app.offeredCtc ?? "",
-      expectedDoj: app.expectedDoj ?? "",
-    })
     setOfferStatus(app.finalStatus ?? "")
     axios.get(`${BASE}/${app.id}/rounds`)
       .then(r => setRounds((r.data as { data: Round[] }).data ?? []))
@@ -587,17 +603,6 @@ function CandidateDrawer({ app, onClose, onMoved, onAppUpdated, initialMoveTarge
   const nextStage = app.interviewStage === "rejected" ? undefined : STAGES[stageIdx + 1]
   const prevStage = (stageIdx > 0 && app.interviewStage !== "rejected") ? STAGES[stageIdx - 1] : null
 
-  // Determine which round number the current stage maps to for gating
-  const currentRoundNo: Record<string, number> = { l1: 1, l2: 2, l3: 3 }
-  const roundForStage = currentRoundNo[app.interviewStage]
-  const currentRound = roundForStage ? rounds.find(r => r.roundNumber === roundForStage) : undefined
-  const roundSelected = currentRound?.status === "Selected"
-
-  const filledRounds: Round[] = [1, 2, 3].map(n => {
-    const e = rounds.find(r => r.roundNumber === n)
-    return e ?? { roundNumber: n, interviewDate: "", interviewerName: "", interviewLink: "", status: "Scheduled", feedback: "" }
-  })
-
   async function saveOfferStatus() {
     if (!offerStatus) return
     setSavingOffer(true)
@@ -609,57 +614,6 @@ function CandidateDrawer({ app, onClose, onMoved, onAppUpdated, initialMoveTarge
     finally { setSavingOffer(false) }
   }
 
-  async function confirmMove() {
-    if (!moveTarget || !app) return
-
-    // Validate rejection reason
-    if (moveTarget === "rejected" && !transData.rejectionReason?.trim()) {
-      toast.error("Please enter a reason for rejection.")
-      return
-    }
-
-    setMoving(true)
-    try {
-      const d = transData
-      // Save schedule data as round record when moving into an interview stage
-      if (moveTarget === "l1" && (d.r1Date || d.r1Interviewer || d.r1Link)) {
-        await axios.put(`${BASE}/${app.id}/rounds/1`, {
-          interviewDate: d.r1Date, interviewerName: d.r1Interviewer,
-          interviewLink: d.r1Link, mode: d.r1Mode || "online", status: "Scheduled",
-        })
-      }
-      if (moveTarget === "l2" && (d.r2Date || d.r2Interviewer || d.r2Link)) {
-        await axios.put(`${BASE}/${app.id}/rounds/2`, {
-          interviewDate: d.r2Date, interviewerName: d.r2Interviewer || "Naveen",
-          interviewLink: d.r2Link, mode: d.r2Mode || "online", status: "Scheduled",
-        })
-      }
-      if (moveTarget === "l3" && (d.r3Date || d.r3Interviewer || d.r3Link)) {
-        await axios.put(`${BASE}/${app.id}/rounds/3`, {
-          interviewDate: d.r3Date, interviewerName: d.r3Interviewer || "Raja",
-          interviewLink: d.r3Link, mode: d.r3Mode || "online", status: "Scheduled",
-        })
-      }
-      // Change stage — backend handles gating, rejection fields, offer fields
-      await axios.patch(`${BASE}/${app.id}/interview-stage`, {
-        stage: moveTarget,
-        note: d.note?.trim() || undefined,
-        sourcedBy: d.sourcedBy?.trim() || undefined,
-        screenedBy: d.screenedBy?.trim() || (moveTarget === "screened" ? currentUser : undefined),
-        screeningNotes: d.screeningNotes?.trim() || undefined,
-        expectedCtc: d.expectedCtc?.trim() || undefined,
-        noticePeriod: d.noticePeriod?.trim() || undefined,
-        rejectionReason: d.rejectionReason?.trim() || undefined,
-        offeredCtc: d.offeredCtc?.trim() || undefined,
-        expectedDoj: d.expectedDoj?.trim() || undefined,
-      })
-      onMoved(app.id, moveTarget)
-      toast.success(`${app.fullName} → ${moveTarget === "rejected" ? "Rejected" : STAGES.find(s => s.key === moveTarget)?.label}`)
-      onClose()
-    } catch (e: any) {
-      toast.error(e?.response?.data?.message ?? "Failed to move stage.")
-    } finally { setMoving(false) }
-  }
 
   const F_BASE = "" // same site: /uploads/... goes through the Vite proxy / nginx
   const fileUrl = app.resumePath ? (app.resumePath.startsWith("http") ? app.resumePath : `${F_BASE}${app.resumePath}`) : null
@@ -667,153 +621,44 @@ function CandidateDrawer({ app, onClose, onMoved, onAppUpdated, initialMoveTarge
   return (
     <div className="fixed inset-0 z-50 flex justify-end" onClick={e => e.target === e.currentTarget && onClose()}>
       <div className="absolute inset-0 bg-black/40 backdrop-blur-sm" onClick={onClose} />
-      <div className="relative z-10 flex h-full w-full max-w-lg flex-col bg-ink-50 dark:bg-ink-900 shadow-2xl overflow-hidden">
+      <div className="relative z-10 flex h-full w-full max-w-[92vw] flex-col bg-ink-50 dark:bg-ink-900 shadow-2xl overflow-hidden">
 
         {/* Header */}
-        <div className={cn("shrink-0 px-5 pt-5 pb-4", "bg-ink-900 dark:bg-ink-950")}>
-          <div className="flex items-start justify-between mb-3">
-            <div className="flex items-center gap-3">
-              <div className="flex size-11 shrink-0 items-center justify-center rounded-full bg-ink-700 ring-2 ring-white/10 font-black text-white text-base">
+        <div className="shrink-0 bg-ink-900 dark:bg-ink-950 px-6 pt-5 pb-4">
+          <div className="flex items-center justify-between gap-4">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="flex size-10 shrink-0 items-center justify-center rounded-full bg-ink-700 ring-2 ring-white/10 font-black text-white text-sm">
                 {app.fullName.trim().split(" ").slice(0, 2).map(w => w[0]?.toUpperCase()).join("")}
               </div>
-              <div>
-                <h2 className="text-base font-black text-white leading-tight">{app.fullName}</h2>
-                <p className="text-xs text-white/50 mt-0.5">{app.roleTitle}</p>
+              <div className="min-w-0">
+                <h2 className="text-base font-black text-white leading-tight truncate">{app.fullName}</h2>
+                <p className="text-xs text-white/50 mt-0.5 truncate">{app.roleTitle}</p>
               </div>
+              {(() => {
+                const s = STAGES.find(st => st.key === app.interviewStage)
+                return s ? (
+                  <span className={cn("shrink-0 px-2.5 py-0.5 text-[10px] font-bold rounded-full text-white", s.color)}>{s.label}</span>
+                ) : null
+              })()}
             </div>
-            <button onClick={onClose} className="text-white/40 hover:text-white transition-colors"><X className="size-5" /></button>
-          </div>
-          <div className="flex items-center gap-2 mt-2 flex-wrap">
-            {STAGES.map(s => (
-              <span key={s.key} className={cn(
-                "px-2.5 py-0.5 text-[10px] font-bold rounded-full border transition-all",
-                app.interviewStage === s.key ? `${s.color} border-transparent text-white` : "border-white/15 text-white/35"
-              )}>{s.label}</span>
-            ))}
+            <button onClick={onClose} className="shrink-0 size-8 rounded-full bg-white/10 hover:bg-white/25 text-white flex items-center justify-center transition-colors">
+              <X className="size-4" />
+            </button>
           </div>
         </div>
 
-        {/* Stage mover — compact button strip; forward gated for interview stages */}
-        <div className="shrink-0 bg-white dark:bg-ink-800 border-b border-ink-200 dark:border-white/[0.08] px-5 py-3 flex flex-wrap gap-2 items-center">
-          {prevStage && (
-            <button onClick={() => { setMoveTarget(prevStage.key as StageKey); setTransData({}) }}
-              className="px-3 py-1 text-xs font-bold border border-ink-200 dark:border-white/10 text-ink-500 rounded-full hover:border-ink-400 transition-colors">
-              ← {prevStage.label}
-            </button>
-          )}
-          {nextStage && (() => {
-            const needsGate = ["l1", "l2", "l3"].includes(app.interviewStage)
-            const disabled = needsGate && !roundSelected
-            return (
-              <button onClick={() => { if (!disabled) { setMoveTarget(nextStage.key as StageKey); setTransData({}) } }}
-                title={disabled ? `Mark Round ${roundForStage} as "Selected" first` : undefined}
-                className={cn("px-3 py-1 text-xs font-bold rounded-full transition-colors",
-                  disabled ? "bg-brand-200 dark:bg-brand-900/30 text-white/60 cursor-not-allowed" : "bg-brand-600 text-white hover:bg-brand-700")}>
-                {nextStage.label} →
-              </button>
-            )
-          })()}
-          {app.interviewStage !== "rejected" && (
-            <button onClick={() => { setMoveTarget("rejected" as StageKey); setTransData({}) }}
-              className="px-3 py-1 text-xs font-bold border border-rose-200 dark:border-rose-500/30 text-rose-600 dark:text-rose-400 rounded-full hover:bg-rose-50 dark:hover:bg-rose-500/10 transition-colors">
-              Reject
-            </button>
-          )}
-          {roundForStage && !roundSelected && currentRound && (
-            <span className="ml-auto text-[10px] text-amber-600 dark:text-amber-400 flex items-center gap-1">
-              <AlertCircle className="size-3" /> Submit feedback first
-            </span>
-          )}
-        </div>
+        {/* Two-column body */}
+        <div className="flex flex-1 min-h-0 overflow-hidden">
 
-        {/* Jira-style transition modal */}
-        {moveTarget && (
-          <div className="fixed inset-0 z-[60] flex items-center justify-center p-4" onClick={e => e.target === e.currentTarget && (setMoveTarget(null), setTransData({}))}>
-            <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={() => { setMoveTarget(null); setTransData({}) }} />
-            <div className="relative z-10 bg-white dark:bg-ink-800 rounded-xl shadow-2xl w-full max-w-lg max-h-[85vh] flex flex-col overflow-hidden border border-ink-200 dark:border-white/10">
-              <div className="flex items-center justify-between px-6 py-4 border-b border-ink-200 dark:border-white/10 bg-ink-50 dark:bg-ink-900/60">
-                <div>
-                  <p className="text-xs font-bold uppercase tracking-widest text-ink-400">Move to stage</p>
-                  <h3 className="text-sm font-black text-ink-900 dark:text-white mt-0.5">
-                    {moveTarget === "rejected" ? "Reject Candidate" : `→ ${STAGES.find(s => s.key === moveTarget)?.label}`}
-                  </h3>
-                  <p className="text-[10px] text-ink-400 mt-0.5">{app.fullName} · {app.roleTitle}</p>
-                </div>
-                <button onClick={() => { setMoveTarget(null); setTransData({}) }} className="text-ink-400 hover:text-ink-700 dark:hover:text-white transition-colors p-1">
-                  <X className="size-4" />
-                </button>
-              </div>
-              <div className="flex-1 overflow-y-auto px-6 py-5">
-                <StageTransitionForm target={moveTarget} data={transData} onChange={setTransData} currentUser={currentUser} />
-              </div>
-              <div className="flex items-center gap-3 px-6 py-4 border-t border-ink-200 dark:border-white/10 bg-ink-50 dark:bg-ink-900/40">
-                <button onClick={confirmMove} disabled={moving}
-                  className="inline-flex items-center gap-2 px-5 py-2 text-sm font-bold bg-brand-600 text-white rounded hover:bg-brand-700 disabled:opacity-50 transition-colors">
-                  {moving && <Loader2 className="size-4 animate-spin" />}
-                  {moving ? "Moving…" : moveTarget === "rejected" ? "Confirm Rejection" : "Confirm & Move"}
-                </button>
-                <button onClick={() => { setMoveTarget(null); setTransData({}) }}
-                  className="px-5 py-2 text-sm font-semibold text-ink-500 hover:text-ink-900 dark:hover:text-white transition-colors">
-                  Cancel
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
-
-        <TabBar tabs={[{ key: "info", label: "Info" }, { key: "rounds", label: "Interview Rounds" }]} active={tab} onChange={setTab} />
-
-        <div className="flex-1 overflow-y-auto">
-          {tab === "info" && (
+          {/* Left column — info */}
+          <div className="w-80 shrink-0 overflow-y-auto border-r border-ink-200 dark:border-white/[0.08] bg-ink-50 dark:bg-ink-900">
             <div className="px-5 py-4 space-y-4">
-              <div>
-                <p className="text-[10px] font-bold uppercase tracking-widest text-ink-400 mb-1.5">Contact</p>
-                <div className="bg-white dark:bg-ink-800 border border-ink-200 dark:border-white/[0.08] px-4">
-                  <InfoRow icon={Mail} label="Email" value={app.email} link={`mailto:${app.email}`} />
-                  <InfoRow icon={Phone} label="Phone" value={app.phone} />
-                  <InfoRow icon={MapPin} label="Location" value={app.currentLocation} />
-                </div>
-              </div>
-              <div>
-                <p className="text-[10px] font-bold uppercase tracking-widest text-ink-400 mb-1.5">Professional</p>
-                <div className="bg-white dark:bg-ink-800 border border-ink-200 dark:border-white/[0.08] px-4">
-                  <InfoRow icon={Briefcase} label="Current Company" value={app.currentCompany} />
-                  <InfoRow icon={Briefcase} label="Designation" value={app.currentDesignation} />
-                  <InfoRow icon={Clock} label="Total Experience" value={app.totalExperience} />
-                  <InfoRow icon={Clock} label="Relevant Experience" value={app.relevantExperience} />
-                  <InfoRow icon={Clock} label="Notice Period" value={app.noticePeriod} />
-                  <InfoRow icon={FileText} label="Current CTC" value={app.currentCtc} />
-                  <InfoRow icon={FileText} label="Expected CTC" value={app.expectedCtc} />
-                  <InfoRow icon={Link2} label="LinkedIn" value={app.linkedinUrl} link={app.linkedinUrl ?? undefined} />
-                </div>
-              </div>
-              <div>
-                <p className="text-[10px] font-bold uppercase tracking-widest text-ink-400 mb-1.5">ATS Info</p>
-                <div className="bg-white dark:bg-ink-800 border border-ink-200 dark:border-white/[0.08] px-4">
-                  <InfoRow icon={Users} label="Source" value={app.source} />
-                  <InfoRow icon={Users} label="Sourced By" value={app.sourcedBy} />
-                  <InfoRow icon={Users} label="Screened By" value={app.screenedBy} />
-                  <InfoRow icon={FileText} label="Screening Notes" value={app.screeningNotes} />
-                  {app.rejectionReason && (
-                    <div className="py-2.5 border-b border-ink-100 dark:border-white/[0.06] last:border-0">
-                      <p className="text-[10px] font-semibold uppercase tracking-widest text-rose-500 mb-1">Rejection Reason</p>
-                      <p className="text-xs text-rose-700 dark:text-rose-300 leading-relaxed">{app.rejectionReason}</p>
-                    </div>
-                  )}
-                  {app.internalNotes && (
-                    <div className="py-2.5 border-b border-ink-100 dark:border-white/[0.06] last:border-0">
-                      <p className="text-[10px] font-semibold uppercase tracking-widest text-ink-400 mb-1">Internal Notes</p>
-                      <p className="text-xs text-ink-700 dark:text-ink-300 leading-relaxed">{app.internalNotes}</p>
-                    </div>
-                  )}
-                </div>
-              </div>
-              {/* Offer stage: final status panel */}
+              {/* Offer stage: final status panel — shown first */}
               {app.interviewStage === "offer" && (
                 <div>
                   <p className="text-[10px] font-bold uppercase tracking-widest text-ink-400 mb-1.5">Offer Status</p>
                   <div className="bg-white dark:bg-ink-800 border border-ink-200 dark:border-white/[0.08] p-4 space-y-3">
-                    <InfoRow icon={FileText} label="Current Final Status" value={app.finalStatus} />
+                    <InfoRow icon={FileText} label="Current Status" value={app.finalStatus} />
                     {app.offeredCtc && <InfoRow icon={FileText} label="Offered CTC" value={app.offeredCtc} />}
                     {app.expectedDoj && <InfoRow icon={CalendarDays} label="Expected DOJ" value={app.expectedDoj} />}
                     <div className="flex gap-2 items-end">
@@ -833,25 +678,80 @@ function CandidateDrawer({ app, onClose, onMoved, onAppUpdated, initialMoveTarge
                   </div>
                 </div>
               )}
-              {fileUrl && (
-                <div>
-                  <p className="text-[10px] font-bold uppercase tracking-widest text-ink-400 mb-1.5">Resume</p>
-                  <div className="flex gap-2">
-                    <a href={fileUrl} download className="inline-flex items-center gap-1.5 bg-ink-900 dark:bg-white text-white dark:text-ink-900 px-3 py-1.5 text-xs font-bold hover:opacity-80 transition-opacity">Download</a>
-                    <a href={fileUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 border border-ink-200 dark:border-white/15 px-3 py-1.5 text-xs font-bold text-ink-700 dark:text-ink-200 hover:bg-ink-50 dark:hover:bg-white/5 transition-colors">
-                      <ExternalLink className="size-3" /> Open
-                    </a>
-                  </div>
+              <div>
+                <p className="text-[10px] font-bold uppercase tracking-widest text-ink-400 mb-1.5">Contact</p>
+                <div className="bg-white dark:bg-ink-800 border border-ink-200 dark:border-white/[0.08] px-4">
+                  <InfoRow icon={Mail} label="Email" value={app.email} link={`mailto:${app.email}`} />
+                  <InfoRow icon={Phone} label="Phone" value={app.phone} />
+                  <InfoRow icon={MapPin} label="Location" value={app.currentLocation} />
                 </div>
-              )}
+              </div>
+              <div>
+                <p className="text-[10px] font-bold uppercase tracking-widest text-ink-400 mb-1.5">Professional</p>
+                <div className="bg-white dark:bg-ink-800 border border-ink-200 dark:border-white/[0.08] px-4">
+                  <InfoRow icon={Briefcase} label="Current Company" value={app.currentCompany} />
+                  <InfoRow icon={Briefcase} label="Designation" value={app.currentDesignation} />
+                  <InfoRow icon={Clock} label="Total Experience" value={app.totalExperience} />
+                  <InfoRow icon={Clock} label="Relevant Experience" value={app.relevantExperience} />
+                  <InfoRow icon={Clock} label="Notice Period (days)" value={app.noticePeriod} />
+                  <InfoRow icon={FileText} label="Current CTC" value={app.currentCtc} />
+                  <InfoRow icon={FileText} label="Expected CTC" value={app.expectedCtc} />
+                  <InfoRow icon={Link2} label="LinkedIn" value={app.linkedinUrl} link={app.linkedinUrl ?? undefined} />
+                </div>
+              </div>
+              <div>
+                <p className="text-[10px] font-bold uppercase tracking-widest text-ink-400 mb-1.5">ATS Info</p>
+                <div className="bg-white dark:bg-ink-800 border border-ink-200 dark:border-white/[0.08] px-4">
+                  <InfoRow icon={Users} label="Source" value={app.source} />
+                  <InfoRow icon={Users} label="Screened By" value={app.screenedBy} />
+                  <InfoRow icon={FileText} label="Screening Notes" value={app.screeningNotes} />
+                  {app.rejectionReason && (
+                    <div className="py-2.5 border-b border-ink-100 dark:border-white/[0.06] last:border-0">
+                      <p className="text-[10px] font-semibold uppercase tracking-widest text-rose-500 mb-1">Rejection Reason</p>
+                      <p className="text-xs text-rose-700 dark:text-rose-300 leading-relaxed">{app.rejectionReason}</p>
+                    </div>
+                  )}
+                  {app.internalNotes && (
+                    <div className="py-2.5 border-b border-ink-100 dark:border-white/[0.06] last:border-0">
+                      <p className="text-[10px] font-semibold uppercase tracking-widest text-ink-400 mb-1">Internal Notes</p>
+                      <p className="text-xs text-ink-700 dark:text-ink-300 leading-relaxed">{app.internalNotes}</p>
+                    </div>
+                  )}
+                </div>
+              </div>
             </div>
-          )}
+          </div>
 
-          {tab === "rounds" && (
-            <div className="px-5 py-4 space-y-3">
-              {filledRounds.map(r => <RoundCard key={r.roundNumber} appId={app.id} round={r} onSaved={setRounds} />)}
-            </div>
-          )}
+          {/* Right column — resume viewer */}
+          <div className="flex-1 relative overflow-hidden bg-ink-100 dark:bg-ink-950">
+            {fileUrl ? (
+              <>
+                <div className="absolute top-3 right-3 z-10 flex gap-2">
+                  <a href={fileUrl} download
+                    className="inline-flex items-center gap-1.5 bg-ink-900/80 backdrop-blur text-white px-3 py-1.5 text-xs font-bold rounded hover:bg-ink-900 transition-colors">
+                    Download
+                  </a>
+                  <a href={fileUrl} target="_blank" rel="noreferrer"
+                    className="inline-flex items-center gap-1.5 bg-ink-900/80 backdrop-blur text-white px-3 py-1.5 text-xs font-bold rounded hover:bg-ink-900 transition-colors">
+                    <ExternalLink className="size-3" /> Open
+                  </a>
+                </div>
+                <object data={fileUrl} type="application/pdf" className="w-full h-full block">
+                  <div className="flex flex-col items-center justify-center h-full gap-3 text-ink-400">
+                    <FileText className="size-10 opacity-30" />
+                    <p className="text-sm">PDF preview not available</p>
+                    <a href={fileUrl} target="_blank" rel="noreferrer" className="text-xs font-bold text-brand-600 hover:underline">Open in new tab</a>
+                  </div>
+                </object>
+              </>
+            ) : (
+              <div className="flex flex-col items-center justify-center h-full gap-3 text-ink-400">
+                <FileText className="size-12 opacity-20" />
+                <p className="text-sm font-medium">No resume uploaded</p>
+              </div>
+            )}
+          </div>
+
         </div>
       </div>
     </div>
@@ -886,67 +786,24 @@ function KanbanCard({ app, stageIdx, onSelect, onOpenWithMove, onFeedback }: {
           </div>
         </div>
 
-        {/* Key fields */}
-        <div className="mt-2.5 ml-7 space-y-1">
+        {/* Key fields — role & experience only */}
+        <div className="mt-2 ml-7 space-y-1">
           {(app.totalExperience || app.relevantExperience) && (
             <div className="flex items-center gap-1 text-xs text-ink-500 dark:text-ink-400">
               <Clock className="size-3 shrink-0" />
-              <span>{[app.totalExperience, app.relevantExperience && `Rel: ${app.relevantExperience}`].filter(Boolean).join(" · ")}</span>
+              <span>{app.totalExperience ? `${app.totalExperience} yrs` : ""}{app.relevantExperience ? ` · ${app.relevantExperience} rel.` : ""}</span>
             </div>
           )}
-          {app.currentCompany && (
-            <div className="flex items-center gap-1 text-xs text-ink-500 dark:text-ink-400">
-              <Briefcase className="size-3 shrink-0" />
-              <span className="truncate">{app.currentCompany}{app.currentDesignation ? ` · ${app.currentDesignation}` : ""}</span>
-            </div>
+          {feedbackPending && (
+            <span className="inline-flex px-2 py-0.5 text-[10px] font-bold rounded-full bg-amber-100 dark:bg-amber-500/20 text-amber-700 dark:text-amber-300">Feedback Pending</span>
           )}
-          {app.currentLocation && (
-            <div className="flex items-center gap-1 text-xs text-ink-500 dark:text-ink-400">
-              <MapPin className="size-3 shrink-0" /><span>{app.currentLocation}</span>
-            </div>
-          )}
-          {(app.currentCtc || app.expectedCtc) && (
-            <div className="flex items-center gap-1 text-xs text-ink-500 dark:text-ink-400">
-              <FileText className="size-3 shrink-0" />
-              <span>{[app.currentCtc && `CTC: ${app.currentCtc}`, app.expectedCtc && `Exp: ${app.expectedCtc}`].filter(Boolean).join(" | ")}</span>
-            </div>
-          )}
-          {app.noticePeriod && (
-            <div className="flex items-center gap-1 text-xs text-ink-500 dark:text-ink-400">
-              <CalendarDays className="size-3 shrink-0" /><span>NP: {app.noticePeriod}</span>
-            </div>
-          )}
-          {(app.sourcedBy || app.screenedBy) && (
-            <div className="flex items-center gap-1 text-xs text-ink-400 dark:text-ink-500">
-              <Users className="size-3 shrink-0" />
-              <span>{[app.sourcedBy && `Src: ${app.sourcedBy}`, app.screenedBy && `Scr: ${app.screenedBy}`].filter(Boolean).join(" · ")}</span>
-            </div>
-          )}
-          {/* Current round info for interview stages */}
-          {isInterviewStage && app.currentRoundDate && (
-            <div className={cn("flex items-center gap-1 text-xs mt-0.5", feedbackPending ? "text-amber-600 dark:text-amber-400" : "text-ink-500 dark:text-ink-400")}>
-              <CalendarDays className="size-3 shrink-0" />
-              <span className="truncate">{new Date(app.currentRoundDate).toLocaleDateString()}{app.currentRoundInterviewer ? ` · ${app.currentRoundInterviewer}` : ""}</span>
-            </div>
-          )}
-          <div className="flex items-center gap-2 mt-1 flex-wrap">
-            {app.source && <span className="px-2 py-0.5 text-[10px] font-bold rounded-full bg-ink-100 dark:bg-white/[0.08] text-ink-500 dark:text-ink-400">{app.source}</span>}
-            {feedbackPending && <span className="px-2 py-0.5 text-[10px] font-bold rounded-full bg-amber-100 dark:bg-amber-500/20 text-amber-700 dark:text-amber-300">Feedback Pending</span>}
-            {isInterviewStage && app.currentRoundStatus && <RoundStatusPill status={app.currentRoundStatus} />}
-          </div>
         </div>
       </div>
 
       {/* Action buttons */}
       <div className="flex gap-2 border-t border-ink-200 dark:border-white/10 px-3.5 py-2.5" onClick={e => e.stopPropagation()}>
-        {app.interviewStage !== "rejected" && (
-          <button onClick={() => onOpenWithMove("rejected" as StageKey)}
-            className="inline-flex items-center gap-1 text-xs font-semibold text-ink-400 hover:text-rose-600 transition-colors">
-            <X className="size-3" /> Reject
-          </button>
-        )}
         {isInterviewStage ? (
-          <div className="ml-auto flex flex-col items-end gap-1.5">
+          <div className="flex w-full flex-col items-end gap-1.5">
             {nextStage && roundSelected && (
               <button onClick={() => onOpenWithMove(nextStage.key as StageKey)}
                 className="w-full inline-flex items-center justify-center gap-1 text-xs font-bold border border-brand-600 text-brand-600 dark:text-brand-400 px-2.5 py-1 rounded hover:bg-brand-50 dark:hover:bg-brand-500/10 transition-colors">
@@ -958,6 +815,11 @@ function KanbanCard({ app, stageIdx, onSelect, onOpenWithMove, onFeedback }: {
               <MessageSquare className="size-3" /> {roundSelected ? "Edit Feedback" : "Feedback"}
             </button>
           </div>
+        ) : app.interviewStage === "offer" ? (
+          <a href={`/hub/talent/offer-letter?applicantId=${app.id}&name=${encodeURIComponent(app.fullName)}&role=${encodeURIComponent(app.roleTitle)}&location=${encodeURIComponent(app.currentLocation ?? "")}&ctc=${encodeURIComponent(app.offeredCtc ?? app.expectedCtc ?? "")}`}
+            className="ml-auto inline-flex items-center gap-1.5 text-xs font-bold bg-brand-600 text-white px-3 py-1.5 rounded hover:bg-brand-700 transition-colors">
+            <Send className="size-3" /> Send Offer →
+          </a>
         ) : nextStage ? (
           <button onClick={() => onOpenWithMove(nextStage.key as StageKey)}
             className="ml-auto inline-flex items-center gap-1 text-xs font-bold bg-brand-600 text-white px-2.5 py-1 rounded hover:bg-brand-700 transition-colors">
@@ -969,12 +831,61 @@ function KanbanCard({ app, stageIdx, onSelect, onOpenWithMove, onFeedback }: {
   )
 }
 
+/* ── Standalone stage-move modal (kanban card quick-move, no drawer) ─────────── */
+
+function StageMoveModal({ app, target, data, onChange, moving, onMove, onClose }: {
+  app: App; target: StageKey
+  data: TransitionData; onChange: (d: TransitionData) => void
+  moving: boolean; onMove: () => void; onClose: () => void
+}) {
+  const currentUser = useCurrentUserName()
+  return (
+    <div className="fixed inset-0 z-[70] flex items-center justify-center p-4"
+      onClick={e => e.target === e.currentTarget && onClose()}>
+      <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={onClose} />
+      <div className="relative z-10 bg-white dark:bg-ink-800 rounded-xl shadow-2xl w-full max-w-lg flex flex-col overflow-hidden border border-ink-200 dark:border-white/10">
+        <div className="flex items-center justify-between px-6 py-4 border-b border-ink-200 dark:border-white/10">
+          <div>
+            <p className="text-[10px] font-bold uppercase tracking-widest text-ink-400">Move to stage</p>
+            <h3 className={cn("text-sm font-black mt-0.5", target === "rejected" ? "text-rose-600 dark:text-rose-400" : "text-ink-900 dark:text-white")}>
+              {target === "rejected" ? "Reject Candidate" : `→ ${STAGES.find(s => s.key === target)?.label}`}
+            </h3>
+            <p className="text-[10px] text-ink-400 mt-0.5">{app.fullName} · {app.roleTitle}</p>
+          </div>
+          <button onClick={onClose}
+            className="size-7 rounded-full bg-ink-100 dark:bg-white/10 hover:bg-ink-200 dark:hover:bg-white/20 flex items-center justify-center text-ink-500 dark:text-ink-300 transition-colors">
+            <X className="size-3.5" />
+          </button>
+        </div>
+        <div className="overflow-y-auto max-h-[60vh] px-6 py-5">
+          <StageTransitionForm target={target} data={data} onChange={onChange} currentUser={currentUser} />
+        </div>
+        <div className="flex items-center gap-3 px-6 py-4 border-t border-ink-200 dark:border-white/10">
+          <button onClick={onMove} disabled={moving}
+            className={cn("inline-flex items-center gap-2 px-5 py-2 text-sm font-bold rounded transition-colors disabled:opacity-50",
+              target === "rejected" ? "bg-rose-600 hover:bg-rose-700 text-white" : "bg-brand-600 hover:bg-brand-700 text-white")}>
+            {moving && <Loader2 className="size-4 animate-spin" />}
+            {moving ? "Moving…" : target === "rejected" ? "Confirm Rejection" : "Confirm & Move"}
+          </button>
+          <button onClick={onClose}
+            className="px-4 py-2 text-sm font-semibold text-ink-500 hover:text-ink-900 dark:hover:text-white transition-colors">
+            Cancel
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 /* ── Main page ───────────────────────────────────────────────────────────────── */
 
 export function InterviewStages() {
   const [apps, setApps] = useState<App[]>([])
   const [selected, setSelected] = useState<App | null>(null)
   const [drawerMoveTarget, setDrawerMoveTarget] = useState<StageKey | undefined>(undefined)
+  const [moveModal, setMoveModal] = useState<{ app: App; target: StageKey } | null>(null)
+  const [moveModalMoving, setMoveModalMoving] = useState(false)
+  const [moveModalData, setMoveModalData] = useState<TransitionData>({})
   const [feedbackTarget, setFeedbackTarget] = useState<{ app: App; roundNo: number } | null>(null)
   const [roundsRefreshKey, setRoundsRefreshKey] = useState(0)
   const [filterRole, setFilterRole] = useState("")
@@ -1053,7 +964,6 @@ export function InterviewStages() {
     { label: "Screened", value: String(apps.filter(a => a.interviewStage === "screened").length) },
     { label: "In Interviews", value: String(apps.filter(a => ["l1","l2","l3"].includes(a.interviewStage)).length) },
     { label: "At Offer", value: String(apps.filter(a => a.interviewStage === "offer").length) },
-    { label: "Rejected", value: String(apps.filter(a => a.interviewStage === "rejected").length) },
   ]
 
   return (
@@ -1103,8 +1013,8 @@ export function InterviewStages() {
             </div>
           ) : (
             <div className="-mx-4 overflow-x-auto px-4 pb-2 sm:mx-0 sm:px-0">
-              <div className="grid min-w-[1500px] grid-cols-7 gap-4">
-                {STAGES.map((s, si) => {
+              <div className="grid min-w-[1200px] grid-cols-6 gap-4">
+                {STAGES.filter(s => s.key !== "rejected").map((s, si) => {
                   const list = visible.filter(a => a.interviewStage === s.key)
                   return (
                     <section key={s.key}
@@ -1126,7 +1036,16 @@ export function InterviewStages() {
                         {list.map(a => (
                           <KanbanCard key={a.id} app={a} stageIdx={si}
                             onSelect={() => { setDrawerMoveTarget(undefined); setSelected(a) }}
-                            onOpenWithMove={(stage) => { setDrawerMoveTarget(stage); setSelected(a) }}
+                            onOpenWithMove={(stage) => {
+                              setMoveModalData({
+                                sourcedBy: a.source ?? "",
+                                screenedBy: a.screenedBy ?? "",
+                                expectedCtc: a.expectedCtc ?? "",
+                                noticePeriod: a.noticePeriod ?? "",
+                                referralEmployeeId: a.referralEmployeeId ?? "",
+                              })
+                              setMoveModal({ app: a, target: stage })
+                            }}
                             onFeedback={() => {
                               const roundNo = { l1: 1, l2: 2, l3: 3 }[a.interviewStage as string] ?? 1
                               setFeedbackTarget({ app: a, roundNo })
@@ -1163,6 +1082,50 @@ export function InterviewStages() {
             </div>
           ))}
         </div>
+      )}
+
+      {/* Stage move modal — opened from kanban card buttons, never opens the drawer */}
+      {moveModal && (
+        <StageMoveModal
+          app={moveModal.app}
+          target={moveModal.target}
+          data={moveModalData}
+          onChange={setMoveModalData}
+          moving={moveModalMoving}
+          onMove={async () => {
+            const { app: mApp, target } = moveModal
+            if (target === "rejected" && !moveModalData.rejectionReason?.trim()) {
+              toast.error("Please enter a reason for rejection."); return
+            }
+            if (target === "screened") {
+              if (!moveModalData.sourcedBy?.trim()) { toast.error("Please select a source platform."); return }
+              if (moveModalData.sourcedBy === "Employee Referral" && !moveModalData.referralEmployeeId?.trim()) { toast.error("Please enter the referring employee's ID."); return }
+              if (!moveModalData.screenedBy?.trim()) { toast.error("Please select who is screening."); return }
+            }
+            setMoveModalMoving(true)
+            try {
+              await axios.patch(`${BASE}/${mApp.id}/interview-stage`, {
+                stage: target,
+                note: moveModalData.note?.trim() || undefined,
+                sourcedBy: moveModalData.sourcedBy?.trim() || undefined,
+                referralEmployeeId: moveModalData.referralEmployeeId?.trim() || undefined,
+                screenedBy: moveModalData.screenedBy?.trim() || undefined,
+                screeningNotes: moveModalData.screeningNotes?.trim() || undefined,
+                expectedCtc: moveModalData.expectedCtc?.trim() || undefined,
+                noticePeriod: moveModalData.noticePeriod?.trim() || undefined,
+                rejectionReason: moveModalData.rejectionReason?.trim() || undefined,
+                offeredCtc: moveModalData.offeredCtc?.trim() || undefined,
+                expectedDoj: moveModalData.expectedDoj?.trim() || undefined,
+              })
+              handleMoved(mApp.id, target)
+              toast.success(`${mApp.fullName} → ${target === "rejected" ? "Rejected" : STAGES.find(s => s.key === target)?.label}`)
+              setMoveModal(null)
+            } catch (e: any) {
+              toast.error(e?.response?.data?.message ?? "Failed to move stage.")
+            } finally { setMoveModalMoving(false) }
+          }}
+          onClose={() => setMoveModal(null)}
+        />
       )}
 
       {selected && (

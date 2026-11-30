@@ -35,7 +35,7 @@ const EnvSchema = z.object({
   SMTP_USER: z.string().optional(),
   SMTP_PASS: z.string().optional(),
   SMTP_FROM: z.string().default('noreply@tapmind.com'),
-  TA_EMAIL: z.string().default('talent@tapmind.com'),
+  TA_EMAIL: z.string().default('ta@tapmind.com'),
 
   // App URLs
   FRONTEND_URL: z.string().default('http://localhost:3030'),

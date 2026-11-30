@@ -260,7 +260,7 @@ export function UploadApplicants() {
               <Field label="Total Experience" value={totalExperience} onChange={setTotalExperience} placeholder="4 years" />
               <Field label="Current Company" value={currentCompany} onChange={setCurrentCompany} placeholder="Infosys" />
               <Field label="Current Designation" value={currentDesignation} onChange={setCurrentDesignation} placeholder="Senior Engineer" />
-              <Field label="Notice Period" value={noticePeriod} onChange={setNoticePeriod} placeholder="30 days" />
+              <Field label="Notice Period (days)" value={noticePeriod} onChange={setNoticePeriod} placeholder="30" />
               <Field label="Location" value={currentLocation} onChange={setCurrentLocation} placeholder="Bengaluru" />
               <Field label="LinkedIn URL" value={linkedinUrl} onChange={setLinkedinUrl} placeholder="https://linkedin.com/in/..." />
             </div>
@@ -291,7 +291,7 @@ export function UploadApplicants() {
             <button type="submit" disabled={submitting || !fullName || !email || (!roleTitle && !openRoleId)}
               className="inline-flex items-center gap-2 bg-brand-600 text-white text-sm font-bold px-6 py-2.5 rounded hover:bg-brand-700 transition-colors disabled:opacity-50">
               {submitting ? <Loader2 className="size-4 animate-spin" /> : <CheckCircle2 className="size-4" />}
-              {submitting ? "Saving…" : "Add to ATS"}
+              {submitting ? "Saving…" : "Add"}
             </button>
             <button type="button" onClick={clear}
               className="text-sm font-semibold text-ink-500 hover:text-ink-900 dark:hover:text-white transition-colors">

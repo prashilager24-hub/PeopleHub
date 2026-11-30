@@ -17,7 +17,7 @@ export type Column = {
   align?: "left" | "right"
 }
 
-export type FieldType = "text" | "number" | "date" | "select" | "textarea" | "person" | "file" | "email"
+export type FieldType = "text" | "number" | "date" | "select" | "searchable-select" | "textarea" | "person" | "file" | "email"
 
 export type Field = {
   name: string

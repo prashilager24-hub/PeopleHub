@@ -7,13 +7,23 @@ import { Button, Label, TextInput as Input, Logo, toast } from "@/peoplehub/ui"
 
 const TEMPLATES = ["Full-time (Standard)", "Full-time (Senior)", "Internship", "Contract"]
 
+function getQueryParam(key: string): string {
+  return new URLSearchParams(window.location.search).get(key) ?? ""
+}
+
 export function OfferLetter() {
+  const fromAts = {
+    name: getQueryParam("name"),
+    role: getQueryParam("role"),
+    location: getQueryParam("location"),
+    ctc: getQueryParam("ctc"),
+  }
   const [f, setF] = useState({
-    name: "Ritika Agarwal",
-    role: "Senior Backend Engineer",
+    name: fromAts.name || "Ritika Agarwal",
+    role: fromAts.role || "Senior Backend Engineer",
     department: "Engineering",
-    location: "Bengaluru",
-    ctc: "2400000",
+    location: fromAts.location || "Bengaluru",
+    ctc: fromAts.ctc || "2400000",
     joining: "2026-12-01",
     manager: "Rohan Mehta",
     template: TEMPLATES[0],

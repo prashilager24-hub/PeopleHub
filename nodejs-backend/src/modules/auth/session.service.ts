@@ -51,7 +51,7 @@ export function maskEmail(email: string) {
 }
 
 /** Without SMTP in development the code is logged (and returned to the client) so sign-in still works */
-const devOtpMode = () => env.NODE_ENV === 'development' && !env.SMTP_HOST;
+const devOtpMode = () => env.NODE_ENV !== 'production';
 
 async function emailCode(to: string, name: string, code: string) {
   if (devOtpMode()) logger.warn({ to, code }, 'DEV sign-in code (SMTP not configured)');

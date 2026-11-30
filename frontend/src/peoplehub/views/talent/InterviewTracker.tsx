@@ -188,6 +188,55 @@ function ResumeViewer({ path }: { path?: string | null }) {
   );
 }
 
+function ResumeViewerFull({ path }: { path?: string | null }) {
+  const [blobUrl, setBlobUrl] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const fileUrl = path ? (path.startsWith("http") ? path : `${FILES_BASE}${path}`) : null;
+  const isPdf = path ? path.toLowerCase().endsWith(".pdf") : false;
+
+  useEffect(() => {
+    if (!fileUrl || !isPdf) return;
+    setBlobUrl(null); setFailed(false);
+    setLoading(true);
+    fetch(fileUrl)
+      .then(r => { if (!r.ok) throw new Error(); return r.blob(); })
+      .then(b => setBlobUrl(URL.createObjectURL(b)))
+      .catch(() => setFailed(true))
+      .finally(() => setLoading(false));
+  }, [fileUrl]);
+
+  if (!fileUrl) return (
+    <div className="flex flex-col items-center justify-center h-full gap-3 text-ink-400">
+      <FileText className="size-10 opacity-30" />
+      <p className="text-sm">No resume uploaded</p>
+    </div>
+  );
+
+  if (loading) return (
+    <div className="flex flex-col items-center justify-center h-full gap-3 text-ink-400">
+      <FileText className="size-8 animate-pulse opacity-40" />
+      <p className="text-xs">Loading resume…</p>
+    </div>
+  );
+
+  if (!isPdf || failed) return (
+    <div className="flex flex-col items-center justify-center h-full gap-3 text-ink-400">
+      <FileText className="size-10 opacity-30" />
+      <p className="text-sm">{failed ? "Preview unavailable" : "DOC/DOCX — download to view"}</p>
+    </div>
+  );
+
+  return (
+    <object data={blobUrl!} type="application/pdf" className="w-full h-full block">
+      <div className="flex flex-col items-center justify-center h-full gap-2 text-ink-400">
+        <p className="text-sm">Cannot preview PDF in this browser.</p>
+        <a href={blobUrl!} target="_blank" rel="noreferrer" className="text-xs underline text-brand-600">Open file</a>
+      </div>
+    </object>
+  );
+}
+
 /* ── Tabs ──────────────────────────────────────────────────────────────────── */
 
 function TabBar({ tabs, active, onChange }: { tabs: { key: string; label: string }[]; active: string; onChange: (k: string) => void }) {
@@ -213,11 +262,32 @@ function TabBar({ tabs, active, onChange }: { tabs: { key: string; label: string
 const DRAWER_TABS = [
   { key: "details", label: "Details" },
   { key: "edit", label: "Edit" },
-  { key: "rounds", label: "Interview Rounds" },
   { key: "activity", label: "Activity" },
 ];
 
 const INTERVIEW_TYPES = ["Video Call", "Phone Call", "In-Person"];
+
+type ElManager = { id: number; name: string }
+let _trackerElCache: ElManager[] | null = null
+function useElManagers(): ElManager[] {
+  const [els, setEls] = useState<ElManager[]>(_trackerElCache ?? [])
+  useEffect(() => {
+    if (_trackerElCache) return
+    axios.get("/api/users").then(r => {
+      const raw = (r.data as any)?.response ?? (r.data as any)?.data ?? r.data ?? []
+      const arr: any[] = Array.isArray(raw) ? raw : []
+      const seen = new Set<number>()
+      const list: ElManager[] = []
+      for (const u of arr) {
+        const id = u.ElManagerId; const name = u.ElManagerName
+        if (id && name && !seen.has(id)) { seen.add(id); list.push({ id, name }) }
+      }
+      list.sort((a, b) => a.name.localeCompare(b.name))
+      _trackerElCache = list; setEls(list)
+    }).catch(() => {})
+  }, [])
+  return els
+}
 
 function TimePicker12h({ onChange }: { value: string; onChange: (v: string) => void }) {
   const [hour, setHour] = useState("12");
@@ -257,9 +327,11 @@ function TimePicker12h({ onChange }: { value: string; onChange: (v: string) => v
 }
 
 function ScheduleForm({ app, onDone }: { app: App; onDone: (updatedStatus: string) => void }) {
+  const elManagers = useElManagers()
   const [date, setDate] = useState("");
   const [time, setTime] = useState("12:00 AM");
   const [type, setType] = useState("Video Call");
+  const [interviewer, setInterviewer] = useState(String((app as any).currentRoundInterviewer ?? ""));
   const [link, setLink] = useState("");
   const [notes, setNotes] = useState("");
   const [busy, setBusy] = useState(false);
@@ -273,6 +345,7 @@ function ScheduleForm({ app, onDone }: { app: App; onDone: (updatedStatus: strin
         interviewDate: new Date(date).toLocaleDateString("en-IN", { day: "2-digit", month: "long", year: "numeric" }),
         interviewTime: time,
         interviewType: type,
+        interviewerName: interviewer || undefined,
         meetingLink: link || undefined,
         notes: notes || undefined,
       });
@@ -297,6 +370,14 @@ function ScheduleForm({ app, onDone }: { app: App; onDone: (updatedStatus: strin
           <label className="text-[10px] font-bold uppercase tracking-widest text-ink-400">Time *</label>
           <TimePicker12h value={time} onChange={setTime} />
         </div>
+      </div>
+      <div className="flex flex-col gap-1.5">
+        <label className="text-[10px] font-bold uppercase tracking-widest text-ink-400">Interviewer (EL)</label>
+        <select value={interviewer} onChange={e => setInterviewer(e.target.value)}
+          className="w-full border border-ink-200 dark:border-white/10 bg-white dark:bg-ink-700 text-ink-900 dark:text-white px-3 py-2 text-sm rounded focus:outline-none focus:ring-2 focus:ring-brand-500">
+          <option value="">— select EL —</option>
+          {elManagers.map(el => <option key={el.id} value={el.name}>{el.name}</option>)}
+        </select>
       </div>
       <div className="flex flex-col gap-1.5">
         <label className="text-[10px] font-bold uppercase tracking-widest text-ink-400">Interview Type *</label>
@@ -498,19 +579,25 @@ function InterviewRoundsTab({ appId }: { appId: number }) {
   );
 }
 
-const SOURCE_OPTIONS_TRACKER = ["Job Portal", "LinkedIn", "Referral", "Database", "Walk-in candidate", "Campus"];
+const SOURCE_OPTIONS_TRACKER = ["LinkedIn", "Naukri", "Employee Referral", "Candidate Referral", "Walk-in candidate", "Campus"];
 
 function AppDrawer({ app, onClose, onMove, onScheduled, onUpdated }: { app: App | null; onClose: () => void; onMove: (id: number, s: string, note?: string) => Promise<void>; onScheduled?: (id: number) => void; onUpdated?: (updated: App) => void }) {
-  const [busy, setBusy] = useState("");
   const [status, setStatus] = useState("NEW");
   const [tab, setTab] = useState("details");
   const [logRefresh, setLogRefresh] = useState(0);
   const [scheduling, setScheduling] = useState(false);
-  const [moveTarget, setMoveTarget] = useState<string | null>(null);
-  const [moveNote, setMoveNote] = useState("");
   // edit form
   const [ef, setEf] = useState<Record<string, string>>({});
   const [savingEdit, setSavingEdit] = useState(false);
+  const [talentUsers, setTalentUsers] = useState<string[]>([]);
+
+  useEffect(() => {
+    const token = (() => { try { return JSON.parse(localStorage.getItem("authUserLD") ?? "{}").token ?? ""; } catch { return ""; } })();
+    fetch("/api/users?primaryDepartment=Talent+Acquisition", { headers: token ? { Authorization: `Bearer ${token}` } : {} })
+      .then(r => r.ok ? r.json() : null)
+      .then(d => { const list = (d as any)?.response; if (Array.isArray(list)) setTalentUsers(list.map((u: any) => u.Name as string).filter(Boolean).sort()); })
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     if (app) {
@@ -518,8 +605,6 @@ function AppDrawer({ app, onClose, onMove, onScheduled, onUpdated }: { app: App 
       setTab("details");
       setLogRefresh(k => k + 1);
       setScheduling(false);
-      setMoveTarget(null);
-      setMoveNote("");
       setEf({
         fullName: String(app.fullName ?? ""),
         roleTitle: String(app.roleTitle ?? ""),
@@ -536,6 +621,7 @@ function AppDrawer({ app, onClose, onMove, onScheduled, onUpdated }: { app: App 
         linkedinUrl: String(app.linkedinUrl ?? ""),
         source: String(app.source ?? ""),
         sourcedBy: String(app.sourcedBy ?? ""),
+        referralEmployeeId: String((app as any).referralEmployeeId ?? ""),
         internalNotes: String(app.internalNotes ?? ""),
       });
     }
@@ -563,23 +649,6 @@ function AppDrawer({ app, onClose, onMove, onScheduled, onUpdated }: { app: App 
     setEf(prev => ({ ...prev, [name]: value }));
   }
 
-  async function move(s: string) {
-    if (!app || busy) return;
-    setMoveTarget(s);
-    setMoveNote("");
-  }
-
-  async function confirmMove() {
-    if (!app || !moveTarget) return;
-    setBusy(moveTarget);
-    await onMove(Number(app.id), moveTarget, moveNote.trim() || undefined);
-    setStatus(moveTarget);
-    setLogRefresh(k => k + 1);
-    setMoveTarget(null);
-    setMoveNote("");
-    setBusy("");
-  }
-
   const stage = stageFor(status);
 
   if (!app) return null;
@@ -588,34 +657,40 @@ function AppDrawer({ app, onClose, onMove, onScheduled, onUpdated }: { app: App 
     <div className="fixed inset-0 z-50 flex justify-end" onClick={(e) => e.target === e.currentTarget && onClose()}>
       <div className="absolute inset-0 bg-black/40 backdrop-blur-sm" onClick={onClose} />
 
-      <div className="relative z-10 flex h-full w-full max-w-2xl flex-col bg-ink-50 dark:bg-ink-900 shadow-2xl overflow-hidden">
+      <div className="relative z-10 flex h-full w-full max-w-[95vw] flex-col bg-ink-50 dark:bg-ink-900 shadow-2xl overflow-hidden">
 
         {/* ── TOP HEADER ── */}
-        <div className="shrink-0 bg-ink-900 dark:bg-ink-950 px-6 pt-6 pb-5">
-          <div className="flex items-start justify-between mb-5">
-            <Avatar name={String(app.fullName ?? "")} />
-            <button onClick={onClose} className="text-white/40 hover:text-white transition-colors mt-1">
-              <X className="size-5" />
-            </button>
-          </div>
-          <h2 className="text-2xl font-black text-white leading-tight">{String(app.fullName ?? "")}</h2>
-          <p className="text-sm text-white/50 mt-1 mb-4">{String(app.roleTitle ?? "")}</p>
-          <div className="flex items-center gap-3">
-            <span className={cn("inline-flex items-center gap-1.5 px-3 py-1 text-xs font-bold rounded-full", stage.pill)}>
-              <span className="size-1.5 rounded-full" style={{ background: stage.dot }} />
-              {stage.label}
-            </span>
-            <button
-              onClick={() => setScheduling(s => !s)}
-              className={cn(
-                "inline-flex items-center gap-1.5 px-3 py-1 text-xs font-bold rounded-full border transition-all",
-                scheduling
-                  ? "bg-brand-600 border-brand-600 text-white"
-                  : "border-white/20 text-white/70 hover:border-white/50 hover:text-white"
-              )}>
-              <CalendarCheck className="size-3" />
-              Schedule Interview
-            </button>
+        <div className="shrink-0 bg-ink-900 dark:bg-ink-950 px-6 pt-5 pb-4">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="flex size-9 shrink-0 items-center justify-center rounded-full bg-ink-700 ring-2 ring-white/10 font-black text-white text-sm">
+                {String(app.fullName ?? "").trim().split(" ").slice(0, 2).map(w => w[0]?.toUpperCase()).join("")}
+              </div>
+              <div className="min-w-0">
+                <h2 className="text-base font-black text-white leading-tight truncate">{String(app.fullName ?? "")}</h2>
+                <p className="text-xs text-white/50 truncate">{String(app.roleTitle ?? "")}</p>
+              </div>
+              <span className={cn("shrink-0 inline-flex items-center gap-1.5 px-2.5 py-0.5 text-xs font-bold rounded-full", stage.pill)}>
+                <span className="size-1.5 rounded-full" style={{ background: stage.dot }} />
+                {stage.label}
+              </span>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                onClick={() => setScheduling(s => !s)}
+                className={cn(
+                  "inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded border transition-all",
+                  scheduling
+                    ? "bg-brand-600 border-brand-600 text-white"
+                    : "border-white/20 text-white/70 hover:border-white/50 hover:text-white"
+                )}>
+                <CalendarCheck className="size-3" />
+                Schedule
+              </button>
+              <button onClick={onClose} className="size-8 rounded-full bg-white/10 hover:bg-white/25 text-white flex items-center justify-center transition-colors">
+                <X className="size-4" />
+              </button>
+            </div>
           </div>
         </div>
 
@@ -636,108 +711,81 @@ function AppDrawer({ app, onClose, onMove, onScheduled, onUpdated }: { app: App 
           />
         </div>
 
-        {/* ── STAGE MOVER ── */}
-        <div className="shrink-0 bg-white dark:bg-ink-800 border-b border-ink-200 dark:border-white/[0.08] px-6 py-3">
-          <p className="text-[10px] font-bold uppercase tracking-widest text-ink-400 mb-2">Move to stage</p>
-          <div className="flex flex-wrap gap-2">
-            {STAGES.map(s => (
-              <button key={s.value} onClick={() => move(s.value)}
-                disabled={s.value === status || !!busy}
-                className={cn(
-                  "px-3 py-1 text-xs font-bold rounded-full border transition-all",
-                  s.value === status
-                    ? cn(s.pill, "opacity-100 ring-2", s.ring)
-                    : "border-ink-200 dark:border-white/10 text-ink-500 hover:border-ink-400 dark:hover:border-white/30 disabled:opacity-40"
-                )}>
-                {busy === s.value ? "…" : s.label}
-              </button>
-            ))}
-          </div>
-          {/* Note prompt when a move is selected */}
-          {moveTarget && (
-            <div className="mt-3 space-y-2 border-t border-ink-100 dark:border-white/[0.06] pt-3">
-              <p className="text-[10px] text-ink-500">
-                Moving to <strong className="text-ink-900 dark:text-white">{stageFor(moveTarget).label}</strong> — add a note (optional)
-              </p>
-              <textarea
-                value={moveNote}
-                onChange={e => setMoveNote(e.target.value)}
-                rows={2}
-                autoFocus
-                placeholder="e.g. Good communication, cleared technical round…"
-                className="w-full border border-ink-200 dark:border-white/10 bg-white dark:bg-ink-700 text-ink-900 dark:text-white px-3 py-2 text-xs rounded resize-none focus:outline-none focus:ring-2 focus:ring-brand-500"
-              />
-              <div className="flex gap-2">
-                <button onClick={confirmMove} disabled={!!busy}
-                  className="px-4 py-1.5 text-xs font-bold bg-brand-600 text-white rounded hover:bg-brand-700 disabled:opacity-50 transition-colors">
-                  {busy ? "Moving…" : "Confirm"}
-                </button>
-                <button onClick={() => { setMoveTarget(null); setMoveNote(""); }}
-                  className="px-4 py-1.5 text-xs font-bold border border-ink-200 dark:border-white/10 text-ink-600 dark:text-ink-300 rounded hover:bg-ink-50 dark:hover:bg-white/5 transition-colors">
-                  Cancel
-                </button>
-              </div>
-            </div>
-          )}
-        </div>
-
         {/* ── TABS ── */}
         <TabBar tabs={DRAWER_TABS} active={tab} onChange={setTab} />
 
-        {/* ── SCROLLABLE BODY ── */}
-        <div className="flex-1 overflow-y-auto">
+        {/* ── BODY ── */}
+        <div className={cn("flex-1 min-h-0", tab === "details" ? "overflow-hidden flex flex-col" : "overflow-y-auto")}>
 
           {tab === "details" && (
-            <div className="space-y-5 px-6 py-5">
-              <Section title="Contact">
-                <Field icon={Mail} label="Email" value={String(app.email ?? "")} link={`mailto:${app.email}`} />
-                <Field icon={Phone} label="Phone" value={String(app.phone ?? "")} />
-                <Field icon={MapPin} label="Location" value={String(app.currentLocation ?? "")} />
-              </Section>
-
-              <Section title="Professional">
-                <Field icon={Briefcase} label="Current Company" value={String(app.currentCompany ?? "")} />
-                <Field icon={Briefcase} label="Designation" value={String(app.currentDesignation ?? "")} />
-                <Field icon={Clock} label="Experience" value={String(app.totalExperience ?? "")} />
-                <Field icon={CalendarDays} label="Notice Period" value={String(app.noticePeriod ?? "")} />
-                <Field icon={Ticket} label="Current CTC" value={String(app.currentCtc ?? "")} />
-                <Field icon={Ticket} label="Expected CTC" value={String(app.expectedCtc ?? "")} />
-              </Section>
-
-              {!!(app.linkedinUrl || app.portfolioUrl) && (
-                <Section title="Links">
-                  <Field icon={Link2} label="LinkedIn" value={String(app.linkedinUrl ?? "")} link={String(app.linkedinUrl ?? "")} />
-                  <Field icon={Link2} label="Portfolio / GitHub" value={String(app.portfolioUrl ?? "")} link={String(app.portfolioUrl ?? "")} />
+            <div className="flex flex-1 min-h-0 h-full">
+              {/* ── Left column: candidate info ── */}
+              <div className="w-80 shrink-0 overflow-y-auto border-r border-ink-200 dark:border-white/[0.08] space-y-5 px-5 py-5">
+                <Section title="Contact">
+                  <Field icon={Mail} label="Email" value={String(app.email ?? "")} link={`mailto:${app.email}`} />
+                  <Field icon={Phone} label="Phone" value={String(app.phone ?? "")} />
+                  <Field icon={MapPin} label="Location" value={String(app.currentLocation ?? "")} />
                 </Section>
-              )}
 
-              {!!(app.coverNote && String(app.coverNote).trim()) && (
-                <Section title="Cover Note">
-                  <p className="py-3 text-sm leading-relaxed text-ink-700 dark:text-ink-300">
-                    {String(app.coverNote)}
-                  </p>
+                <Section title="Professional">
+                  <Field icon={Briefcase} label="Current Company" value={String(app.currentCompany ?? "")} />
+                  <Field icon={Briefcase} label="Designation" value={String(app.currentDesignation ?? "")} />
+                  <Field icon={Clock} label="Experience" value={String(app.totalExperience ?? "")} />
+                  <Field icon={CalendarDays} label="Notice Period (days)" value={String(app.noticePeriod ?? "")} />
+                  <Field icon={Ticket} label="Current CTC" value={String(app.currentCtc ?? "")} />
+                  <Field icon={Ticket} label="Expected CTC" value={String(app.expectedCtc ?? "")} />
                 </Section>
-              )}
 
-              {(!!(app.source) || !!(app.internalNotes && String(app.internalNotes).trim())) && (
-                <Section title="ATS Info">
-                  <Field icon={Briefcase} label="Source" value={String(app.source ?? "")} />
-                  {!!(app.internalNotes && String(app.internalNotes).trim()) && (
-                    <div className="flex gap-3 py-3 border-b border-ink-100 dark:border-white/[0.06] last:border-0">
-                      <FileText className="size-4 mt-0.5 shrink-0 text-ink-400" />
-                      <div className="min-w-0">
-                        <p className="text-[10px] font-semibold uppercase tracking-widest text-ink-400 mb-0.5">Internal Notes</p>
-                        <p className="text-sm text-ink-700 dark:text-ink-300 leading-relaxed whitespace-pre-wrap">{String(app.internalNotes)}</p>
+                {!!(app.linkedinUrl || app.portfolioUrl) && (
+                  <Section title="Links">
+                    <Field icon={Link2} label="LinkedIn" value={String(app.linkedinUrl ?? "")} link={String(app.linkedinUrl ?? "")} />
+                    <Field icon={Link2} label="Portfolio / GitHub" value={String(app.portfolioUrl ?? "")} link={String(app.portfolioUrl ?? "")} />
+                  </Section>
+                )}
+
+                {!!(app.coverNote && String(app.coverNote).trim()) && (
+                  <Section title="Cover Note">
+                    <p className="py-3 text-sm leading-relaxed text-ink-700 dark:text-ink-300">
+                      {String(app.coverNote)}
+                    </p>
+                  </Section>
+                )}
+
+                {(!!(app.source) || !!(app.internalNotes && String(app.internalNotes).trim())) && (
+                  <Section title="ATS Info">
+                    <Field icon={Briefcase} label="Source Platform" value={String(app.source ?? "")} />
+                    {!!(app.internalNotes && String(app.internalNotes).trim()) && (
+                      <div className="flex gap-3 py-3 border-b border-ink-100 dark:border-white/[0.06] last:border-0">
+                        <FileText className="size-4 mt-0.5 shrink-0 text-ink-400" />
+                        <div className="min-w-0">
+                          <p className="text-[10px] font-semibold uppercase tracking-widest text-ink-400 mb-0.5">Internal Notes</p>
+                          <p className="text-sm text-ink-700 dark:text-ink-300 leading-relaxed whitespace-pre-wrap">{String(app.internalNotes)}</p>
+                        </div>
                       </div>
+                    )}
+                  </Section>
+                )}
+              </div>
+
+              {/* ── Right column: resume ── */}
+              <div className="flex-1 min-w-0 flex flex-col overflow-hidden bg-white dark:bg-ink-800">
+                <div className="shrink-0 flex items-center justify-between px-4 py-1.5 border-b border-ink-200 dark:border-white/[0.08]">
+                  <p className="text-[10px] font-bold uppercase tracking-widest text-ink-400">Resume</p>
+                  {app.resumePath && (
+                    <div className="flex items-center gap-3">
+                      <a href={app.resumePath.toString().startsWith("http") ? String(app.resumePath) : `${FILES_BASE}${String(app.resumePath)}`} download
+                        className="inline-flex items-center gap-1 text-[11px] font-bold text-ink-500 dark:text-ink-300 hover:text-brand-600 dark:hover:text-brand-400 transition-colors">
+                        <Download className="size-3" /> Download
+                      </a>
+                      <a href={app.resumePath.toString().startsWith("http") ? String(app.resumePath) : `${FILES_BASE}${String(app.resumePath)}`} target="_blank" rel="noreferrer"
+                        className="inline-flex items-center gap-1 text-[11px] font-bold text-brand-600 dark:text-brand-400 hover:underline">
+                        <ExternalLink className="size-3" /> Open
+                      </a>
                     </div>
                   )}
-                </Section>
-              )}
-
-              <div>
-                <p className="text-[10px] font-bold uppercase tracking-widest text-ink-400 mb-2 px-4">Resume</p>
-                <div className="bg-white dark:bg-ink-800 border border-ink-200 dark:border-white/[0.08] px-4 py-4">
-                  <ResumeViewer path={app.resumePath ? String(app.resumePath) : null} />
+                </div>
+                <div className="flex-1 overflow-hidden">
+                  <ResumeViewerFull path={app.resumePath ? String(app.resumePath) : null} />
                 </div>
               </div>
             </div>
@@ -757,10 +805,9 @@ function AppDrawer({ app, onClose, onMove, onScheduled, onUpdated }: { app: App 
                   ["relevantExperience", "Relevant Experience", "text"],
                   ["currentCtc", "Current CTC", "text"],
                   ["expectedCtc", "Expected CTC", "text"],
-                  ["noticePeriod", "Notice Period", "text"],
+                  ["noticePeriod", "Notice Period (days)", "text"],
                   ["currentLocation", "Location", "text"],
                   ["linkedinUrl", "LinkedIn URL", "text"],
-                  ["sourcedBy", "Sourced & Screened By", "text"],
                 ] as const).map(([name, label, type]) => (
                   <div key={name} className="flex flex-col gap-1">
                     <label className="text-[10px] font-semibold uppercase tracking-widest text-ink-400">{label}</label>
@@ -769,13 +816,31 @@ function AppDrawer({ app, onClose, onMove, onScheduled, onUpdated }: { app: App 
                   </div>
                 ))}
                 <div className="flex flex-col gap-1">
-                  <label className="text-[10px] font-semibold uppercase tracking-widest text-ink-400">Source</label>
-                  <select value={ef.source ?? ""} onChange={e => editField("source", e.target.value)}
+                  <label className="text-[10px] font-semibold uppercase tracking-widest text-ink-400">Screened By</label>
+                  <select value={ef.sourcedBy ?? ""} onChange={e => editField("sourcedBy", e.target.value)}
+                    className="w-full border border-ink-200 dark:border-white/10 bg-white dark:bg-ink-700 text-ink-900 dark:text-white px-3 py-2 text-sm rounded focus:outline-none focus:ring-2 focus:ring-brand-500">
+                    <option value="">—</option>
+                    {talentUsers.map(u => <option key={u} value={u}>{u}</option>)}
+                  </select>
+                </div>
+                <div className="flex flex-col gap-1">
+                  <label className="text-[10px] font-semibold uppercase tracking-widest text-ink-400">Source Platform</label>
+                  <select value={ef.source ?? ""} onChange={e => { editField("source", e.target.value); if (e.target.value !== "Employee Referral") editField("referralEmployeeId", ""); }}
                     className="w-full border border-ink-200 dark:border-white/10 bg-white dark:bg-ink-700 text-ink-900 dark:text-white px-3 py-2 text-sm rounded focus:outline-none focus:ring-2 focus:ring-brand-500">
                     <option value="">—</option>
                     {SOURCE_OPTIONS_TRACKER.map(s => <option key={s} value={s}>{s}</option>)}
                   </select>
                 </div>
+                {ef.source === "Employee Referral" && (
+                  <div className="flex flex-col gap-1">
+                    <label className="text-[10px] font-semibold uppercase tracking-widest text-ink-400">
+                      Employee ID <span className="text-rose-500">*</span>
+                    </label>
+                    <input type="text" value={ef.referralEmployeeId ?? ""} onChange={e => editField("referralEmployeeId", e.target.value)}
+                      placeholder="e.g. EMP-1042"
+                      className="w-full border border-ink-200 dark:border-white/10 bg-white dark:bg-ink-700 text-ink-900 dark:text-white px-3 py-2 text-sm rounded focus:outline-none focus:ring-2 focus:ring-brand-500" />
+                  </div>
+                )}
               </div>
               <div className="flex flex-col gap-1">
                 <label className="text-[10px] font-semibold uppercase tracking-widest text-ink-400">Internal Notes</label>
@@ -794,10 +859,6 @@ function AppDrawer({ app, onClose, onMove, onScheduled, onUpdated }: { app: App 
                 </button>
               </div>
             </div>
-          )}
-
-          {tab === "rounds" && (
-            <InterviewRoundsTab appId={Number(app.id)} />
           )}
 
           {tab === "activity" && (
@@ -914,15 +975,15 @@ function PageTabBar({ tabs, active, onChange }: { tabs: { key: string; label: st
 
 const SOURCE_OPTIONS = [
   { label: "All sources", value: "" },
-  { label: "Job Portal", value: "Job Portal" },
   { label: "LinkedIn", value: "LinkedIn" },
-  { label: "Referral", value: "Referral" },
-  { label: "Database", value: "Database" },
+  { label: "Naukri", value: "Naukri" },
+  { label: "Employee Referral", value: "Employee Referral" },
+  { label: "Candidate Referral", value: "Candidate Referral" },
   { label: "Walk-in candidate", value: "Walk-in candidate" },
   { label: "Campus", value: "Campus" },
 ];
 
-const ADD_SOURCE_OPTIONS = ["Job Portal", "LinkedIn", "Referral", "Database", "Walk-in candidate", "Campus"];
+const ADD_SOURCE_OPTIONS = ["LinkedIn", "Naukri", "Employee Referral", "Candidate Referral", "Walk-in candidate", "Campus"];
 
 type OpenRole = { id: number; title: string; department: string };
 
@@ -1288,9 +1349,9 @@ function BulkUploadPanel({ onClose, onAdded }: { onClose: () => void; onAdded: (
                               placeholder="e.g. 12 LPA" className={inp} />
                           </div>
                           <div className="flex flex-col gap-1">
-                            <label className="text-[10px] font-bold uppercase tracking-widest text-ink-400">Notice Period</label>
+                            <label className="text-[10px] font-bold uppercase tracking-widest text-ink-400">Notice Period (days)</label>
                             <input value={it.fields.noticePeriod} onChange={e => updateField(it.id, "noticePeriod", e.target.value)}
-                              placeholder="e.g. 30 days" className={inp} />
+                              placeholder="e.g. 30" className={inp} />
                           </div>
                           <div className="flex flex-col gap-1">
                             <label className="text-[10px] font-bold uppercase tracking-widest text-ink-400">Location</label>
@@ -1366,7 +1427,8 @@ function AddApplicantPanel({ onClose, onAdded }: { onClose: () => void; onAdded:
   const [expectedCtc, setExpectedCtc] = useState("");
   const [currentLocation, setCurrentLocation] = useState("");
   const [linkedinUrl, setLinkedinUrl] = useState("");
-  const [source, setSource] = useState("Database");
+  const [source, setSource] = useState("LinkedIn");
+  const [referralEmployeeId, setReferralEmployeeId] = useState("");
   const [internalNotes, setInternalNotes] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
@@ -1428,7 +1490,8 @@ function AddApplicantPanel({ onClose, onAdded }: { onClose: () => void; onAdded:
     e.preventDefault();
     if (!fullName || !email) { toast.error("Full name and email are required."); return; }
     const title = openRoles.find(r => String(r.id) === openRoleId)?.title ?? roleTitle;
-    if (!title) { toast.error("Please select or enter a role."); return; }
+    if (!title) { toast.error("Please select an open role."); return; }
+    if (source === "Employee Referral" && !referralEmployeeId.trim()) { toast.error("Please enter the referring employee's ID."); return; }
     setSubmitting(true);
     try {
       const fd = new FormData();
@@ -1445,6 +1508,7 @@ function AddApplicantPanel({ onClose, onAdded }: { onClose: () => void; onAdded:
       fd.append("currentLocation", currentLocation);
       fd.append("linkedinUrl", linkedinUrl);
       fd.append("source", source);
+      if (source === "Employee Referral" && referralEmployeeId.trim()) fd.append("referralEmployeeId", referralEmployeeId.trim());
       fd.append("internalNotes", internalNotes);
       fd.append("roleTitle", title);
       if (openRoleId) fd.append("openRoleId", openRoleId);
@@ -1462,7 +1526,7 @@ function AddApplicantPanel({ onClose, onAdded }: { onClose: () => void; onAdded:
   return (
     <div className="fixed inset-0 z-50 flex justify-end" onClick={e => e.target === e.currentTarget && onClose()}>
       <div className="absolute inset-0 bg-black/40 backdrop-blur-sm" onClick={onClose} />
-      <div className="relative z-10 flex h-full w-full max-w-xl flex-col bg-ink-50 dark:bg-ink-900 shadow-2xl overflow-hidden">
+      <div className="relative z-10 flex h-full w-full max-w-2xl flex-col bg-ink-50 dark:bg-ink-900 shadow-2xl overflow-hidden">
 
         {/* Header */}
         <div className="shrink-0 bg-ink-900 dark:bg-ink-950 px-6 py-5 flex items-center justify-between">
@@ -1528,19 +1592,16 @@ function AddApplicantPanel({ onClose, onAdded }: { onClose: () => void; onAdded:
               {/* Role */}
               <div className="space-y-3">
                 <p className="text-xs font-bold uppercase tracking-widest text-ink-400 border-b border-ink-100 dark:border-white/[0.06] pb-2">Role</p>
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="flex flex-col gap-1.5">
-                    <label className="text-[10px] font-semibold uppercase tracking-widest text-ink-400">Open Role</label>
-                    <NativeSelect value={openRoleId} onChange={e => {
-                      setOpenRoleId(e.target.value);
-                      const r = openRoles.find(o => String(o.id) === e.target.value);
-                      if (r) setRoleTitle(r.title);
-                    }} aria-label="Open Role">
-                      <option value="">— select —</option>
-                      {openRoles.map(r => <option key={r.id} value={String(r.id)}>{r.title}</option>)}
-                    </NativeSelect>
-                  </div>
-                  <FormInput label="Role Title *" value={roleTitle} onChange={setRoleTitle} required={!openRoleId} />
+                <div className="flex flex-col gap-1.5">
+                  <label className="text-[10px] font-semibold uppercase tracking-widest text-ink-400">Open Role *</label>
+                  <NativeSelect value={openRoleId} onChange={e => {
+                    setOpenRoleId(e.target.value);
+                    const r = openRoles.find(o => String(o.id) === e.target.value);
+                    if (r) setRoleTitle(r.title);
+                  }} aria-label="Open Role">
+                    <option value="">— select —</option>
+                    {openRoles.map(r => <option key={r.id} value={String(r.id)}>{r.title}</option>)}
+                  </NativeSelect>
                 </div>
               </div>
 
@@ -1555,7 +1616,7 @@ function AddApplicantPanel({ onClose, onAdded }: { onClose: () => void; onAdded:
                   <FormInput label="Current Company" value={currentCompany} onChange={setCurrentCompany} />
                   <FormInput label="Designation" value={currentDesignation} onChange={setCurrentDesignation} />
                   <FormInput label="Total Experience" value={totalExperience} onChange={setTotalExperience} />
-                  <FormInput label="Notice Period" value={noticePeriod} onChange={setNoticePeriod} />
+                  <FormInput label="Notice Period (days)" value={noticePeriod} onChange={setNoticePeriod} />
                   <FormInput label="Current CTC" value={currentCtc} onChange={setCurrentCtc} />
                   <FormInput label="Expected CTC" value={expectedCtc} onChange={setExpectedCtc} />
                 </div>
@@ -1566,11 +1627,27 @@ function AddApplicantPanel({ onClose, onAdded }: { onClose: () => void; onAdded:
               <div className="space-y-3">
                 <p className="text-xs font-bold uppercase tracking-widest text-ink-400 border-b border-ink-100 dark:border-white/[0.06] pb-2">ATS Info</p>
                 <div className="flex flex-col gap-1.5">
-                  <label className="text-[10px] font-semibold uppercase tracking-widest text-ink-400">Source</label>
-                  <NativeSelect value={source} onChange={e => setSource(e.target.value)} aria-label="Source">
+                  <label className="text-[10px] font-semibold uppercase tracking-widest text-ink-400">
+                    Source Platform <span className="text-rose-500">*</span>
+                  </label>
+                  <NativeSelect value={source} onChange={e => { setSource(e.target.value); setReferralEmployeeId(""); }} aria-label="Source Platform">
                     {ADD_SOURCE_OPTIONS.map(s => <option key={s} value={s}>{s}</option>)}
                   </NativeSelect>
                 </div>
+                {source === "Employee Referral" && (
+                  <div className="flex flex-col gap-1.5">
+                    <label className="text-[10px] font-semibold uppercase tracking-widest text-ink-400">
+                      Employee ID <span className="text-rose-500">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      value={referralEmployeeId}
+                      onChange={e => setReferralEmployeeId(e.target.value)}
+                      placeholder="e.g. EMP-1042"
+                      className="w-full border border-ink-200 dark:border-white/10 bg-white dark:bg-ink-700 text-ink-900 dark:text-white px-3 py-2 text-sm rounded focus:outline-none focus:ring-2 focus:ring-brand-500"
+                    />
+                  </div>
+                )}
                 <div className="flex flex-col gap-1.5">
                   <label className="text-[10px] font-semibold uppercase tracking-widest text-ink-400">Internal Notes</label>
                   <textarea value={internalNotes} onChange={e => setInternalNotes(e.target.value)} rows={3}
@@ -1588,7 +1665,7 @@ function AddApplicantPanel({ onClose, onAdded }: { onClose: () => void; onAdded:
             <button type="submit" form="add-applicant-form" disabled={submitting || parsing}
               className="inline-flex items-center gap-2 bg-brand-600 text-white text-sm font-bold px-5 py-2.5 rounded hover:bg-brand-700 transition-colors disabled:opacity-50">
               {submitting ? <Loader2 className="size-4 animate-spin" /> : <UserPlus className="size-4" />}
-              {submitting ? "Adding…" : "Add to ATS"}
+              {submitting ? "Adding…" : "Add"}
             </button>
             <button type="button" onClick={() => setStep("upload")}
               className="text-sm font-semibold text-ink-500 hover:text-ink-900 dark:hover:text-white transition-colors">
@@ -1742,12 +1819,6 @@ export function InterviewTracker() {
         />
         <div className="shrink-0 flex items-center gap-2 mt-1">
           <button
-            onClick={() => setBulkUploading(true)}
-            className="inline-flex items-center gap-2 border border-ink-200 dark:border-white/15 text-ink-700 dark:text-ink-200 text-sm font-bold px-4 py-2.5 rounded hover:bg-ink-100 dark:hover:bg-white/5 transition-colors">
-            <Files className="size-4" />
-            Bulk Upload
-          </button>
-          <button
             onClick={() => setAddingApplicant(true)}
             className="inline-flex items-center gap-2 bg-brand-600 text-white text-sm font-bold px-4 py-2.5 rounded hover:bg-brand-700 transition-colors">
             <UserPlus className="size-4" />
@@ -1800,8 +1871,8 @@ export function InterviewTracker() {
                 </NativeSelect>
               </div>
               <div className="flex flex-col gap-1.5">
-                <label className="text-[10px] font-semibold uppercase tracking-widest text-ink-400">Notice Period</label>
-                <NativeSelect value={filterNotice} onChange={e => setFilterNotice(e.target.value)} aria-label="Notice Period">
+                <label className="text-[10px] font-semibold uppercase tracking-widest text-ink-400">Notice Period (days)</label>
+                <NativeSelect value={filterNotice} onChange={e => setFilterNotice(e.target.value)} aria-label="Notice Period (days)">
                   {NOTICE_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
                 </NativeSelect>
               </div>
