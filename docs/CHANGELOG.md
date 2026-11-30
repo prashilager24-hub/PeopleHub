@@ -59,6 +59,7 @@ npm run db:migrate         # migrate.ts now lives in src/database/ (the npm scri
 | `045_hrms` | 13 `Hrms*` tables, leave types, HRMS settings, HRMS page access for roles |
 | `047_epa_review_module` | EPA Review page access; drops `EpaQuarter` / `EpaUpload` if they exist |
 | `048_pms_entry_documents` | Target & Goals supporting documents (`PmsEntryDocument`) |
+| `049_epa_review` | EPA Review comments and feedback per quarter (`EpaReview`) |
 
 **nginx upload size (needed for Target & Goals documents, up to 50 MB each):** in the nginx server block that proxies the API, set `client_max_body_size 60m;` and run `sudo nginx -t && sudo systemctl reload nginx`. The backend saves the files in `nodejs-backend/uploads/pms-docs`; keep `uploads/` in backups.
 
@@ -110,6 +111,24 @@ cd ../frontend && npm install
 Restart both. Then, only if needed, restore the backup from step 1. HRMS has an undo script: `nodejs-backend/src/database/migrations/down/045_hrms.down.sql`.
 
 ---
+
+## 2026-11-30 — EPA Review: real quarter-wise page  (branch HRMS-Module-Update)
+Summary: EPA Review (PMS) is no longer sample data.
+- **My EPA Review:** one row per quarter (newest first, quarters that have started): Quarter | Avg % Goals | Avg % Targets | PMS Score | Self comments | Biggest achievement | Biggest failure | Manager feedback | HR feedback. Goal %, Target % and Score come from Target & Goals, worked out like the PMS Dashboard's quarter figures. "Edit" opens that quarter alone, where the employee writes self comments, biggest achievement and biggest failure.
+- **Team EPA Review** (leaders, by Access Management → Hierarchy): the list of their employees. Click an employee to see their quarter-wise profile, then open a quarter: only the Manager feedback can be added there.
+- **HR feedback:** written by Admin / Super Admin, or any role given "update" on EPA Review in Access Management (they see everyone in Team EPA Review).
+
+### Frontend
+- `peoplehub/views/pms/EpaReview.tsx` (new), route `taskly/epa-review` in `peoplehub/routes.tsx`; the sample config removed from `peoplehub/modules/data/performance.ts`.
+### Backend
+- `modules/epa/epa.routes.ts` + `epa.service.ts` (new), mounted at `/epa`: `GET /context`, `GET /team`, `GET /:userId/:year`, `PUT /:userId/:year/:quarter/self`, `PUT /:userId/:year/:quarter/manager`, `PUT /:userId/:year/:quarter/hr`. Every route needs the EPA Review page (`hub_taskly_epa_review`).
+### Database
+- `049_epa_review.sql`: new table `EpaReview` (undo: `down/049_epa_review.down.sql`). Run `npm run db:migrate`.
+### Env / config
+- none
+### Notes
+- Checked (local; test users appraisal.emp2 / emp3 / el): own quarters 2026 listed Q4 → Q1, no quarters for 2027; saving own comments works, future quarter refused; an employee cannot write manager or HR feedback; another employee gets 403 on view and write; the leader sees the team list, opens the employee, saves manager feedback, cannot write the employee's comments; the employee then sees the manager feedback. Test row removed. HR feedback as an Admin was not run (no Admin test login locally). Frontend builds; backend tsc clean.
+- Production: `npm run db:migrate` (applies 049), restart backend and frontend. To let HR write HR feedback, give their role "update" on PMS → EPA Review in Access Management.
 
 ## 2026-11-30 — Target & Goals: bulk upload (Excel template) and supporting documents  (branch HRMS-Module-Update)
 Summary: Add target and Add goal now have two tabs: "One entry" (as before, plus attaching documents) and "Bulk upload (Excel)". Bulk upload means: download the template (it lists your targets, or for an Admin the associates and goals, with their IDs), fill one row per entry, upload it, and check the preview. Every row is checked; if any row is wrong, nothing is saved and the wrong rows are shown. Every target and goal entry can carry supporting documents (PDF, Word, Excel / CSV, images, videos; up to 10 files, 50 MB each) through the new "Docs" paperclip column in the entries tables (Target & Goals and PMS Dashboard).

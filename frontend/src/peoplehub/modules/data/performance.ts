@@ -1,4 +1,4 @@
-import { Award, BookOpen, CalendarDays, CheckCircle2, ClipboardCheck, Clock, Gift, GraduationCap, MessageSquareText, Plus, Sparkles, TrendingUp, TriangleAlert, Trophy, Users, Wallet } from "lucide-react"
+import { Award, BookOpen, CalendarDays, Clock, Gift, GraduationCap, MessageSquareText, Plus, Sparkles, TrendingUp, TriangleAlert, Trophy, Users, Wallet } from "lucide-react"
 import { cycle, pick, PEOPLE } from "@/peoplehub/mocks/people"
 import type { ModuleConfig } from "@/peoplehub/modules/types"
 
@@ -62,62 +62,6 @@ const pipConfig = (eyebrow: string): ModuleConfig => ({
 
 export const performance: Record<string, ModuleConfig> = {
   // PMS → EPA Review (below Target & Goals): sample data for now, like the other People Hub modules
-  "taskly/epa-review": {
-    eyebrow: "PMS",
-    title: "EPA Review",
-    description: "Quarterly Employee Performance Assessment review: self rating, then Assessor 1 and Assessor 2.",
-    employee: { title: "My EPA Review", description: "Your quarterly EPA ratings and where each review stands.", scope: "self" },
-    stats: [
-      { label: "Reviews this quarter", value: "64", icon: ClipboardCheck },
-      { label: "Completed", value: "41", hint: "64%", icon: CheckCircle2 },
-      { label: "With assessors", value: "17", icon: Clock },
-      { label: "Avg. final rating", value: "7.4 / 10", icon: TrendingUp },
-    ],
-    actions: [
-      {
-        label: "Start EPA review",
-        icon: Plus,
-        role: "admin",
-        form: {
-          title: "Start EPA review",
-          description: "The employee rates themselves first, then Assessor 1 and Assessor 2.",
-          submitLabel: "Start review",
-          status: "Pending Self Review",
-          success: "EPA review started",
-          fields: [
-            { name: "employee", label: "Employee", type: "person", required: true },
-            { name: "quarter", label: "Quarter", type: "select", options: ["Q4 OND 2025", "Q1 JFM 2026", "Q2 AMJ 2026", "Q3 JAS 2026"], required: true },
-            { name: "due", label: "Due date", type: "date", required: true },
-          ],
-        },
-      },
-    ],
-    table: {
-      title: "EPA reviews",
-      tabsOn: "status",
-      columns: [
-        { key: "employee", label: "Employee", type: "person" },
-        { key: "quarter", label: "Quarter" },
-        { key: "self", label: "Self", align: "right" },
-        { key: "a1", label: "Assessor 1", align: "right", minor: true },
-        { key: "a2", label: "Assessor 2", align: "right", minor: true },
-        { key: "status", label: "Status", type: "status" },
-      ],
-      details: [{ key: "assessors", label: "Assessors" }, { key: "due", label: "Due date" }],
-      rows: pick(10, 5).map((p, i) => ({
-        id: `EPA-${300 + i}`,
-        employee: p,
-        quarter: cycle(["Q3 JAS 2026", "Q3 JAS 2026", "Q2 AMJ 2026", "Q3 JAS 2026"], i),
-        self: cycle(["8.4", "7.9", "8.8", "7.2", "8.1"], i),
-        a1: cycle(["7.6", "7.1", "8.0", "—", "7.4"], i),
-        a2: cycle(["7.8", "—", "8.2", "—", "7.5"], i),
-        status: cycle(["Completed", "In Review · Assessor 2", "Completed", "In Review · Assessor 1", "Completed"], i),
-        assessors: cycle(["Rohan Mehta, Rahul Verma", "Aditya Chauhan, Rohan Mehta"], i),
-        due: cycle(["15 Oct 2026", "20 Oct 2026", "15 Jul 2026"], i),
-      })),
-    },
-  },
-
   "pms/performance-bonus": {
     eyebrow: "Growth & Rewards",
     title: "Performance Bonus",

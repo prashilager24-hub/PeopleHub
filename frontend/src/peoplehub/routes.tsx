@@ -16,6 +16,7 @@ import { IdCard } from "@/peoplehub/views/assets/IdCard";
 import { InterviewStages } from "@/peoplehub/views/talent/InterviewStages";
 import { OfferLetter } from "@/peoplehub/views/talent/OfferLetter";
 import { PmsDashboard, TargetGoals } from "@/peoplehub/views/pms/TargetGoals";
+import { EpaReview } from "@/peoplehub/views/pms/EpaReview";
 import { Worklog } from "@/peoplehub/views/pms/Worklog";
 import { FinanceVariablePay, MyVariablePay, TeamVariablePay, VariablePayEligibility } from "@/peoplehub/views/variablePay/VariablePay";
 import { OpenRoles } from "@/peoplehub/views/talent/OpenRoles";
@@ -27,6 +28,7 @@ const CUSTOM: Record<string, React.ReactNode> = {
   "dashboard/hrms": <HrmsDashboard />, // real data (HRMS)
   "dashboard/pms": <PmsDashboard />, // real data (same figures as Target & Goals)
   "taskly/goals": <TargetGoals />, // real data: targets and goals from Taskly
+  "taskly/epa-review": <EpaReview />, // real data: quarter-wise EPA (server /epa)
   "taskly/worklog": <Worklog />,
   // Variable Pay: real data, the appraisal way (send → A1 → A2 → Finance Head → paid)
   "variable-pay/my": <MyVariablePay />,

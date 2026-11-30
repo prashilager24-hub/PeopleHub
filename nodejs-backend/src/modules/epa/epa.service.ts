@@ -1,0 +1,109 @@
+/**
+ * PMS → EPA Review (table EpaReview, migration 049).
+ * Per person and quarter: Avg Goal %, Avg Target % and PMS Score (worked out from Target & Goals exactly like the PMS
+ * Dashboard), plus the employee's self comments / biggest achievement / biggest failure, the manager's feedback and
+ * HR's feedback.
+ * Who:
+ *  - everyone: their own EPA; writes their own self comments.
+ *  - a leader (Access Management → Hierarchy): their team, and writes the Manager feedback.
+ *  - HR (Admin / Super Admin, or a role with "update" on EPA Review in Access Management): everyone, and writes the
+ *    HR feedback.
+ */
+import type mysql from 'mysql2/promise';
+import { pool } from '../../config/db';
+import { AppError } from '../../utils/AppError';
+import { can } from '../access/access.service';
+import { hierarchyTeamOf } from '../access/hierarchy';
+import { performanceReport } from '../reports/performanceReport.service';
+
+type DbRow = mysql.RowDataPacket;
+export const EPA_PAGE = 'hub_taskly_epa_review';
+
+export interface Viewer { id: number; role: number; team: 'all' | Set<number>; hr: boolean }
+export async function viewerOf(req: { user?: { sub?: string | number; role?: number } }): Promise<Viewer> {
+  const id = Number(req.user?.sub), role = Number(req.user?.role);
+  const [team, upd] = await Promise.all([hierarchyTeamOf(id, role), role === 1 ? Promise.resolve(true) : can(id, EPA_PAGE, 'update')]);
+  return { id, role, team, hr: role === 1 || team === 'all' || upd };
+}
+const leads = (v: Viewer, userId: number) => v.team !== 'all' && v.team.has(userId);
+const maySee = (v: Viewer, userId: number) => userId === v.id || v.hr || leads(v, userId);
+
+/** Who the viewer can open in "Team EPA Review": HR everyone, a leader their team (never themselves) */
+export async function teamList(v: Viewer) {
+  if (!v.hr && (v.team === 'all' || !v.team.size)) return [];
+  const ids = v.hr ? null : [...(v.team as Set<number>)];
+  const [rows] = await pool.query<DbRow[]>(
+    `SELECT u.UserID, u.UserName, GROUP_CONCAT(DISTINCT d.DepartmentName ORDER BY d.DepartmentName SEPARATOR ', ') AS Subs
+     FROM Users u
+     LEFT JOIN DepartmentUser du ON du.UserID = u.UserID
+     LEFT JOIN Department d ON d.DepartmentID = du.DepartmentID AND d.IsDepartmentArchived = 0
+     WHERE u.IsUserArchived = 0 AND u.UserID <> ? ${ids ? 'AND u.UserID IN (?)' : ''}
+     GROUP BY u.UserID, u.UserName ORDER BY u.UserName`, ids ? [v.id, ids] : [v.id]);
+  return rows.map((r) => ({ id: Number(r['UserID']), name: String(r['UserName']), subDepartment: r['Subs'] ? String(r['Subs']) : '' }));
+}
+
+/** Quarters of a year that have started (the current year stops at the current quarter) */
+function quartersOf(year: number): number[] {
+  const now = new Date(), y = now.getFullYear(), q = Math.ceil((now.getMonth() + 1) / 3);
+  if (year > y) return [];
+  return [1, 2, 3, 4].filter((x) => year < y || x <= q);
+}
+
+/** A person's EPA for a year: one row per quarter, newest first, with what the viewer may change */
+export async function personYear(v: Viewer, userId: number, year: number) {
+  if (!maySee(v, userId)) throw AppError.forbidden('You can see only your own and your team’s EPA reviews');
+  const [[person]] = await pool.query<DbRow[]>('SELECT UserID, UserName FROM Users WHERE UserID = ? LIMIT 1', [userId]);
+  if (!person) throw AppError.notFound('This person was not found');
+  const qs = quartersOf(year);
+  const report = qs.length
+    ? await performanceReport({ from: `${year}-01-01`, to: `${year}-12-31`, grain: 'quarter', userId, excludeZero: false }, null)
+    : null;
+  const fig = new Map((report?.pms.charts ?? []).map((c) => [c.period, c]));
+  const [rows] = await pool.query<DbRow[]>(
+    `SELECT e.*, m.UserName AS ManagerName, h.UserName AS HrName FROM EpaReview e
+     LEFT JOIN Users m ON m.UserID = e.ManagerBy LEFT JOIN Users h ON h.UserID = e.HrBy
+     WHERE e.UserID = ? AND e.PeriodYear = ?`, [userId, year]);
+  const saved = new Map(rows.map((r) => [Number(r['Quarter']), r]));
+  const text = (r: DbRow | undefined, k: string) => (r?.[k] == null ? '' : String(r[k]));
+  const quarters = [...qs].reverse().map((q) => {
+    const f = fig.get(`${year}-Q${q}`), r = saved.get(q);
+    return {
+      quarter: q, label: `Q${q} ${year}`,
+      goalPct: f?.goalPct ?? null, targetPct: f?.targetPct ?? null, score: f?.score ?? null,
+      selfComments: text(r, 'SelfComments'), biggestAchievement: text(r, 'BiggestAchievement'), biggestFailure: text(r, 'BiggestFailure'), selfUpdatedAt: r?.['SelfUpdatedAt'] ?? null,
+      managerFeedback: text(r, 'ManagerFeedback'), managerBy: r?.['ManagerName'] ?? null, managerAt: r?.['ManagerAt'] ?? null,
+      hrFeedback: text(r, 'HrFeedback'), hrBy: r?.['HrName'] ?? null, hrAt: r?.['HrAt'] ?? null,
+    };
+  });
+  return {
+    person: { id: userId, name: String(person['UserName']) },
+    year, quarters,
+    can: { self: userId === v.id, manager: userId !== v.id && leads(v, userId), hr: userId !== v.id && v.hr },
+  };
+}
+
+function checkQuarter(year: number, quarter: number) {
+  if (!quartersOf(year).includes(quarter)) throw AppError.badRequest('This quarter has not started yet');
+}
+const clean = (s: unknown) => { const t = String(s ?? '').trim(); return t ? t.slice(0, 5000) : null; };
+
+export async function saveSelf(v: Viewer, userId: number, year: number, quarter: number, b: { selfComments?: string | null; biggestAchievement?: string | null; biggestFailure?: string | null }) {
+  if (userId !== v.id) throw AppError.forbidden('Only the employee writes their own comments');
+  checkQuarter(year, quarter);
+  await pool.query(
+    `INSERT INTO EpaReview (UserID, PeriodYear, Quarter, SelfComments, BiggestAchievement, BiggestFailure, SelfUpdatedAt) VALUES (?, ?, ?, ?, ?, ?, NOW())
+     ON DUPLICATE KEY UPDATE SelfComments = VALUES(SelfComments), BiggestAchievement = VALUES(BiggestAchievement), BiggestFailure = VALUES(BiggestFailure), SelfUpdatedAt = NOW()`,
+    [userId, year, quarter, clean(b.selfComments), clean(b.biggestAchievement), clean(b.biggestFailure)]);
+}
+
+export async function saveFeedback(v: Viewer, who: 'manager' | 'hr', userId: number, year: number, quarter: number, feedback: string | null | undefined) {
+  if (userId === v.id) throw AppError.forbidden('You cannot give feedback on your own EPA');
+  if (who === 'manager' && !leads(v, userId)) throw AppError.forbidden('Only this person’s manager can give manager feedback');
+  if (who === 'hr' && !v.hr) throw AppError.forbidden('Only HR can give HR feedback');
+  checkQuarter(year, quarter);
+  const [col, by, at] = who === 'manager' ? ['ManagerFeedback', 'ManagerBy', 'ManagerAt'] : ['HrFeedback', 'HrBy', 'HrAt'];
+  await pool.query(
+    `INSERT INTO EpaReview (UserID, PeriodYear, Quarter, ${col}, ${by}, ${at}) VALUES (?, ?, ?, ?, ?, NOW())
+     ON DUPLICATE KEY UPDATE ${col} = VALUES(${col}), ${by} = VALUES(${by}), ${at} = NOW()`,
+    [userId, year, quarter, clean(feedback), v.id]);
+}
