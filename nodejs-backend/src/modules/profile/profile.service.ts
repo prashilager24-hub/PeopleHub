@@ -6,7 +6,8 @@
  * local time, so they are formatted in SQL instead of passing through a Date.
  */
 import type mysql from 'mysql2/promise';
-import { eventOf } from '../activity/activity.service';
+import { eventOf, withIpInfo } from '../activity/activity.service';
+import { ipInfoFor, type IpInfo } from '../auth/ipPlace';
 import { fillPlaces } from '../auth/geocode';
 import { pool } from '../../config/db';
 import { AppError } from '../../utils/AppError';
@@ -81,6 +82,7 @@ export async function getActivity(userId: number, days: number) {
       minutes: Number(s['Minutes']) || 0, keepSignedIn: !!s['KeepSignedIn'], device: s['UserAgent'] ?? null, ip: s['IPAddress'] ?? null,
       // where they signed in from, and (while signed in) where they were last seen
       location: pt(s['Latitude'], s['Longitude'], s['AccuracyM'], s['PlaceName']), deviceTime: s['ClientTime'] ?? null, timeZone: s['ClientTimeZone'] ?? null,
+      ipInfo: null as IpInfo | null, lastIpInfo: null as IpInfo | null,
       lastSeen: s['LastSeen'] ?? null, lastIp: s['LastIP'] ?? null, lastLocation: pt(s['LastLatitude'], s['LastLongitude'], s['LastAccuracyM'], s['LastPlaceName']),
       lastDeviceTime: s['LastClientTime'] ?? null, clockSkewSec: s['LastClockSkewSec'] == null ? null : Number(s['LastClockSkewSec']), locationOff: Number(s['LocationOff']) === 1,
     };
@@ -89,6 +91,10 @@ export async function getActivity(userId: number, days: number) {
   const evs = events.map(eventOf);
   // place names ("Bengaluru, KA, India") from the cache; any not known yet are looked up for next time
   await fillPlaces([...rows.flatMap((r) => [r.location, r.lastLocation]), ...evs.map((e) => e.location)]);
+  // where each IP is (city and network)
+  await withIpInfo(evs);
+  const ips = await ipInfoFor(rows.flatMap((r) => [r.ip, r.lastIp]));
+  for (const r of rows) { r.ipInfo = r.ip ? ips.get(r.ip) ?? null : null; r.lastIpInfo = r.lastIp ? ips.get(r.lastIp) ?? null : null; }
   return {
     days: range,
     summary: {

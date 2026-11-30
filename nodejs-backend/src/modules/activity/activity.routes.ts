@@ -7,6 +7,7 @@ import { validate } from '../../middlewares/validate';
 import { sendSuccess } from '../../utils/response';
 import { GeoSchema } from '../auth/geo';
 import * as svc from './activity.service';
+import { clientIp } from '../../utils/clientIp';
 
 const router = Router();
 router.use(authenticate);
@@ -15,7 +16,7 @@ router.use(authenticate);
 const PingSchema = z.object({ location: GeoSchema.nullish(), off: z.enum(['DENIED', 'UNAVAILABLE', 'UNSUPPORTED']).nullish() });
 router.post('/ping', validate(PingSchema), async (req, res, next) => {
   try {
-    const client = { ip: req.ip ?? null, userAgent: req.get('user-agent') ?? null, geo: req.body.location ?? null };
+    const client = { ip: clientIp(req), userAgent: req.get('user-agent') ?? null, geo: req.body.location ?? null };
     sendSuccess(res, await svc.ping(req.user as { sub: string; sid?: string }, client, req.body.off ?? null));
   } catch (e) { next(e); }
 });

@@ -63,6 +63,9 @@ npm run db:migrate         # migrate.ts now lives in src/database/ (the npm scri
 | `050_variable_pay_top_slab_100` | Variable Pay policy: a PMS score of 100% or more pays 100% (was "at the score, up to 120%") |
 | `051_geo_location` | Geo location: location / device time / clock drift columns on `AuthEvent` and `UserSession` |
 | `052_geo_place_names` | Place names for locations ("Bengaluru, KA, India"): `GeoPlace` cache, `PlaceName` columns |
+| `053_ip_places` | IP address locations ("Bengaluru, KA, India · ACT Fibernet"): `IpPlace` cache |
+
+**nginx must pass the visitor's IP** (for IP addresses and IP locations): in the API `location` block keep `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;` and `proxy_set_header X-Real-IP $remote_addr;`. Without them every sign-in shows the proxy's internal address (10.x / 172.x / 192.168.x) and no IP location.
 
 **Geo location needs HTTPS:** browsers give the location only on `https://` pages (and `localhost`). Signing in is not possible without it, so the site must be served over HTTPS before this goes live.
 
@@ -116,6 +119,33 @@ cd ../frontend && npm install
 Restart both. Then, only if needed, restore the backup from step 1. HRMS has an undo script: `nodejs-backend/src/database/migrations/down/045_hrms.down.sql`.
 
 ---
+
+## 2026-11-30 — Geo location: real public IP and IP location  (branch HRMS-Module-Update)
+Summary:
+- **Real IP:** the IP address recorded is now the person's public internet address, read from the proxy headers (X-Forwarded-For from the right, X-Real-IP, CF-Connecting-IP), not the internal address of the proxy, load balancer or tunnel in front of the app (e.g. 10.199.10.133).
+- **IP location:** each IP now shows where it is and whose network it is, e.g. "Bengaluru, KA, India · ACT Fibernet", next to the device location in My profile → Active logs and Admin → User Locations (search and Excel too). Internal addresses show "Private network".
+- **VPN:** with a VPN on, the IP is the VPN server's, so the IP location is the VPN's city too. Showing the device location and the IP location side by side makes a mismatch visible. Nothing is blocked (user's decision).
+
+### Frontend
+- `components/common/GeoCells.tsx`: `IpCell` (IP, IP location, network).
+- `pages/profile.tsx`, `pages/userLocations.tsx`: "Device location" and "IP address & IP location" columns.
+### Backend
+- `utils/clientIp.ts` (new): public client IP from the proxy headers. Used for sign-in events, sessions and the location check.
+- `modules/auth/ipPlace.ts` (new): IP lookup, cached 30 days per IP in `IpPlace`, 1 a second, after the response.
+- `activity.service.ts`, `profile.service.ts`: return `ipInfo`.
+### Database
+- `053_ip_places.sql` (undo: `down/053_ip_places.down.sql`).
+### Env / config
+- Optional: `IPGEO_ENABLED` (default `true`), `IPGEO_URL` (default `https://ipapi.co/{ip}/json/`, free tier 1,000 lookups a day; each IP is looked up once a month).
+- The server needs outgoing HTTPS to `ipapi.co`.
+- nginx must pass X-Forwarded-For / X-Real-IP (see the PRODUCTION note above).
+### Notes
+- Checked:
+  - IP reading: nginx one hop, two proxies with a 10.x hop, a spoofed left-most value, IPv6-mapped IPv4 → the public IP each time; with no headers, the private address is kept.
+  - Live lookups: 8.8.8.8 → "Mountain View, CA, United States · Google LLC"; 1.1.1.1 → "Sydney, NSW, Australia · Cloudflare, Inc."; 10.199.10.133 → Private network.
+  - A sign-in through a proxy header stored the public IP with its location on the session and the event.
+  - Frontend builds; backend tsc clean.
+- Production: `npm run db:migrate` (applies 053), check the nginx headers, restart both.
 
 ## 2026-11-30 — Geo location: place names ("Bengaluru, KA, India")  (branch HRMS-Module-Update)
 Summary: every location in My profile → Active logs and Admin → User Locations now shows the place name ("Bengaluru, KA, India") above the coordinates. Search and Excel include it. Device time on an open session falls back to the latest reading (it showed "—" for sessions started before geo location).

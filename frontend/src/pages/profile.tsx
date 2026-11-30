@@ -7,7 +7,7 @@ import { PageHeader, Segmented } from "@/components/layout/Page";
 import { addToast } from "@/components/ui";
 import { errorText } from "@/components/access/api";
 import { userRoleLabel, userTypeLabel } from "@/components/access/userTypes";
-import { DeviceTimeCell, LocationCell, deviceName, type GeoPoint } from "@/components/common/GeoCells";
+import { DeviceTimeCell, IpCell, LocationCell, deviceName, type GeoPoint, type IpInfo } from "@/components/common/GeoCells";
 
 const API = "/t2.0/authentificationUtilization/profile";
 
@@ -25,9 +25,10 @@ type Ended = "ACTIVE" | "LOGOUT" | "REPLACED" | "EXPIRED" | "REVOKED";
 interface Session {
     id: number; signedIn: string; endedAt: string | null; endedBy: Ended; minutes: number; keepSignedIn: boolean; device: string | null; ip: string | null;
     location: GeoPoint | null; deviceTime: string | null; timeZone: string | null;
+    ipInfo: IpInfo | null; lastIpInfo: IpInfo | null;
     lastSeen: string | null; lastIp: string | null; lastLocation: GeoPoint | null; lastDeviceTime: string | null; clockSkewSec: number | null; locationOff: boolean;
 }
-interface AuthEvt { id: number; event: string; at: string; ip: string | null; device: string | null; location: GeoPoint | null; deviceTime: string | null; timeZone: string | null; clockSkewSec: number | null }
+interface AuthEvt { id: number; event: string; at: string; ip: string | null; ipInfo: IpInfo | null; device: string | null; location: GeoPoint | null; deviceTime: string | null; timeZone: string | null; clockSkewSec: number | null }
 interface Activity { days: number; summary: { lastSignIn: string | null; activeNow: number; signIns: number; failedAttempts: number }; sessions: Session[]; events: AuthEvt[] }
 
 const ENDED: Record<Ended, { label: string; tone: string }> = {
@@ -146,7 +147,7 @@ export default function ProfilePage() {
                             {view === "sessions" ? (
                                 <table className="w-full text-sm">
                                     <thead><tr className="border-y border-ink-200 bg-ink-50 dark:border-white/10 dark:bg-white/5">
-                                        {["Signed in", "Signed out", "How it ended", "Duration", "Location", "IP", "Device", "Device time"].map((h) => <th key={h} className="whitespace-nowrap px-4 py-2.5 text-left">{h}</th>)}
+                                        {["Signed in", "Signed out", "How it ended", "Duration", "Device location", "IP address & IP location", "Device", "Device time"].map((h) => <th key={h} className="whitespace-nowrap px-4 py-2.5 text-left">{h}</th>)}
                                     </tr></thead>
                                     <tbody>
                                         {activity.sessions.map((s) => (
@@ -161,7 +162,7 @@ export default function ProfilePage() {
                                                         <div className="mt-1 border-t border-ink-100 pt-1 dark:border-white/5"><p className="text-[10px] font-semibold uppercase tracking-wide text-ink-400">Now</p><LocationCell loc={s.lastLocation} off={s.locationOff} /></div>
                                                     )}
                                                 </td>
-                                                <td className="whitespace-nowrap px-4 py-2.5 text-ink-500">{s.ip || "—"}{s.endedBy === "ACTIVE" && s.lastIp && s.lastIp !== s.ip && <div className="text-[11px]">now {s.lastIp}</div>}</td>
+                                                <td className="px-4 py-2.5"><IpCell ip={s.ip} info={s.ipInfo} />{s.endedBy === "ACTIVE" && s.lastIp && s.lastIp !== s.ip && <div className="mt-1 border-t border-ink-100 pt-1 dark:border-white/5"><IpCell ip={s.lastIp} info={s.lastIpInfo} label="Now" /></div>}</td>
                                                 <td className="whitespace-nowrap px-4 py-2.5">{browser(s.device)}</td>
                                                 <td className="px-4 py-2.5"><DeviceTimeCell time={s.deviceTime ?? s.lastDeviceTime} zone={s.timeZone} skewSec={s.endedBy === "ACTIVE" ? s.clockSkewSec : null} /></td>
                                             </tr>
@@ -172,7 +173,7 @@ export default function ProfilePage() {
                             ) : (
                                 <table className="w-full text-sm">
                                     <thead><tr className="border-y border-ink-200 bg-ink-50 dark:border-white/10 dark:bg-white/5">
-                                        {["When", "Event", "Location", "IP", "Device", "Device time"].map((h) => <th key={h} className="whitespace-nowrap px-4 py-2.5 text-left">{h}</th>)}
+                                        {["When", "Event", "Device location", "IP address & IP location", "Device", "Device time"].map((h) => <th key={h} className="whitespace-nowrap px-4 py-2.5 text-left">{h}</th>)}
                                     </tr></thead>
                                     <tbody>
                                         {activity.events.map((e) => (
@@ -180,7 +181,7 @@ export default function ProfilePage() {
                                                 <td className="whitespace-nowrap px-4 py-2.5">{stamp(e.at)}</td>
                                                 <td className={`whitespace-nowrap px-4 py-2.5 font-semibold ${bad(e.event) ? "text-red-600 dark:text-red-400" : ""}`}>{eventLabel(e.event)}</td>
                                                 <td className="px-4 py-2.5"><LocationCell loc={e.location} /></td>
-                                                <td className="whitespace-nowrap px-4 py-2.5 text-ink-500">{e.ip || "—"}</td>
+                                                <td className="px-4 py-2.5"><IpCell ip={e.ip} info={e.ipInfo} /></td>
                                                 <td className="whitespace-nowrap px-4 py-2.5">{browser(e.device)}</td>
                                                 <td className="px-4 py-2.5"><DeviceTimeCell time={e.deviceTime} zone={e.timeZone} skewSec={e.clockSkewSec} /></td>
                                             </tr>

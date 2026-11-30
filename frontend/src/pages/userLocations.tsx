@@ -5,7 +5,7 @@ import { Activity, AlertTriangle, Download, Globe, MapPinOff, RefreshCw, Search,
 
 import { PageHeader, Panel, Segmented } from "@/components/layout/Page";
 import { Button, Input, Spinner } from "@/components/ui";
-import { DeviceTimeCell, LocationCell, accuracyText, coordText, deviceName, mapUrl, type GeoPoint } from "@/components/common/GeoCells";
+import { DeviceTimeCell, IpCell, LocationCell, accuracyText, coordText, deviceName, ipText, mapUrl, type GeoPoint, type IpInfo } from "@/components/common/GeoCells";
 
 /**
  * Admin → User Locations (server /activity, Access Management module "userLocations").
@@ -19,10 +19,10 @@ type Status = "ONLINE" | "SIGNED_IN" | "OFFLINE";
 interface UserRow {
   userId: number; name: string; email: string | null; designation: string | null; departments: string;
   status: Status; locationOff: boolean; locationOffReason: string | null; signedIn: string | null; lastSeen: string | null; minutesAgo: number | null;
-  ip: string | null; signInIp: string | null; device: string | null; location: GeoPoint | null; deviceTime: string | null; timeZone: string | null; clockSkewSec: number | null;
+  ip: string | null; signInIp: string | null; ipInfo: IpInfo | null; signInIpInfo: IpInfo | null; device: string | null; location: GeoPoint | null; deviceTime: string | null; timeZone: string | null; clockSkewSec: number | null;
 }
 interface UsersData { onlineMinutes: number; summary: { online: number; signedIn: number; locationOff: number; signedInToday: number; failedToday: number; ipsToday: number }; users: UserRow[] }
-interface EventRow { id: number; userId: number | null; who: string | null; event: string; at: string; ip: string | null; device: string | null; location: GeoPoint | null; deviceTime: string | null; timeZone: string | null; clockSkewSec: number | null }
+interface EventRow { id: number; userId: number | null; who: string | null; event: string; at: string; ip: string | null; ipInfo: IpInfo | null; device: string | null; location: GeoPoint | null; deviceTime: string | null; timeZone: string | null; clockSkewSec: number | null }
 
 const data = <T,>(r: { data?: any }): T => r.data?.response ?? r.data?.data ?? r.data;
 const stamp = (s: string | null) => { if (!s) return "—"; const d = new Date(s.replace(" ", "T")); return isNaN(+d) ? s : d.toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", hour12: true }); };
@@ -79,9 +79,9 @@ export default function UserLocationsPage() {
   const q = search.trim().toLowerCase();
   const match = (...xs: (string | null | undefined)[]) => !q || xs.some((x) => (x ?? "").toLowerCase().includes(q));
   const shownUsers = useMemo(() => (users?.users ?? []).filter((u) =>
-    (status === "all" || (status === "off" ? u.locationOff : u.status === status)) && match(u.name, u.email, u.departments, u.ip, u.designation, u.location?.place),
+    (status === "all" || (status === "off" ? u.locationOff : u.status === status)) && match(u.name, u.email, u.departments, u.ip, u.designation, u.location?.place, u.ipInfo?.place, u.ipInfo?.org),
   ), [users, status, q]); // eslint-disable-line react-hooks/exhaustive-deps
-  const shownEvents = useMemo(() => (events ?? []).filter((e) => (evType === "all" || (evType === "fail" ? /FAIL|LOCK/.test(e.event) : evType === "location" ? e.event.startsWith("LOCATION_") : e.event === evType)) && match(e.who, e.ip, e.location?.place)), [events, evType, q]); // eslint-disable-line react-hooks/exhaustive-deps
+  const shownEvents = useMemo(() => (events ?? []).filter((e) => (evType === "all" || (evType === "fail" ? /FAIL|LOCK/.test(e.event) : evType === "location" ? e.event.startsWith("LOCATION_") : e.event === evType)) && match(e.who, e.ip, e.location?.place, e.ipInfo?.place, e.ipInfo?.org)), [events, evType, q]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const exportExcel = async () => {
     const XLSX = await import("xlsx");
@@ -89,11 +89,11 @@ export default function UserLocationsPage() {
     const loc = (p: GeoPoint | null) => (p ? coordText(p) : "");
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(shownUsers.map((u) => ({
       Name: u.name, Email: u.email ?? "", Department: u.departments, Place: u.location?.place ?? "", Status: u.locationOff ? `${STATUS[u.status].label} (location off)` : STATUS[u.status].label,
-      "Last seen": u.lastSeen ?? "", "Signed in": u.signedIn ?? "", IP: u.ip ?? "", Location: loc(u.location), Accuracy: u.location ? accuracyText(u.location.accuracy) : "",
+      "Last seen": u.lastSeen ?? "", "Signed in": u.signedIn ?? "", IP: u.ip ?? "", "IP location": ipText(u.ipInfo), Location: loc(u.location), Accuracy: u.location ? accuracyText(u.location.accuracy) : "",
       Map: u.location ? mapUrl(u.location) : "", Device: deviceName(u.device), "Device time": u.deviceTime ?? "", "Time zone": u.timeZone ?? "",
     }))), "Users");
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(shownEvents.map((e) => ({
-      When: e.at, Who: e.who ?? "", Event: evLabel(e.event), Place: e.location?.place ?? "", IP: e.ip ?? "", Location: loc(e.location), Accuracy: e.location ? accuracyText(e.location.accuracy) : "",
+      When: e.at, Who: e.who ?? "", Event: evLabel(e.event), Place: e.location?.place ?? "", IP: e.ip ?? "", "IP location": ipText(e.ipInfo), Location: loc(e.location), Accuracy: e.location ? accuracyText(e.location.accuracy) : "",
       Device: deviceName(e.device), "Device time": e.deviceTime ?? "", "Time zone": e.timeZone ?? "",
     }))), "Recent activity");
     XLSX.writeFile(wb, `user-locations-${new Date().toISOString().slice(0, 10)}.xlsx`);
@@ -138,7 +138,7 @@ export default function UserLocationsPage() {
           <div className="overflow-x-auto">
             <table className="w-full min-w-[1100px] text-sm">
               <thead><tr className="border-y border-ink-200 bg-ink-50 text-left dark:border-white/10 dark:bg-white/5">
-                {["User", "Status", "Last seen", "Location", "IP address", "Device", "Device time", ""].map((h, i) => <th key={i} className="whitespace-nowrap px-4 py-2.5">{h}</th>)}
+                {["User", "Status", "Last seen", "Device location", "IP address & IP location", "Device", "Device time", ""].map((h, i) => <th key={i} className="whitespace-nowrap px-4 py-2.5">{h}</th>)}
               </tr></thead>
               <tbody>
                 {shownUsers.map((u) => (
@@ -156,7 +156,7 @@ export default function UserLocationsPage() {
                       {u.signedIn && <p className="mt-1 text-[11px] text-ink-400">signed in {stamp(u.signedIn)}</p>}
                     </td>
                     <td className="px-4 py-3"><LocationCell loc={u.location} off={u.locationOff && !u.location} /></td>
-                    <td className="whitespace-nowrap px-4 py-3 font-mono text-xs text-ink-700 dark:text-ink-200">{u.ip ?? "—"}{u.signInIp && u.ip && u.signInIp !== u.ip && <p className="font-sans text-[11px] text-amber-600 dark:text-amber-400">signed in from {u.signInIp}</p>}</td>
+                    <td className="px-4 py-3"><IpCell ip={u.ip} info={u.ipInfo} />{u.signInIp && u.ip && u.signInIp !== u.ip && <div className="mt-1 border-t border-ink-100 pt-1 dark:border-white/5"><IpCell ip={u.signInIp} info={u.signInIpInfo} label="Signed in from" /></div>}</td>
                     <td className="whitespace-nowrap px-4 py-3 text-xs">{deviceName(u.device)}</td>
                     <td className="px-4 py-3"><DeviceTimeCell time={u.deviceTime} zone={u.timeZone} skewSec={u.status !== "OFFLINE" ? u.clockSkewSec : null} /></td>
                     <td className="whitespace-nowrap px-4 py-3 text-right"><Link to={`/profile/${u.userId}`} className="text-xs font-semibold text-brand-600 hover:underline">Active logs →</Link></td>
@@ -170,7 +170,7 @@ export default function UserLocationsPage() {
           <div className="overflow-x-auto">
             <table className="w-full min-w-[1000px] text-sm">
               <thead><tr className="border-y border-ink-200 bg-ink-50 text-left dark:border-white/10 dark:bg-white/5">
-                {["When", "Who", "Event", "Location", "IP address", "Device", "Device time"].map((h) => <th key={h} className="whitespace-nowrap px-4 py-2.5">{h}</th>)}
+                {["When", "Who", "Event", "Device location", "IP address & IP location", "Device", "Device time"].map((h) => <th key={h} className="whitespace-nowrap px-4 py-2.5">{h}</th>)}
               </tr></thead>
               <tbody>
                 {shownEvents.map((e) => (
@@ -179,7 +179,7 @@ export default function UserLocationsPage() {
                     <td className="px-4 py-2.5">{e.userId ? <Link to={`/profile/${e.userId}`} className="font-semibold text-ink-900 hover:text-brand-600 dark:text-white">{e.who}</Link> : <span className="text-ink-500">{e.who ?? "Unknown"}</span>}</td>
                     <td className={`whitespace-nowrap px-4 py-2.5 text-xs font-semibold ${evTone(e.event)}`}>{evLabel(e.event)}</td>
                     <td className="px-4 py-2.5"><LocationCell loc={e.location} /></td>
-                    <td className="whitespace-nowrap px-4 py-2.5 font-mono text-xs text-ink-700 dark:text-ink-200">{e.ip ?? "—"}</td>
+                    <td className="px-4 py-2.5"><IpCell ip={e.ip} info={e.ipInfo} /></td>
                     <td className="whitespace-nowrap px-4 py-2.5 text-xs">{deviceName(e.device)}</td>
                     <td className="px-4 py-2.5"><DeviceTimeCell time={e.deviceTime} zone={e.timeZone} skewSec={e.clockSkewSec} /></td>
                   </tr>

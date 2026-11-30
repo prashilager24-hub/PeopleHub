@@ -11,6 +11,7 @@ import { pool } from '../../config/db';
 import { logAuthEvent, type ClientInfo } from '../auth/session.service';
 import { geoValues, metresBetween, type Geo } from '../auth/geo';
 import { fillPlaces, queuePlaces } from '../auth/geocode';
+import { ipInfoFor, type IpInfo } from '../auth/ipPlace';
 
 type Row = mysql.RowDataPacket;
 const STAMP = (col: string) => `DATE_FORMAT(${col}, '%Y-%m-%d %H:%i:%s')`;
@@ -85,11 +86,14 @@ export async function users() {
       status, locationOff: active && Number(r['LocationOff']) === 1, locationOffReason: r['LocationOffReason'] ?? null,
       signedIn: r['SignedIn'] ?? null, lastSeen: r['LastSeen'] ?? null, minutesAgo: num(r['MinutesAgo']),
       ip: r['LastIP'] ?? r['IPAddress'] ?? null, signInIp: r['IPAddress'] ?? null, device: r['UserAgent'] ?? null,
+      ipInfo: null as IpInfo | null, signInIpInfo: null as IpInfo | null,
       location: lat != null && lng != null ? { lat, lng, accuracy: last ? num(r['LastAccuracyM']) : num(r['AccuracyM']), place: (last ? r['LastPlaceName'] : r['PlaceName']) ?? null } as GeoPoint : null,
       deviceTime: r['LastClientTime'] ?? r['ClientTime'] ?? null, timeZone: r['LastClientTimeZone'] ?? r['ClientTimeZone'] ?? null, clockSkewSec: num(r['LastClockSkewSec']),
     };
   });
   await fillPlaces(list.map((u) => u.location));
+  const ips = await ipInfoFor(list.flatMap((u) => [u.ip, u.signInIp]));
+  for (const u of list) { u.ipInfo = u.ip ? ips.get(u.ip) ?? null : null; u.signInIpInfo = u.signInIp ? ips.get(u.signInIp) ?? null : null; }
   const [[today]] = await pool.query<Row[]>(
     `SELECT (SELECT COUNT(DISTINCT UserID) FROM UserSession WHERE CreatedAt >= CURDATE()) AS SignedInToday,
             (SELECT COUNT(*) FROM AuthEvent WHERE CreatedAt >= CURDATE() AND Event IN ('PASSWORD_FAIL', 'OTP_FAIL', 'OTP_LOCKED')) AS FailedToday,
@@ -119,6 +123,7 @@ export async function events(days: number, event: string | null) {
       ORDER BY e.CreatedAt DESC, e.EventID DESC LIMIT 1000`, event ? [range, event] : [range]);
   const list = rows.map(eventOf);
   await fillPlaces(list.map((e) => e.location));
+  await withIpInfo(list);
   return list;
 }
 
@@ -127,8 +132,15 @@ export function eventOf(e: Row) {
   const lat = e['Latitude'] == null ? null : Number(e['Latitude']), lng = e['Longitude'] == null ? null : Number(e['Longitude']);
   return {
     id: Number(e['EventID']), userId: e['UserID'] == null ? null : Number(e['UserID']), who: e['Who'] ?? null, event: String(e['Event']), at: e['At'],
-    ip: e['IPAddress'] ?? null, device: e['UserAgent'] ?? null,
+    ip: e['IPAddress'] ?? null, ipInfo: null as IpInfo | null, device: e['UserAgent'] ?? null,
     location: lat != null && lng != null ? { lat, lng, accuracy: e['AccuracyM'] == null ? null : Number(e['AccuracyM']), place: e['PlaceName'] ?? null } as GeoPoint : null,
     deviceTime: e['ClientTime'] ?? null, timeZone: e['ClientTimeZone'] ?? null, clockSkewSec: e['ClockSkewSec'] == null ? null : Number(e['ClockSkewSec']),
   };
+}
+
+/** Adds where each IP is (from the IpPlace cache; unknown ones are looked up for next time) */
+export async function withIpInfo<T extends { ip: string | null; ipInfo: IpInfo | null }>(list: T[]) {
+  const ips = await ipInfoFor(list.map((x) => x.ip));
+  for (const x of list) x.ipInfo = x.ip ? ips.get(x.ip) ?? null : null;
+  return list;
 }

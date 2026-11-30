@@ -31,6 +31,26 @@ export function LocationCell({ loc, off }: { loc: GeoPoint | null; off?: boolean
   );
 }
 
+/** Where an IP address is, looked up on the server: place, network (internet provider / company / VPN host) */
+export interface IpInfo { place: string | null; org: string | null; private?: boolean }
+
+/** The IP, where that IP is and whose network it is ("Private network" for 10.x / 192.168.x …) */
+export function IpCell({ ip, info, label }: { ip: string | null; info?: IpInfo | null; label?: string }) {
+  if (!ip) return <span className="text-ink-400">—</span>;
+  return (
+    <div className="flex flex-col">
+      {label && <span className="text-[10px] font-semibold uppercase tracking-wide text-ink-400">{label}</span>}
+      <span className="font-mono text-xs text-ink-800 dark:text-ink-100">{ip}</span>
+      {info?.private
+        ? <span className="text-[11px] text-ink-500" title="An internal address (office network, proxy or tunnel): it has no location">Private network</span>
+        : info?.place
+          ? <span className="max-w-[220px] truncate text-[11px] text-ink-600 dark:text-ink-300" title={[info.place, info.org].filter(Boolean).join(" · ")}>{info.place}{info.org ? <span className="text-ink-500"> · {info.org}</span> : null}</span>
+          : null}
+    </div>
+  );
+}
+export const ipText = (info?: IpInfo | null) => (info?.private ? "Private network" : [info?.place, info?.org].filter(Boolean).join(" · "));
+
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 /** The device's own clock as it reported it (not converted), e.g. "30 Nov 2026, 5:45 PM" + "GMT+05:30" */
 function deviceClock(iso: string) {
