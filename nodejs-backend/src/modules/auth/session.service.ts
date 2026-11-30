@@ -6,6 +6,7 @@ import { logger } from '../../config/logger';
 import { sendMail } from '../../utils/mailer';
 import { AppError } from '../../utils/AppError';
 import { geoValues, type Geo } from './geo';
+import { queuePlaces } from './geocode';
 
 // Sessions, emailed one-time codes and the sign-in audit trail (requirements AUTH-01 – AUTH-10).
 
@@ -38,6 +39,8 @@ export async function logAuthEvent(
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [who.userId ?? null, who.email ?? null, event, sessionId ?? null, client.ip ?? null, client.userAgent?.slice(0, 255) ?? null, ...geoValues(client.geo)],
     );
+    // the place name ("Bengaluru, KA, India") is looked up afterwards and written into the row
+    if (client.geo) queuePlaces([{ lat: client.geo.latitude, lng: client.geo.longitude }]);
   } catch (err) {
     // Auditing must never block sign-in
     logger.error({ err, event }, 'Could not record auth event');

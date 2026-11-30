@@ -62,6 +62,7 @@ npm run db:migrate         # migrate.ts now lives in src/database/ (the npm scri
 | `049_epa_review` | EPA Review comments and feedback per quarter (`EpaReview`) |
 | `050_variable_pay_top_slab_100` | Variable Pay policy: a PMS score of 100% or more pays 100% (was "at the score, up to 120%") |
 | `051_geo_location` | Geo location: location / device time / clock drift columns on `AuthEvent` and `UserSession` |
+| `052_geo_place_names` | Place names for locations ("Bengaluru, KA, India"): `GeoPlace` cache, `PlaceName` columns |
 
 **Geo location needs HTTPS:** browsers give the location only on `https://` pages (and `localhost`). Signing in is not possible without it, so the site must be served over HTTPS before this goes live.
 
@@ -115,6 +116,27 @@ cd ../frontend && npm install
 Restart both. Then, only if needed, restore the backup from step 1. HRMS has an undo script: `nodejs-backend/src/database/migrations/down/045_hrms.down.sql`.
 
 ---
+
+## 2026-11-30 — Geo location: place names ("Bengaluru, KA, India")  (branch HRMS-Module-Update)
+Summary: every location in My profile → Active logs and Admin → User Locations now shows the place name ("Bengaluru, KA, India") above the coordinates. Search and Excel include it. Device time on an open session falls back to the latest reading (it showed "—" for sessions started before geo location).
+How: reverse geocoding on the server with OpenStreetMap Nominatim.
+- Coordinates are rounded to ~100 m before they are sent, and each ~100 m square is looked up once and cached in `GeoPlace`.
+- At most one lookup a second. Lookups run after the response, so they never slow or block signing in.
+- A new place appears a few seconds later. Older rows get names when they are first shown.
+- If the service cannot be reached, only the coordinates show.
+
+### Frontend
+- `components/common/GeoCells.tsx`: place name in `LocationCell`. `pages/profile.tsx`: device time fallback. `pages/userLocations.tsx`: place in search and Excel.
+### Backend
+- `modules/auth/geocode.ts` (new): lookup, cache, throttle, fill. Used by `session.service.ts` (sign-in events), `activity.service.ts` (ping, User Locations) and `profile.service.ts` (Active logs).
+### Database
+- `052_geo_place_names.sql` (undo: `down/052_geo_place_names.down.sql`).
+### Env / config
+- Optional: `GEOCODE_ENABLED` (default `true`), `GEOCODE_URL` (default Nominatim), `GEOCODE_USER_AGENT` (default `geo-lookup/1.0`; Nominatim asks apps to identify themselves, so set your app name / contact).
+- The server needs outgoing HTTPS to `nominatim.openstreetmap.org`.
+### Notes
+- Checked: live lookups gave "Bengaluru, KA, India", "Mysuru, KA, India", "New Delhi, DL, India"; a sign-in at Hyderabad showed "Hyderabad, TS, India" on the session and the event a few seconds later; frontend builds; backend tsc clean.
+- Production: `npm run db:migrate` (applies 052), restart both.
 
 ## 2026-11-30 — Geo location: required to sign in, Active logs, Admin → User Locations  (branch HRMS-Module-Update)
 Summary:

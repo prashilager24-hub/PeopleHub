@@ -1,7 +1,8 @@
 import { AlertTriangle, ExternalLink, MapPin } from "lucide-react";
 
 /** Pieces for showing where and when someone used Taskly (My profile → Active logs, Admin → User Locations) */
-export interface GeoPoint { lat: number; lng: number; accuracy: number | null }
+/** place: "Bengaluru, KA, India" (looked up on the server; null until it is known) */
+export interface GeoPoint { lat: number; lng: number; accuracy: number | null; place?: string | null }
 
 /** "Chrome on Windows" */
 export function deviceName(ua: string | null): string {
@@ -15,16 +16,17 @@ export const mapUrl = (p: GeoPoint) => `https://www.openstreetmap.org/?mlat=${p.
 export const accuracyText = (m: number | null) => (m == null ? "" : m < 1000 ? `±${m} m` : `±${(m / 1000).toFixed(1)} km`);
 export const coordText = (p: GeoPoint) => `${p.lat.toFixed(5)}, ${p.lng.toFixed(5)}`;
 
-/** Coordinates, accuracy and a link to the map */
+/** Place name, then coordinates, accuracy and a link to the map */
 export function LocationCell({ loc, off }: { loc: GeoPoint | null; off?: boolean }) {
   if (off) return <span className="inline-flex items-center gap-1 text-xs font-semibold text-amber-600 dark:text-amber-400"><AlertTriangle size={12} />Location off</span>;
   if (!loc) return <span className="text-ink-400">—</span>;
   return (
     <div className="flex flex-col">
-      <a href={mapUrl(loc)} target="_blank" rel="noopener noreferrer" title="Open on the map" className="inline-flex items-center gap-1 font-mono text-xs text-ink-800 hover:text-brand-600 dark:text-ink-100">
-        <MapPin size={12} className="shrink-0 text-brand-600" />{coordText(loc)}<ExternalLink size={11} className="shrink-0 opacity-60" />
+      {loc.place && <span className="inline-flex items-center gap-1 text-sm font-semibold text-ink-900 dark:text-white"><MapPin size={13} className="shrink-0 text-brand-600" />{loc.place}</span>}
+      <a href={mapUrl(loc)} target="_blank" rel="noopener noreferrer" title="Open on the map" className={`inline-flex items-center gap-1 font-mono hover:text-brand-600 ${loc.place ? "pl-[17px] text-[11px] text-ink-500 dark:text-ink-400" : "text-xs text-ink-800 dark:text-ink-100"}`}>
+        {!loc.place && <MapPin size={12} className="shrink-0 text-brand-600" />}{coordText(loc)}<ExternalLink size={10} className="shrink-0 opacity-60" />
       </a>
-      {loc.accuracy != null && <span className={`text-[11px] ${loc.accuracy > 1000 ? "text-amber-600 dark:text-amber-400" : "text-ink-500"}`}>{accuracyText(loc.accuracy)}{loc.accuracy > 1000 ? " · approximate" : ""}</span>}
+      {loc.accuracy != null && <span className={`pl-[17px] text-[11px] ${loc.accuracy > 1000 ? "text-amber-600 dark:text-amber-400" : "text-ink-500"}`}>{accuracyText(loc.accuracy)}{loc.accuracy > 1000 ? " · approximate" : ""}</span>}
     </div>
   );
 }

@@ -10,6 +10,7 @@ import type mysql from 'mysql2/promise';
 import { pool } from '../../config/db';
 import { logAuthEvent, type ClientInfo } from '../auth/session.service';
 import { geoValues, metresBetween, type Geo } from '../auth/geo';
+import { fillPlaces, queuePlaces } from '../auth/geocode';
 
 type Row = mysql.RowDataPacket;
 const STAMP = (col: string) => `DATE_FORMAT(${col}, '%Y-%m-%d %H:%i:%s')`;
@@ -44,12 +45,15 @@ export async function ping(user: { sub: string; sid?: string }, client: ClientIn
   else if (moved || newIp) await logAuthEvent('LOCATION_CHANGED', { userId }, client, user.sid);
   await pool.query(
     `UPDATE UserSession SET LastSeenAt = NOW(), LastIP = ?, LastLatitude = ?, LastLongitude = ?, LastAccuracyM = ?, LastClientTime = ?,
-       LastClientTimeZone = ?, LastClockSkewSec = ?, LocationOff = 0, LocationOffReason = NULL WHERE SessionID = ?`,
-    [client.ip ?? null, ...geoValues(g), user.sid]);
+       LastClientTimeZone = ?, LastClockSkewSec = ?, LocationOff = 0, LocationOffReason = NULL,
+       LastPlaceName = CASE WHEN LastLatitude = ? AND LastLongitude = ? THEN LastPlaceName ELSE NULL END WHERE SessionID = ?`,
+    [client.ip ?? null, ...geoValues(g), s['LastLatitude'] ?? null, s['LastLongitude'] ?? null, user.sid]);
+    queuePlaces([{ lat: g.latitude, lng: g.longitude }]);
   return { saved: true };
 }
 
 export type Status = 'ONLINE' | 'SIGNED_IN' | 'OFFLINE';
+type GeoPoint = { lat: number; lng: number; accuracy: number | null; place: string | null };
 
 /** Everyone (not archived) with their latest session, and the numbers for the cards */
 export async function users() {
@@ -60,7 +64,7 @@ export async function users() {
               WHERE du.UserID = u.UserID) AS Departments,
             s.SessionID, s.UserAgent, s.IPAddress, s.LastIP, ${STAMP('s.CreatedAt')} AS SignedIn, ${STAMP('s.LastSeenAt')} AS LastSeen,
             s.Latitude, s.Longitude, s.AccuracyM, s.LastLatitude, s.LastLongitude, s.LastAccuracyM,
-            s.ClientTime, s.ClientTimeZone, s.LastClientTime, s.LastClientTimeZone, s.LastClockSkewSec, s.LocationOff, s.LocationOffReason,
+            s.PlaceName, s.LastPlaceName, s.ClientTime, s.ClientTimeZone, s.LastClientTime, s.LastClientTimeZone, s.LastClockSkewSec, s.LocationOff, s.LocationOffReason,
             (s.RevokedAt IS NULL AND s.ExpiresAt > NOW()) AS Active,
             (s.LastSeenAt >= NOW() - INTERVAL ${ONLINE_MINUTES} MINUTE) AS Recent,
             TIMESTAMPDIFF(MINUTE, s.LastSeenAt, NOW()) AS MinutesAgo
@@ -74,16 +78,18 @@ export async function users() {
   const list = rows.map((r) => {
     const active = Number(r['Active']) === 1;
     const status: Status = active && Number(r['Recent']) === 1 ? 'ONLINE' : active ? 'SIGNED_IN' : 'OFFLINE';
-    const lat = num(r['LastLatitude']) ?? num(r['Latitude']), lng = num(r['LastLongitude']) ?? num(r['Longitude']);
+    const last = r['LastLatitude'] != null && r['LastLongitude'] != null;
+    const lat = last ? num(r['LastLatitude']) : num(r['Latitude']), lng = last ? num(r['LastLongitude']) : num(r['Longitude']);
     return {
       userId: Number(r['UserID']), name: String(r['UserName']), email: r['UserEmail'] ?? null, designation: r['Designation'] ?? null, departments: r['Departments'] ?? '',
       status, locationOff: active && Number(r['LocationOff']) === 1, locationOffReason: r['LocationOffReason'] ?? null,
       signedIn: r['SignedIn'] ?? null, lastSeen: r['LastSeen'] ?? null, minutesAgo: num(r['MinutesAgo']),
       ip: r['LastIP'] ?? r['IPAddress'] ?? null, signInIp: r['IPAddress'] ?? null, device: r['UserAgent'] ?? null,
-      location: lat != null && lng != null ? { lat, lng, accuracy: num(r['LastAccuracyM']) ?? num(r['AccuracyM']) } : null,
+      location: lat != null && lng != null ? { lat, lng, accuracy: last ? num(r['LastAccuracyM']) : num(r['AccuracyM']), place: (last ? r['LastPlaceName'] : r['PlaceName']) ?? null } as GeoPoint : null,
       deviceTime: r['LastClientTime'] ?? r['ClientTime'] ?? null, timeZone: r['LastClientTimeZone'] ?? r['ClientTimeZone'] ?? null, clockSkewSec: num(r['LastClockSkewSec']),
     };
   });
+  await fillPlaces(list.map((u) => u.location));
   const [[today]] = await pool.query<Row[]>(
     `SELECT (SELECT COUNT(DISTINCT UserID) FROM UserSession WHERE CreatedAt >= CURDATE()) AS SignedInToday,
             (SELECT COUNT(*) FROM AuthEvent WHERE CreatedAt >= CURDATE() AND Event IN ('PASSWORD_FAIL', 'OTP_FAIL', 'OTP_LOCKED')) AS FailedToday,
@@ -107,11 +113,13 @@ export async function events(days: number, event: string | null) {
   const range = Math.min(Math.max(Math.floor(days) || 1, 1), 90);
   const [rows] = await pool.query<Row[]>(
     `SELECT e.EventID, e.UserID, COALESCE(u.UserName, e.Email) AS Who, e.Event, ${STAMP('e.CreatedAt')} AS At, e.IPAddress, e.UserAgent,
-            e.Latitude, e.Longitude, e.AccuracyM, e.ClientTime, e.ClientTimeZone, e.ClockSkewSec
+            e.Latitude, e.Longitude, e.AccuracyM, e.PlaceName, e.ClientTime, e.ClientTimeZone, e.ClockSkewSec
        FROM AuthEvent e LEFT JOIN Users u ON u.UserID = e.UserID
       WHERE e.CreatedAt >= NOW() - INTERVAL ? DAY ${event ? 'AND e.Event = ?' : ''}
       ORDER BY e.CreatedAt DESC, e.EventID DESC LIMIT 1000`, event ? [range, event] : [range]);
-  return rows.map(eventOf);
+  const list = rows.map(eventOf);
+  await fillPlaces(list.map((e) => e.location));
+  return list;
 }
 
 /** One AuthEvent row for the screens (profile Active logs, User Locations) */
@@ -120,7 +128,7 @@ export function eventOf(e: Row) {
   return {
     id: Number(e['EventID']), userId: e['UserID'] == null ? null : Number(e['UserID']), who: e['Who'] ?? null, event: String(e['Event']), at: e['At'],
     ip: e['IPAddress'] ?? null, device: e['UserAgent'] ?? null,
-    location: lat != null && lng != null ? { lat, lng, accuracy: e['AccuracyM'] == null ? null : Number(e['AccuracyM']) } : null,
+    location: lat != null && lng != null ? { lat, lng, accuracy: e['AccuracyM'] == null ? null : Number(e['AccuracyM']), place: e['PlaceName'] ?? null } as GeoPoint : null,
     deviceTime: e['ClientTime'] ?? null, timeZone: e['ClientTimeZone'] ?? null, clockSkewSec: e['ClockSkewSec'] == null ? null : Number(e['ClockSkewSec']),
   };
 }

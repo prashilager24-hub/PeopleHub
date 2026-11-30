@@ -163,7 +163,7 @@ export default function ProfilePage() {
                                                 </td>
                                                 <td className="whitespace-nowrap px-4 py-2.5 text-ink-500">{s.ip || "—"}{s.endedBy === "ACTIVE" && s.lastIp && s.lastIp !== s.ip && <div className="text-[11px]">now {s.lastIp}</div>}</td>
                                                 <td className="whitespace-nowrap px-4 py-2.5">{browser(s.device)}</td>
-                                                <td className="px-4 py-2.5"><DeviceTimeCell time={s.deviceTime} zone={s.timeZone} skewSec={s.endedBy === "ACTIVE" ? s.clockSkewSec : null} /></td>
+                                                <td className="px-4 py-2.5"><DeviceTimeCell time={s.deviceTime ?? s.lastDeviceTime} zone={s.timeZone} skewSec={s.endedBy === "ACTIVE" ? s.clockSkewSec : null} /></td>
                                             </tr>
                                         ))}
                                         {!activity.sessions.length && <tr><td colSpan={8} className="px-4 py-10 text-center text-xs text-ink-500">No sign-ins in this period.</td></tr>}

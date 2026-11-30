@@ -79,21 +79,21 @@ export default function UserLocationsPage() {
   const q = search.trim().toLowerCase();
   const match = (...xs: (string | null | undefined)[]) => !q || xs.some((x) => (x ?? "").toLowerCase().includes(q));
   const shownUsers = useMemo(() => (users?.users ?? []).filter((u) =>
-    (status === "all" || (status === "off" ? u.locationOff : u.status === status)) && match(u.name, u.email, u.departments, u.ip, u.designation),
+    (status === "all" || (status === "off" ? u.locationOff : u.status === status)) && match(u.name, u.email, u.departments, u.ip, u.designation, u.location?.place),
   ), [users, status, q]); // eslint-disable-line react-hooks/exhaustive-deps
-  const shownEvents = useMemo(() => (events ?? []).filter((e) => (evType === "all" || (evType === "fail" ? /FAIL|LOCK/.test(e.event) : evType === "location" ? e.event.startsWith("LOCATION_") : e.event === evType)) && match(e.who, e.ip)), [events, evType, q]); // eslint-disable-line react-hooks/exhaustive-deps
+  const shownEvents = useMemo(() => (events ?? []).filter((e) => (evType === "all" || (evType === "fail" ? /FAIL|LOCK/.test(e.event) : evType === "location" ? e.event.startsWith("LOCATION_") : e.event === evType)) && match(e.who, e.ip, e.location?.place)), [events, evType, q]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const exportExcel = async () => {
     const XLSX = await import("xlsx");
     const wb = XLSX.utils.book_new();
     const loc = (p: GeoPoint | null) => (p ? coordText(p) : "");
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(shownUsers.map((u) => ({
-      Name: u.name, Email: u.email ?? "", Department: u.departments, Status: u.locationOff ? `${STATUS[u.status].label} (location off)` : STATUS[u.status].label,
+      Name: u.name, Email: u.email ?? "", Department: u.departments, Place: u.location?.place ?? "", Status: u.locationOff ? `${STATUS[u.status].label} (location off)` : STATUS[u.status].label,
       "Last seen": u.lastSeen ?? "", "Signed in": u.signedIn ?? "", IP: u.ip ?? "", Location: loc(u.location), Accuracy: u.location ? accuracyText(u.location.accuracy) : "",
       Map: u.location ? mapUrl(u.location) : "", Device: deviceName(u.device), "Device time": u.deviceTime ?? "", "Time zone": u.timeZone ?? "",
     }))), "Users");
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(shownEvents.map((e) => ({
-      When: e.at, Who: e.who ?? "", Event: evLabel(e.event), IP: e.ip ?? "", Location: loc(e.location), Accuracy: e.location ? accuracyText(e.location.accuracy) : "",
+      When: e.at, Who: e.who ?? "", Event: evLabel(e.event), Place: e.location?.place ?? "", IP: e.ip ?? "", Location: loc(e.location), Accuracy: e.location ? accuracyText(e.location.accuracy) : "",
       Device: deviceName(e.device), "Device time": e.deviceTime ?? "", "Time zone": e.timeZone ?? "",
     }))), "Recent activity");
     XLSX.writeFile(wb, `user-locations-${new Date().toISOString().slice(0, 10)}.xlsx`);
@@ -131,7 +131,7 @@ export default function UserLocationsPage() {
               <Segmented size="sm" label="Period" value={days} onChange={setDays} options={[{ key: "1", label: "24 h" }, { key: "7", label: "7 days" }, { key: "30", label: "30 days" }]} />
               <Segmented size="sm" label="Events" value={evType} onChange={setEvType} options={[{ key: "all", label: "All" }, { key: "OTP_OK", label: "Sign-ins" }, { key: "fail", label: "Failed" }, { key: "location", label: "Location" }]} />
             </>}
-          <Input size="sm" className="w-56" placeholder={tab === "users" ? "Name, email, department, IP" : "Name or IP"} startContent={<Search size={14} />} value={search} onValueChange={setSearch} isClearable onClear={() => setSearch("")} />
+          <Input size="sm" className="w-56" placeholder={tab === "users" ? "Name, place, department, IP" : "Name, place or IP"} startContent={<Search size={14} />} value={search} onValueChange={setSearch} isClearable onClear={() => setSearch("")} />
         </div>
       }>
         {!users ? <div className="flex justify-center py-16"><Spinner /></div> : tab === "users" ? (
