@@ -79,7 +79,7 @@ export const CATALOG: ModuleDef[] = [
     id: 'hubg_pms', label: 'People Hub: PMS', description: 'The PMS section of the People Hub menu; each page below is its own permission', children: [
       { id: 'hub_taskly_worklog', label: 'Worklog', description: 'People Hub page (sample data for now) (on hold)' },
       { id: 'hub_taskly_goals', label: 'Target & Goals', description: 'Target and goal entries (real data); everyone adds their own targets, only Admins add goals' },
-      { id: 'hub_taskly_epa_review', label: 'EPA Review', description: 'Quarterly EPA from the uploaded Excel: Self / Assessor 1 / Assessor 2 ratings and details. Create to upload your own; Accessor 1 / 2 see their team; update = HR (everyone)' },
+      { id: 'hub_taskly_epa_review', label: 'EPA Review', description: 'People Hub page (sample data for now)' },
     ],
   },
   {

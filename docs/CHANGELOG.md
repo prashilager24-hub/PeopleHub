@@ -17,6 +17,34 @@ Summary: one or two lines on what and why.
 
 ---
 
+## 2026-11-30 — EPA Review back to a plain module page (Excel upload removed)  (branch HRMS-Module-Update → main)
+Summary: EPA Review was meant to be a module like the other People Hub pages, not an EPA Excel upload. The upload, the Excel reader, the `/epa` API and the EPA tables are removed. EPA Review stays in People Hub → PMS, below Target & Goals, as a module page with sample data. The Admin / Super Admin "see every module" change from the previous entry stays.
+
+### Frontend
+- Removed `peoplehub/views/EpaReview.tsx` and its route.
+- `peoplehub/modules/data/performance.ts`: new module config `taskly/epa-review` (EPA Review), drawn by `ModulePage` like Performance Bonus and R&R:
+  - stats
+  - reviews table: employee, quarter, Self / Assessor 1 / Assessor 2, status
+  - Admin action "Start EPA review"
+- The menu entry is unchanged: PMS → EPA Review after Target & Goals.
+### Backend
+- Removed `modules/epa/` (parser, service, routes) and the `/epa` mount in `app.ts`.
+- Removed EPA Review from the HR Operations defaults.
+- Catalog: `hub_taskly_epa_review` stays, as "People Hub page (sample data for now)".
+### Database
+- `046_epa.sql` and its down script are removed.
+- New **`047_epa_review_module.sql`**:
+  - drops `EpaQuarter` / `EpaUpload` if a database already created them
+  - gives every non-admin role read on `hub_taskly_epa_review`
+- Run `npm run db:migrate`.
+### Env / config
+- none (no package was added for the removed feature; `exceljs` was already used by Reports)
+### Notes
+- HRMS 82/82 and Talent security 20/20 still pass.
+- Backend tsc is clean; the frontend builds.
+
+---
+
 ## 2026-11-30 — PMS → EPA Review; Admin / Super Admin see every module  (branch HRMS-Module-Update → main)
 Summary: new page **EPA Review** in People Hub → PMS, below Target & Goals. It is built to the EPA preview approved on 16 Nov: each person uploads their EPA Excel, and the page shows every quarter's Self / Assessor 1 / Assessor 2 rating and details. Admin and Super Admin now see every module in the menu and hold every permission, including My Appraisal, Budget Split, Team Allocation and Change Requests, which they did not have before.
 
