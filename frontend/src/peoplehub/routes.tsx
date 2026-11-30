@@ -9,7 +9,7 @@ import { InterviewStages } from "@/peoplehub/views/InterviewStages";
 import { OfferLetter } from "@/peoplehub/views/OfferLetter";
 import { PmsDashboard, TargetGoals } from "@/peoplehub/views/TargetGoals";
 import { Worklog } from "@/peoplehub/views/Worklog";
-import { FinanceVariablePay, MyVariablePay, TeamVariablePay, VariablePayEligibility, VariablePayPolicy } from "@/peoplehub/views/VariablePay";
+import { FinanceVariablePay, MyVariablePay, TeamVariablePay, VariablePayEligibility } from "@/peoplehub/views/VariablePay";
 import { OpenRoles } from "@/peoplehub/views/OpenRoles";
 import { InterviewTracker } from "@/peoplehub/views/InterviewTracker";
 import { UploadApplicants } from "@/peoplehub/views/UploadApplicants";
@@ -24,7 +24,6 @@ const CUSTOM: Record<string, React.ReactNode> = {
   "variable-pay/my": <MyVariablePay />,
   "variable-pay/team": <TeamVariablePay />,
   "variable-pay/finance": <FinanceVariablePay />,
-  "variable-pay/policy": <VariablePayPolicy />,
   "variable-pay/eligibility": <VariablePayEligibility />,
   "hrms/reports": <Reports />,
   "talent/interview-stages": <InterviewStages />,

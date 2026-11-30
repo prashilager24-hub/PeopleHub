@@ -43,6 +43,8 @@ import { publicApplicationsRouter, adminApplicationsRouter } from './modules/job
 import { getRecentAll } from './modules/talent/talentLogs.service';
 
 const app = express();
+// Behind nginx on the server: use the real client IP (sign-in rate limit, logs)
+app.set('trust proxy', 1);
 
 // ── Security headers ──────────────────────────────────────────────────────────
 app.use(helmet());
