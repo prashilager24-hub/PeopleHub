@@ -21,6 +21,7 @@ function useCurrentUserName(): string {
 
 type UserOption = { id: number; name: string }
 let _usersCache: UserOption[] | null = null
+let _elCache: UserOption[] | null = null
 
 function useUsers(): UserOption[] {
   const [users, setUsers] = useState<UserOption[]>(_usersCache ?? [])
@@ -34,6 +35,28 @@ function useUsers(): UserOption[] {
     }).catch(() => {})
   }, [])
   return users
+}
+
+function useElManagers(): UserOption[] {
+  const [els, setEls] = useState<UserOption[]>(_elCache ?? [])
+  useEffect(() => {
+    if (_elCache) return
+    axios.get("/api/users").then(r => {
+      const raw = (r.data as any)?.response ?? (r.data as any)?.data ?? r.data ?? []
+      const arr: any[] = Array.isArray(raw) ? raw : []
+      const seen = new Set<number>()
+      const list: UserOption[] = []
+      for (const u of arr) {
+        const id = u.ElManagerId
+        const name = u.ElManagerName
+        if (id && name && !seen.has(id)) { seen.add(id); list.push({ id, name }) }
+      }
+      list.sort((a, b) => a.name.localeCompare(b.name))
+      _elCache = list
+      setEls(list)
+    }).catch(() => {})
+  }, [])
+  return els
 }
 
 type LogEntry = { id: number; entityType: string; entityId: number; action: string; details: string | null; actor: string; createdAt: string }
@@ -66,8 +89,9 @@ const STAGES = [
   { key: "l2",       label: "Interview 2",  hint: "2nd Interview",     color: "bg-violet-500" },
   { key: "l3",       label: "Interview 3",  hint: "3rd Interview",     color: "bg-emerald-500" },
   { key: "offer",    label: "Offer",        hint: "Final / Offer",     color: "bg-brand-500" },
+  { key: "rejected", label: "Rejected",     hint: "Not moving forward", color: "bg-rose-500" },
 ] as const
-type StageKey = (typeof STAGES)[number]["key"] | "rejected"
+type StageKey = (typeof STAGES)[number]["key"]
 
 const ROUND_STATUSES = ["Scheduled", "Selected", "Rejected", "On Hold", "No-Show", "Rescheduled"]
 const EXP_OPTIONS = [
@@ -146,10 +170,15 @@ function RoundCard({ appId, round, onSaved }: { appId: number; round: Round; onS
         <div className="px-4 py-3 space-y-1.5">
           {isEmpty ? <p className="text-xs text-ink-400 italic">No details yet.</p> : (
             <>
-              {round.interviewDate && <div className="flex items-center gap-2 text-xs text-ink-600 dark:text-ink-300"><CalendarDays className="size-3 text-ink-400" />{round.interviewDate}</div>}
+              {round.interviewDate && <div className="flex items-center gap-2 text-xs text-ink-600 dark:text-ink-300"><CalendarDays className="size-3 text-ink-400" />{round.interviewDate.replace("T", " · ")}</div>}
               {round.interviewerName && <div className="flex items-center gap-2 text-xs text-ink-600 dark:text-ink-300"><Users className="size-3 text-ink-400" />{round.interviewerName}</div>}
               {round.interviewLink && <div className="flex items-center gap-2 text-xs"><Link2 className="size-3 text-ink-400" /><a href={round.interviewLink} target="_blank" rel="noreferrer" className="text-brand-600 dark:text-brand-400 hover:underline truncate">{round.interviewLink}</a></div>}
-              {round.feedback && <p className="text-xs text-ink-500 dark:text-ink-400 border-t border-ink-100 dark:border-white/[0.06] mt-2 pt-2 leading-relaxed whitespace-pre-wrap">{round.feedback}</p>}
+              {(round.feedback || round.managerFeedback) && (
+                <div className="border-t border-ink-100 dark:border-white/[0.06] mt-2 pt-2 space-y-1.5">
+                  {round.feedback && <p className="text-xs text-ink-500 dark:text-ink-400 leading-relaxed whitespace-pre-wrap"><span className="font-semibold text-ink-400">EL:</span> {round.feedback}</p>}
+                  {round.managerFeedback && <p className="text-xs text-ink-500 dark:text-ink-400 leading-relaxed whitespace-pre-wrap"><span className="font-semibold text-ink-400">Raja:</span> {round.managerFeedback}</p>}
+                </div>
+              )}
             </>
           )}
         </div>
@@ -241,6 +270,23 @@ function TF({ label, value, onChange, placeholder, type = "text" }: { label: str
     </div>
   )
 }
+function DateTimePicker({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
+  const datePart = value?.split("T")[0] ?? ""
+  const timePart = value?.split("T")[1]?.slice(0, 5) ?? ""
+  function update(d: string, t: string) { onChange(d && t ? `${d}T${t}` : d ? `${d}T` : "") }
+  return (
+    <div className="flex flex-col gap-1">
+      <label className="text-[10px] font-bold uppercase tracking-widest text-ink-400">{label}</label>
+      <div className="flex gap-1.5">
+        <input type="date" value={datePart} onChange={e => update(e.target.value, timePart)}
+          className="flex-1 min-w-0 border border-ink-200 dark:border-white/10 bg-white dark:bg-ink-700 text-ink-900 dark:text-white px-2.5 py-1.5 text-xs rounded focus:outline-none focus:ring-2 focus:ring-brand-500" />
+        <input type="time" value={timePart} onChange={e => update(datePart, e.target.value)}
+          className="w-28 border border-ink-200 dark:border-white/10 bg-white dark:bg-ink-700 text-ink-900 dark:text-white px-2 py-1.5 text-xs rounded focus:outline-none focus:ring-2 focus:ring-brand-500" />
+      </div>
+    </div>
+  )
+}
+
 function TA({ label, value, onChange, placeholder }: { label: string; value: string; onChange: (v: string) => void; placeholder?: string }) {
   return (
     <div className="flex flex-col gap-1">
@@ -286,12 +332,25 @@ function StageTransitionForm({ target, data, onChange, currentUser }: {
 }) {
   const set = useCallback((patch: Partial<TransitionData>) => onChange({ ...data, ...patch }), [data, onChange])
   const users = useUsers()
+  const elManagers = useElManagers()
 
   if (target === "screened") return (
     <div className="space-y-3">
       <p className="text-[10px] font-bold uppercase tracking-widest text-teal-600 dark:text-teal-400">Screening Info</p>
       <div className="grid grid-cols-2 gap-2">
-        <TF label="Sourced By" value={data.sourcedBy ?? ""} onChange={v => set({ sourcedBy: v })} placeholder="e.g. LinkedIn / Referral" />
+        <div className="flex flex-col gap-1">
+          <label className="text-[10px] font-bold uppercase tracking-widest text-ink-500 dark:text-ink-400">Sourced From</label>
+          <select
+            value={data.sourcedBy || ""}
+            onChange={e => set({ sourcedBy: e.target.value })}
+            className="h-9 w-full rounded border border-ink-200 dark:border-white/10 bg-white dark:bg-ink-900 px-2.5 text-sm text-ink-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-brand-500"
+          >
+            <option value="">— select —</option>
+            {["LinkedIn", "Naukri", "Indeed", "Referral", "Company Website", "Campus", "Walk-in", "Other"].map(p => (
+              <option key={p} value={p}>{p}</option>
+            ))}
+          </select>
+        </div>
         <div className="flex flex-col gap-1">
           <label className="text-[10px] font-bold uppercase tracking-widest text-ink-500 dark:text-ink-400">Screened By</label>
           <select
@@ -308,7 +367,12 @@ function StageTransitionForm({ target, data, onChange, currentUser }: {
         <TF label="Expected CTC (edit if changed)" value={data.expectedCtc ?? ""} onChange={v => set({ expectedCtc: v })} placeholder="e.g. 18 LPA" />
         <TF label="Notice Period (edit if changed)" value={data.noticePeriod ?? ""} onChange={v => set({ noticePeriod: v })} placeholder="e.g. 30 days" />
       </div>
-      <TA label="Screening Notes" value={data.screeningNotes ?? ""} onChange={v => set({ screeningNotes: v })} placeholder="Observations, candidate summary…" />
+      <div className="flex flex-col gap-1">
+        <label className="text-[10px] font-bold uppercase tracking-widest text-ink-400">Screening Notes</label>
+        <textarea value={data.screeningNotes ?? ""} onChange={e => set({ screeningNotes: e.target.value })} rows={5}
+          placeholder="Observations, candidate summary, strengths, concerns…"
+          className="w-full border border-ink-200 dark:border-white/10 bg-white dark:bg-ink-700 text-ink-900 dark:text-white px-3 py-2.5 text-sm rounded resize-y focus:outline-none focus:ring-2 focus:ring-brand-500 leading-relaxed" />
+      </div>
       <TA label="Additional Note (optional)" value={data.note ?? ""} onChange={v => set({ note: v })} placeholder="Any other notes…" />
     </div>
   )
@@ -317,8 +381,15 @@ function StageTransitionForm({ target, data, onChange, currentUser }: {
     <div className="space-y-3">
       <p className="text-[10px] font-bold uppercase tracking-widest text-amber-600 dark:text-amber-400">Schedule Interview 1</p>
       <div className="grid grid-cols-2 gap-2">
-        <TF label="Date & Time" value={data.r1Date ?? ""} onChange={v => set({ r1Date: v })} type="datetime-local" />
-        <TF label="Interviewer (EL)" value={data.r1Interviewer ?? ""} onChange={v => set({ r1Interviewer: v })} placeholder="Interviewer name" />
+        <DateTimePicker label="Date & Time" value={data.r1Date ?? ""} onChange={v => set({ r1Date: v })} />
+        <div className="flex flex-col gap-1">
+          <label className="text-[10px] font-bold uppercase tracking-widest text-ink-400">Interviewer (EL)</label>
+          <select value={data.r1Interviewer ?? ""} onChange={e => set({ r1Interviewer: e.target.value })}
+            className="w-full border border-ink-200 dark:border-white/10 bg-white dark:bg-ink-700 text-ink-900 dark:text-white px-2.5 py-1.5 text-xs rounded focus:outline-none focus:ring-2 focus:ring-brand-500">
+            <option value="">— select EL —</option>
+            {elManagers.map(u => <option key={u.id} value={u.name}>{u.name}</option>)}
+          </select>
+        </div>
       </div>
       <ModeField mode={data.r1Mode ?? "online"} venue={data.r1Link ?? ""} onMode={v => set({ r1Mode: v })} onVenue={v => set({ r1Link: v })} />
       <TA label="Note (optional)" value={data.note ?? ""} onChange={v => set({ note: v })} placeholder="Any notes…" />
@@ -329,8 +400,15 @@ function StageTransitionForm({ target, data, onChange, currentUser }: {
     <div className="space-y-3">
       <p className="text-[10px] font-bold uppercase tracking-widest text-violet-600 dark:text-violet-400">Schedule Interview 2</p>
       <div className="grid grid-cols-2 gap-2">
-        <TF label="Date & Time" value={data.r2Date ?? ""} onChange={v => set({ r2Date: v })} type="datetime-local" />
-        <TF label="Interviewer 2" value={data.r2Interviewer ?? "Naveen"} onChange={v => set({ r2Interviewer: v })} placeholder="Naveen" />
+        <DateTimePicker label="Date & Time" value={data.r2Date ?? ""} onChange={v => set({ r2Date: v })} />
+        <div className="flex flex-col gap-1">
+          <label className="text-[10px] font-bold uppercase tracking-widest text-ink-400">Interviewer (EL)</label>
+          <select value={data.r2Interviewer ?? ""} onChange={e => set({ r2Interviewer: e.target.value })}
+            className="w-full border border-ink-200 dark:border-white/10 bg-white dark:bg-ink-700 text-ink-900 dark:text-white px-2.5 py-1.5 text-xs rounded focus:outline-none focus:ring-2 focus:ring-brand-500">
+            <option value="">— select EL —</option>
+            {elManagers.map(u => <option key={u.id} value={u.name}>{u.name}</option>)}
+          </select>
+        </div>
       </div>
       <ModeField mode={data.r2Mode ?? "online"} venue={data.r2Link ?? ""} onMode={v => set({ r2Mode: v })} onVenue={v => set({ r2Link: v })} />
       <TA label="Note (optional)" value={data.note ?? ""} onChange={v => set({ note: v })} placeholder="Any notes…" />
@@ -341,8 +419,15 @@ function StageTransitionForm({ target, data, onChange, currentUser }: {
     <div className="space-y-3">
       <p className="text-[10px] font-bold uppercase tracking-widest text-emerald-600 dark:text-emerald-400">Schedule Interview 3</p>
       <div className="grid grid-cols-2 gap-2">
-        <TF label="Date & Time" value={data.r3Date ?? ""} onChange={v => set({ r3Date: v })} type="datetime-local" />
-        <TF label="Interviewer 3" value={data.r3Interviewer ?? "Raja"} onChange={v => set({ r3Interviewer: v })} placeholder="Raja" />
+        <DateTimePicker label="Date & Time" value={data.r3Date ?? ""} onChange={v => set({ r3Date: v })} />
+        <div className="flex flex-col gap-1">
+          <label className="text-[10px] font-bold uppercase tracking-widest text-ink-400">Interviewer (EL)</label>
+          <select value={data.r3Interviewer ?? ""} onChange={e => set({ r3Interviewer: e.target.value })}
+            className="w-full border border-ink-200 dark:border-white/10 bg-white dark:bg-ink-700 text-ink-900 dark:text-white px-2.5 py-1.5 text-xs rounded focus:outline-none focus:ring-2 focus:ring-brand-500">
+            <option value="">— select EL —</option>
+            {elManagers.map(u => <option key={u.id} value={u.name}>{u.name}</option>)}
+          </select>
+        </div>
       </div>
       <ModeField mode={data.r3Mode ?? "online"} venue={data.r3Link ?? ""} onMode={v => set({ r3Mode: v })} onVenue={v => set({ r3Link: v })} />
       <TA label="Note (optional)" value={data.note ?? ""} onChange={v => set({ note: v })} placeholder="Any notes…" />
@@ -461,11 +546,12 @@ function FeedbackModal({ app, roundNo, onClose, onSaved }: {
   )
 }
 
-function CandidateDrawer({ app, onClose, onMoved, onAppUpdated, initialMoveTarget }: {
+function CandidateDrawer({ app, onClose, onMoved, onAppUpdated, initialMoveTarget, roundsRefreshKey }: {
   app: App | null; onClose: () => void
   onMoved: (id: number, stage: StageKey) => void
   onAppUpdated: (updated: App) => void
   initialMoveTarget?: StageKey
+  roundsRefreshKey?: number
 }) {
   const currentUser = useCurrentUserName()
   const [tab, setTab] = useState("info")
@@ -493,13 +579,13 @@ function CandidateDrawer({ app, onClose, onMoved, onAppUpdated, initialMoveTarge
     axios.get(`${BASE}/${app.id}/rounds`)
       .then(r => setRounds((r.data as { data: Round[] }).data ?? []))
       .catch(() => {})
-  }, [app?.id, initialMoveTarget])
+  }, [app?.id, initialMoveTarget, roundsRefreshKey])
 
   if (!app) return null
 
   const stageIdx = STAGES.findIndex(s => s.key === app.interviewStage)
-  const nextStage = STAGES[stageIdx + 1]
-  const prevStage = stageIdx > 0 ? STAGES[stageIdx - 1] : null
+  const nextStage = app.interviewStage === "rejected" ? undefined : STAGES[stageIdx + 1]
+  const prevStage = (stageIdx > 0 && app.interviewStage !== "rejected") ? STAGES[stageIdx - 1] : null
 
   // Determine which round number the current stage maps to for gating
   const currentRoundNo: Record<string, number> = { l1: 1, l2: 2, l3: 3 }
@@ -627,10 +713,12 @@ function CandidateDrawer({ app, onClose, onMoved, onAppUpdated, initialMoveTarge
               </button>
             )
           })()}
-          <button onClick={() => { setMoveTarget("rejected" as StageKey); setTransData({}) }}
-            className="px-3 py-1 text-xs font-bold border border-rose-200 dark:border-rose-500/30 text-rose-600 dark:text-rose-400 rounded-full hover:bg-rose-50 dark:hover:bg-rose-500/10 transition-colors">
-            Reject
-          </button>
+          {app.interviewStage !== "rejected" && (
+            <button onClick={() => { setMoveTarget("rejected" as StageKey); setTransData({}) }}
+              className="px-3 py-1 text-xs font-bold border border-rose-200 dark:border-rose-500/30 text-rose-600 dark:text-rose-400 rounded-full hover:bg-rose-50 dark:hover:bg-rose-500/10 transition-colors">
+              Reject
+            </button>
+          )}
           {roundForStage && !roundSelected && currentRound && (
             <span className="ml-auto text-[10px] text-amber-600 dark:text-amber-400 flex items-center gap-1">
               <AlertCircle className="size-3" /> Submit feedback first
@@ -851,23 +939,25 @@ function KanbanCard({ app, stageIdx, onSelect, onOpenWithMove, onFeedback }: {
 
       {/* Action buttons */}
       <div className="flex gap-2 border-t border-ink-200 dark:border-white/10 px-3.5 py-2.5" onClick={e => e.stopPropagation()}>
-        <button onClick={() => onOpenWithMove("rejected" as StageKey)}
-          className="inline-flex items-center gap-1 text-xs font-semibold text-ink-400 hover:text-rose-600 transition-colors">
-          <X className="size-3" /> Reject
-        </button>
+        {app.interviewStage !== "rejected" && (
+          <button onClick={() => onOpenWithMove("rejected" as StageKey)}
+            className="inline-flex items-center gap-1 text-xs font-semibold text-ink-400 hover:text-rose-600 transition-colors">
+            <X className="size-3" /> Reject
+          </button>
+        )}
         {isInterviewStage ? (
-          <>
-            <button onClick={onFeedback}
-              className="ml-auto inline-flex items-center gap-1 text-xs font-bold bg-brand-600 text-white px-2.5 py-1 rounded hover:bg-brand-700 transition-colors">
-              <MessageSquare className="size-3" /> Feedback
-            </button>
+          <div className="ml-auto flex flex-col items-end gap-1.5">
             {nextStage && roundSelected && (
               <button onClick={() => onOpenWithMove(nextStage.key as StageKey)}
-                className="inline-flex items-center gap-1 text-xs font-bold border border-brand-600 text-brand-600 dark:text-brand-400 px-2.5 py-1 rounded hover:bg-brand-50 dark:hover:bg-brand-500/10 transition-colors">
+                className="w-full inline-flex items-center justify-center gap-1 text-xs font-bold border border-brand-600 text-brand-600 dark:text-brand-400 px-2.5 py-1 rounded hover:bg-brand-50 dark:hover:bg-brand-500/10 transition-colors">
                 {nextStage.label} →
               </button>
             )}
-          </>
+            <button onClick={onFeedback}
+              className="w-full inline-flex items-center justify-center gap-1 text-xs font-bold bg-brand-600 text-white px-2.5 py-1 rounded hover:bg-brand-700 transition-colors">
+              <MessageSquare className="size-3" /> {roundSelected ? "Edit Feedback" : "Feedback"}
+            </button>
+          </div>
         ) : nextStage ? (
           <button onClick={() => onOpenWithMove(nextStage.key as StageKey)}
             className="ml-auto inline-flex items-center gap-1 text-xs font-bold bg-brand-600 text-white px-2.5 py-1 rounded hover:bg-brand-700 transition-colors">
@@ -886,6 +976,7 @@ export function InterviewStages() {
   const [selected, setSelected] = useState<App | null>(null)
   const [drawerMoveTarget, setDrawerMoveTarget] = useState<StageKey | undefined>(undefined)
   const [feedbackTarget, setFeedbackTarget] = useState<{ app: App; roundNo: number } | null>(null)
+  const [roundsRefreshKey, setRoundsRefreshKey] = useState(0)
   const [filterRole, setFilterRole] = useState("")
   const [filterStage, setFilterStage] = useState("")
   const [filterExp, setFilterExp] = useState("")
@@ -912,7 +1003,7 @@ export function InterviewStages() {
     const seen = new Set<string>(); apps.forEach(a => { if (a.roleTitle) seen.add(a.roleTitle) }); return [...seen].sort()
   }, [apps])
 
-  const pipelineApps = useMemo(() => apps.filter(a => a.interviewStage !== "rejected"), [apps])
+  const pipelineApps = useMemo(() => apps, [apps])
 
   const visible = useMemo(() => pipelineApps.filter(a => {
     if (filterRole && a.roleTitle !== filterRole) return false
@@ -934,12 +1025,11 @@ export function InterviewStages() {
   }
 
   function handleFeedbackSaved(_rounds: Round[], updatedApp?: App) {
+    setRoundsRefreshKey(k => k + 1)
     if (updatedApp) {
       handleAppUpdated(updatedApp)
-      // If candidate was auto-rejected, close drawer
       if (updatedApp.interviewStage === "rejected") setSelected(null)
     } else {
-      // Reload apps to pick up new currentRoundStatus from the JOIN
       load()
     }
   }
@@ -959,10 +1049,11 @@ export function InterviewStages() {
 
 
   const stats = [
-    { label: "Active candidates", value: String(pipelineApps.length) },
-    { label: "Screened", value: String(pipelineApps.filter(a => a.interviewStage === "screened").length) },
-    { label: "In Interviews", value: String(pipelineApps.filter(a => ["l1","l2","l3"].includes(a.interviewStage)).length) },
-    { label: "At Offer", value: String(pipelineApps.filter(a => a.interviewStage === "offer").length) },
+    { label: "Active candidates", value: String(apps.filter(a => a.interviewStage !== "rejected").length) },
+    { label: "Screened", value: String(apps.filter(a => a.interviewStage === "screened").length) },
+    { label: "In Interviews", value: String(apps.filter(a => ["l1","l2","l3"].includes(a.interviewStage)).length) },
+    { label: "At Offer", value: String(apps.filter(a => a.interviewStage === "offer").length) },
+    { label: "Rejected", value: String(apps.filter(a => a.interviewStage === "rejected").length) },
   ]
 
   return (
@@ -1012,7 +1103,7 @@ export function InterviewStages() {
             </div>
           ) : (
             <div className="-mx-4 overflow-x-auto px-4 pb-2 sm:mx-0 sm:px-0">
-              <div className="grid min-w-[1300px] grid-cols-6 gap-4">
+              <div className="grid min-w-[1500px] grid-cols-7 gap-4">
                 {STAGES.map((s, si) => {
                   const list = visible.filter(a => a.interviewStage === s.key)
                   return (
@@ -1081,6 +1172,7 @@ export function InterviewStages() {
           onClose={() => { setSelected(null); setDrawerMoveTarget(undefined) }}
           onMoved={(id, stage) => { handleMoved(id, stage); setSelected(null); setDrawerMoveTarget(undefined) }}
           onAppUpdated={handleAppUpdated}
+          roundsRefreshKey={roundsRefreshKey}
         />
       )}
 

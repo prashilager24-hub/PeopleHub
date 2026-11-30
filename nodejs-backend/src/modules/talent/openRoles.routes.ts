@@ -111,6 +111,7 @@ router.post('/', handleUpload('description'), async (req: Request, res: Response
   if (role) {
     await addLog('OPEN_ROLE', role.id, 'Role created', `${role.title} · ${role.department} · ${role.location}`, actor(req));
   }
+  invalidateOpenRolesCache();
   res.status(201).json({ success: true, data: role });
 });
 
@@ -127,6 +128,7 @@ router.put('/:id', handleUpload('description'), async (req: Request, res: Respon
   const before = await svc.getById(id);
   const role = await svc.update(id, parsed.data);
   if (!role) { res.status(404).json({ success: false, message: 'Not found' }); return; }
+  invalidateOpenRolesCache();
 
   if (parsed.data.status && before?.status !== parsed.data.status) {
     await addLog('OPEN_ROLE', id, 'Status changed', `${before?.status} → ${parsed.data.status}`, actor(req));
@@ -161,14 +163,31 @@ router.delete('/:id', async (req: Request, res: Response) => {
   const before = await svc.getById(id);
   await svc.remove(id);
   await addLog('OPEN_ROLE', id, 'Role deleted', before?.title ?? null, actor(req));
+  invalidateOpenRolesCache();
   res.json({ success: true });
 });
+
+// ── In-memory cache for public open roles (5-minute TTL) ─────────────────────
+let rolesCache: { data: ReturnType<typeof svc.listPublic> extends Promise<infer T> ? T : never; expiresAt: number } | null = null;
+const ROLES_CACHE_TTL_MS = 5 * 60 * 1000;
+
+export function invalidateOpenRolesCache() {
+  rolesCache = null;
+}
 
 // Public router: wide-open CORS, only OPEN roles
 export const publicOpenRolesRouter = Router();
 publicOpenRolesRouter.use(cors({ origin: '*', methods: ['GET', 'OPTIONS'] }));
 publicOpenRolesRouter.get('/', async (_req: Request, res: Response) => {
+  const now = Date.now();
+  if (rolesCache && now < rolesCache.expiresAt) {
+    res.set('X-Cache', 'HIT');
+    res.json({ success: true, data: rolesCache.data, total: rolesCache.data.length });
+    return;
+  }
   const data = await svc.listPublic();
+  rolesCache = { data, expiresAt: now + ROLES_CACHE_TTL_MS };
+  res.set('X-Cache', 'MISS');
   res.json({ success: true, data, total: data.length });
 });
 

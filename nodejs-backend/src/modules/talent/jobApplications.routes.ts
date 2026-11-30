@@ -605,63 +605,64 @@ adminApplicationsRouter.get('/:id/rounds', async (req: Request, res: Response) =
 });
 
 // PUT upsert a single round
-adminApplicationsRouter.put('/:id/rounds/:round', async (req: Request, res: Response) => {
-  const appId = Number(req.params.id);
-  const roundNumber = Number(req.params.round);
-  const {
-    interviewDate, interviewerName, interviewLink, mode, venue,
-    status: rStatus, feedback, managerFeedback, submittedBy,
-  } = req.body as Record<string, string>;
+adminApplicationsRouter.put('/:id/rounds/:round', async (req: Request, res: Response, next) => {
+  try {
+    const appId = Number(req.params.id);
+    const roundNumber = Number(req.params.round);
+    const {
+      interviewDate, interviewerName, interviewLink, mode, venue,
+      status: rStatus, feedback, managerFeedback, submittedBy,
+    } = req.body as Record<string, string>;
 
-  const { pool } = await import('../../config/db');
-  await pool.query(
-    `INSERT INTO InterviewRounds
-       (applicationId, roundNumber, interviewDate, interviewerName, interviewLink, mode, venue, status, feedback, managerFeedback, submitted_by, submitted_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-     ON DUPLICATE KEY UPDATE
-       interviewDate    = COALESCE(VALUES(interviewDate), interviewDate),
-       interviewerName  = COALESCE(VALUES(interviewerName), interviewerName),
-       interviewLink    = COALESCE(VALUES(interviewLink), interviewLink),
-       mode             = COALESCE(VALUES(mode), mode),
-       venue            = COALESCE(VALUES(venue), venue),
-       status           = VALUES(status),
-       feedback         = COALESCE(VALUES(feedback), feedback),
-       managerFeedback  = COALESCE(VALUES(managerFeedback), managerFeedback),
-       submitted_by     = COALESCE(VALUES(submitted_by), submitted_by),
-       submitted_at     = COALESCE(VALUES(submitted_at), submitted_at),
-       updatedAt        = CURRENT_TIMESTAMP`,
-    [
-      appId, roundNumber,
-      interviewDate || null, interviewerName || null, interviewLink || null,
-      mode || 'online', venue || null,
-      rStatus || 'Scheduled',
-      feedback || null, managerFeedback || null,
-      submittedBy || null,
-      (rStatus && rStatus !== 'Scheduled') ? new Date() : null,
-    ]
-  );
+    const { pool } = await import('../../config/db');
+    await pool.query(
+      `INSERT INTO InterviewRounds
+         (applicationId, roundNumber, interviewDate, interviewerName, interviewLink, mode, venue, status, feedback, managerFeedback, submitted_by, submitted_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON DUPLICATE KEY UPDATE
+         interviewDate    = COALESCE(VALUES(interviewDate), interviewDate),
+         interviewerName  = COALESCE(VALUES(interviewerName), interviewerName),
+         interviewLink    = COALESCE(VALUES(interviewLink), interviewLink),
+         mode             = COALESCE(VALUES(mode), mode),
+         venue            = COALESCE(VALUES(venue), venue),
+         status           = VALUES(status),
+         feedback         = COALESCE(VALUES(feedback), feedback),
+         managerFeedback  = COALESCE(VALUES(managerFeedback), managerFeedback),
+         submitted_by     = COALESCE(VALUES(submitted_by), submitted_by),
+         submitted_at     = COALESCE(VALUES(submitted_at), submitted_at),
+         updatedAt        = CURRENT_TIMESTAMP`,
+      [
+        appId, roundNumber,
+        interviewDate || null, interviewerName || null, interviewLink || null,
+        mode || 'online', venue || null,
+        rStatus || 'Scheduled',
+        feedback || null, managerFeedback || null,
+        submittedBy || null,
+        (rStatus && rStatus !== 'Scheduled') ? new Date() : null,
+      ]
+    );
 
-  // If status = Rejected, auto-reject the candidate
-  if (rStatus === 'Rejected') {
-    const stageMap: Record<number, string> = { 1: 'l1', 2: 'l2', 3: 'l3' };
-    const atStage = stageMap[roundNumber] ?? 'l1';
-    await svc.updateApplication(appId, {
-      finalStatus: 'Rejected',
-      rejectionReason: feedback || 'Did not clear interview',
-      rejectedAtStage: atStage,
-    });
-    await svc.updateInterviewStage(appId, 'rejected');
-  }
+    // If status = Rejected, auto-reject the candidate
+    if (rStatus === 'Rejected') {
+      const stageMap: Record<number, string> = { 1: 'l1', 2: 'l2', 3: 'l3' };
+      const atStage = stageMap[roundNumber] ?? 'l1';
+      await svc.updateApplication(appId, {
+        finalStatus: 'Rejected',
+        rejectionReason: feedback || 'Did not clear interview',
+        rejectedAtStage: atStage,
+      });
+      await svc.updateInterviewStage(appId, 'rejected');
+    }
 
-  const actor = (req as any).user?.username ?? 'Admin';
-  await addLog('APPLICATION', appId, `Round ${roundNumber} ${rStatus ?? 'updated'}`,
-    [interviewDate, interviewerName, rStatus, feedback && `Feedback: ${feedback.slice(0, 60)}`].filter(Boolean).join(' · '), actor);
+    const actor = (req as any).user?.username ?? 'Admin';
+    await addLog('APPLICATION', appId, `Round ${roundNumber} ${rStatus ?? 'updated'}`,
+      [interviewDate, interviewerName, rStatus, feedback && `Feedback: ${feedback.slice(0, 60)}`].filter(Boolean).join(' · '), actor);
 
-  const [rows] = await pool.query(
-    'SELECT * FROM InterviewRounds WHERE applicationId = ? ORDER BY roundNumber ASC', [appId]
-  ) as any;
+    const [rows] = await pool.query(
+      'SELECT * FROM InterviewRounds WHERE applicationId = ? ORDER BY roundNumber ASC', [appId]
+    ) as any;
 
-  // Return updated app so frontend can update stage if rejected
-  const app = await svc.getById(appId);
-  res.json({ success: true, data: rows, app });
+    const app = await svc.getById(appId);
+    res.json({ success: true, data: rows, app });
+  } catch (e) { next(e); }
 });

@@ -25,8 +25,19 @@ export const authLimiter = rateLimit({
   skip: () => env.NODE_ENV === 'test',
 });
 
-// Public forms anyone on the internet can post (careers page: POST /api/apply) — 10 per hour per IP in production,
-// so the form cannot be used to flood the database or send mail to arbitrary addresses
+// Public careers page — fetching open roles
+// 120 req / 15 min — generous enough for page loads, blocks scrapers
+export const publicRolesLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: isProd ? 120 : 10_000,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, message: 'Too many requests. Please wait a moment and try again.' },
+  skip: () => env.NODE_ENV === 'test',
+});
+
+// Public apply endpoint — 10 submissions per hour per IP
+// Prevents bulk spam applications from a single address
 export const publicFormLimiter = rateLimit({
   windowMs: 60 * 60 * 1000,
   max: isProd ? 10 : 200,

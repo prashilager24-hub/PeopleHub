@@ -24,17 +24,22 @@ interface UserRow extends mysql.RowDataPacket {
   Name: string;
   UserEmail: string | null;
   EmployeeID: string | null;
+  Designation: string | null;
+  DateOfJoining: string | null;
+  Band: string | null;
+  EmployeeLevel: string | null;
   AppraisalCycle: string | null;
   FeedbackResolverTeam: string | null;
   ReportingManagerId: number | null;
   ReportingManagerName: string | null;
   ElManagerId: number | null;
   ElManagerName: string | null;
+  Department: string | null;
 }
 
 /**
  * Mirrors Java UserService.findAllActive()
- * Fetches active users together with their reporting manager and EL manager.
+ * Fetches active users together with their reporting manager, EL manager, and department.
  */
 async function findAllActiveUsers(): Promise<UserRow[]> {
   const [rows] = await pool.query<UserRow[]>(
@@ -43,15 +48,22 @@ async function findAllActiveUsers(): Promise<UserRow[]> {
        u.UserName       AS Name,
        u.UserEmail,
        u.EmployeeID,
+       u.Designation,
+       u.DateOfJoining,
+       u.Band,
+       u.EmployeeLevel,
        u.AppraisalCycle,
        u.FeedbackResolverTeam,
        rm.UserID        AS ReportingManagerId,
        rm.UserName      AS ReportingManagerName,
        el.UserID        AS ElManagerId,
-       el.UserName      AS ElManagerName
+       el.UserName      AS ElManagerName,
+       d.DepartmentName AS Department
      FROM Users u
      LEFT JOIN Users rm ON rm.UserID = u.ReportingManagerID
      LEFT JOIN Users el ON el.UserID = u.ElManagerID
+     LEFT JOIN departmentuser du ON du.UserID = u.UserID
+     LEFT JOIN department d ON d.DepartmentID = du.DepartmentID
      WHERE (u.UserStatus = 1 OR u.UserStatus IS NULL)
        AND (u.IsUserArchived = 0 OR u.IsUserArchived IS NULL)
      ORDER BY u.UserName ASC`,

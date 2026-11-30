@@ -1,5 +1,13 @@
 import { pool } from '../../config/db';
+import { env } from '../../config/env';
 import type mysql from 'mysql2/promise';
+
+function resolveJdUrl(description: string | null): string | null {
+  if (!description) return null;
+  if (description.startsWith('http')) return description;
+  if (description.startsWith('/uploads/')) return `${env.APP_BASE_URL}${description}`;
+  return null;
+}
 
 export interface OpenRoleRow extends mysql.RowDataPacket {
   id: number;
@@ -19,6 +27,7 @@ export interface OpenRoleRow extends mysql.RowDataPacket {
 }
 
 function toRole(row: OpenRoleRow) {
+  const description = row.description ?? null;
   return {
     id: row.id,
     roleId: row.role_id ?? null,
@@ -28,7 +37,8 @@ function toRole(row: OpenRoleRow) {
     openings: row.openings,
     experience: row.experience ?? null,
     employmentType: row.employment_type,
-    description: row.description ?? null,
+    description,
+    jdUrl: resolveJdUrl(description),
     hiringManager: row.hiring_manager ?? null,
     recruiter: (row as any).recruiter ?? null,
     status: row.status,
