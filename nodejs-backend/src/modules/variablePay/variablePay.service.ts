@@ -60,7 +60,7 @@ export function periodsFor(cycle: Cycle, on = today()) {
 }
 
 // ── Policy ──
-const DEFAULT_SLABS: Slab[] = [{ from: 0, to: 60, payout: 0 }, { from: 60, to: 75, payout: 50 }, { from: 75, to: 90, payout: 80 }, { from: 90, to: 100, payout: 100 }, { from: 100, to: null, payout: null, cap: 120 }];
+const DEFAULT_SLABS: Slab[] = [{ from: 0, to: 60, payout: 0 }, { from: 60, to: 75, payout: 50 }, { from: 75, to: 90, payout: 80 }, { from: 90, to: 100, payout: 100 }, { from: 100, to: null, payout: 100 }];
 export async function slabs(): Promise<Slab[]> {
   const [[r]] = await pool.query<Row[]>("SELECT SettingValue FROM AppSetting WHERE SettingKey = 'variablePaySlabs'");
   try { const s = JSON.parse(String(r?.['SettingValue'] ?? '')); if (Array.isArray(s) && s.length) return s; } catch { /* default */ }

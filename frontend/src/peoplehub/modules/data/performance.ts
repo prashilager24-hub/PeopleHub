@@ -65,8 +65,8 @@ export const performance: Record<string, ModuleConfig> = {
   "pms/performance-bonus": {
     eyebrow: "Growth & Rewards",
     title: "Performance Bonus",
-    description: "One-time bonuses for outstanding performance, linked to appraisal ratings and budget.",
-    employee: { title: "My Performance Bonus", description: "Bonuses awarded to you.", scope: "self" },
+    description: "One-time bonuses for outstanding performance: a PMS score above 120% for the half year, within budget.",
+    employee: { title: "My Performance Bonus", description: "Your bonus applications and bonuses awarded to you. A PMS score above 120% for a half year lets you apply.", scope: "self" },
     approvals: true,
     stats: [
       { label: "Bonus budget (FY)", value: "₹1.2Cr", icon: Wallet },
@@ -75,6 +75,26 @@ export const performance: Record<string, ModuleConfig> = {
       { label: "Pending approval", value: "6", icon: Clock },
     ],
     actions: [
+      {
+        // opened from Variable Pay (score above 120%) with /hub/pms/performance-bonus?action=apply&period=…&score=…
+        key: "apply",
+        label: "Apply for Performance Bonus",
+        icon: Award,
+        role: "employee",
+        form: {
+          title: "Apply for Performance Bonus",
+          description: "For a PMS score above 120% in a half year. HR and the Finance Head review your application.",
+          submitLabel: "Apply",
+          status: "Pending",
+          success: "Performance bonus application sent",
+          fields: [
+            { name: "period", label: "Half year", type: "text", required: true },
+            { name: "score", label: "PMS score", type: "text", required: true, hint: "Above 120% to apply" },
+            { name: "basis", label: "Basis", type: "select", options: ["PMS score above 120%", "Project delivery", "Special contribution"], defaultValue: "PMS score above 120%", required: true },
+            { name: "justification", label: "What you delivered", type: "textarea", required: true, full: true },
+          ],
+        },
+      },
       {
         label: "Recommend bonus",
         icon: Plus,
@@ -86,7 +106,7 @@ export const performance: Record<string, ModuleConfig> = {
           fields: [
             { name: "employee", label: "Employee", type: "person", required: true },
             { name: "amount", label: "Amount (₹)", type: "number", required: true },
-            { name: "basis", label: "Basis", type: "select", options: ["Appraisal rating", "Project delivery", "Retention", "Special contribution"], required: true },
+            { name: "basis", label: "Basis", type: "select", options: ["PMS score above 120%", "Project delivery", "Retention", "Special contribution"], required: true },
             { name: "justification", label: "Justification", type: "textarea", required: true },
           ],
         },
@@ -98,15 +118,15 @@ export const performance: Record<string, ModuleConfig> = {
       columns: [
         { key: "employee", label: "Employee", type: "person" },
         { key: "basis", label: "Basis" },
-        { key: "rating", label: "Rating", type: "rating", minor: true },
+        { key: "score", label: "PMS Score", align: "right", minor: true },
         { key: "amount", label: "Amount", type: "currency", align: "right" },
         { key: "status", label: "Status", type: "status" },
       ],
       rows: pick(10, 2).map((p, i) => ({
         id: `BNS-${500 + i}`,
         employee: p,
-        basis: cycle(["Appraisal rating", "Project delivery", "Special contribution", "Retention"], i),
-        rating: cycle([4.6, 4.4, 4.8, 4.2, 4.5], i),
+        basis: cycle(["PMS score above 120%", "Project delivery", "Special contribution", "Retention"], i),
+        score: cycle(["124.5%", "121.8%", "131.2%", "126.0%", "122.4%"], i),
         amount: cycle([75000, 50000, 120000, 40000, 90000], i),
         status: cycle(["Approved", "Pending", "Paid", "Pending", "Approved", "Rejected", "Paid", "Pending", "Approved", "Paid"], i),
       })),

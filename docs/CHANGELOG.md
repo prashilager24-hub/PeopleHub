@@ -60,6 +60,7 @@ npm run db:migrate         # migrate.ts now lives in src/database/ (the npm scri
 | `047_epa_review_module` | EPA Review page access; drops `EpaQuarter` / `EpaUpload` if they exist |
 | `048_pms_entry_documents` | Target & Goals supporting documents (`PmsEntryDocument`) |
 | `049_epa_review` | EPA Review comments and feedback per quarter (`EpaReview`) |
+| `050_variable_pay_top_slab_100` | Variable Pay policy: a PMS score of 100% or more pays 100% (was "at the score, up to 120%") |
 
 **nginx upload size (needed for Target & Goals documents, up to 50 MB each):** in the nginx server block that proxies the API, set `client_max_body_size 60m;` and run `sudo nginx -t && sudo systemctl reload nginx`. The backend saves the files in `nodejs-backend/uploads/pms-docs`; keep `uploads/` in backups.
 
@@ -111,6 +112,26 @@ cd ../frontend && npm install
 Restart both. Then, only if needed, restore the backup from step 1. HRMS has an undo script: `nodejs-backend/src/database/migrations/down/045_hrms.down.sql`.
 
 ---
+
+## 2026-11-30 — Variable Pay: 100% at a score of 100% or more; above 120% apply for Performance Bonus  (branch HRMS-Module-Update)
+Summary:
+- **Policy change (user's decision):** a PMS score of 100% or more now pays exactly **100%** variable pay. Before, it paid at the score, up to 120%. Variable pay already appealed or approved keeps its saved amount.
+- **My Variable Pay:** a score of 100% or more shows "Your PMS score is …: you are getting 100% Variable Pay." Above 120% it also offers **Apply for Performance Bonus**, which goes to Growth & Rewards → Performance Bonus with the apply form already open and the half year and score filled in.
+- **Performance Bonus:** an "Apply for Performance Bonus" action for employees (half year, PMS score, basis, what you delivered). The table shows PMS Score instead of a star rating. The page is still sample data: applications stay in the browser until Performance Bonus gets a backend.
+
+### Frontend
+- `peoplehub/views/variablePay/VariablePay.tsx`: `TopScore` message and bonus button (shown only with access to Performance Bonus).
+- `peoplehub/ModulePage.tsx` + `modules/types.ts`: an action can be opened from a link (`?action=<key>`, other `?<field>=` values fill the form).
+- `peoplehub/modules/data/performance.ts`: Performance Bonus apply action, PMS Score column.
+### Backend
+- `modules/variablePay/variablePay.service.ts`: default top slab `{ from: 100, payout: 100 }`.
+### Database
+- `050_variable_pay_top_slab_100.sql`: changes the saved policy's top slab from "at the score, cap 120%" to 100%.
+### Env / config
+- none
+### Notes
+- Checked: policy payouts 95 / 100 / 110 / 120 / 135% → 100%; frontend builds; backend tsc clean.
+- Production: `npm run db:migrate` (applies 050). If HR changed the slabs in Policy & Slabs to something other than the old default top slab, check them there afterwards.
 
 ## 2026-11-30 — Appraisal and Variable Pay show the EPA quarter table; People Hub preview bar removed  (branch HRMS-Module-Update)
 Summary:

@@ -1,4 +1,5 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { Button, toast } from "@/peoplehub/ui";
 import { DataTable } from "@/peoplehub/blocks/data-table";
 import { DetailSheet } from "@/peoplehub/blocks/detail-sheet";
@@ -29,6 +30,17 @@ export function ModulePage({ id }: { id: ModuleId }) {
   }, [added, config.table.rows, decisions, selfScope, user.id]);
 
   const actions = (config.actions ?? []).filter((a) => !a.role || a.role === role);
+
+  // ?action=<key> opens that action's form straight away (e.g. Variable Pay → Apply for Performance Bonus);
+  // the other ?<field>= values fill it in. The link is cleared so a refresh does not open it again.
+  const [params, setParams] = useSearchParams();
+  useEffect(() => {
+    const k = params.get("action");
+    if (!k) return;
+    const a = actions.find((x) => x.key === k && x.form);
+    if (a?.form) setOpenForm({ ...a, form: { ...a.form, fields: a.form.fields.map((f) => (params.get(f.name) ? { ...f, defaultValue: params.get(f.name)! } : f)) } });
+    setParams({}, { replace: true });
+  }, [params]); // eslint-disable-line react-hooks/exhaustive-deps
   const stats = isEmployee && emp?.stats ? emp.stats : config.stats;
 
   function submit(action: Action, values: Record<string, string | File>) {

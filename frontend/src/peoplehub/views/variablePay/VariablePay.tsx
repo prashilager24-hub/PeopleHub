@@ -4,7 +4,9 @@ import { AlertTriangle, Award, Check, CheckCircle2, ChevronDown, CornerUpLeft, F
 import {
   addToast, Button, Card, Checkbox, Chip, Input, Modal, ModalBody, ModalContent, ModalFooter, ModalHeader, Select, SelectItem, Spinner, Tab, Tabs, Textarea,
 } from "@/components/ui";
+import { useNavigate } from "react-router-dom";
 import { hasModuleAccess } from "@/lib/permissions";
+import { hubPageAccess } from "@/peoplehub/nav";
 import { EpaQuarterTable, type EpaRow } from "@/components/pms/EpaQuarterTable";
 
 /**
@@ -145,6 +147,38 @@ interface Detail { period: Period; quarters: QuarterCalc[]; epa: EpaRow[] }
 type Calc = { goalPct: number | null; targetPct: number | null; score: number | null; slabPct: number; targetAmount: number | null; computedAmount: number | null };
 
 const shortLabel = (label: string) => label.split(" (")[0]!;
+/** Above this PMS score the employee may apply for a Performance Bonus (Growth & Rewards) */
+const BONUS_ABOVE = 120;
+const BONUS_PAGE = "/hub/pms/performance-bonus";
+
+/**
+ * PMS score 100% or more: "You are getting 100% Variable Pay". Above 120%: also "Apply for Performance Bonus", which
+ * opens Growth & Rewards → Performance Bonus with its apply form already open (half year and score filled in).
+ */
+function TopScore({ score, slabPct, half }: { score: number | null; slabPct: number; half: string }) {
+  const navigate = useNavigate();
+  if (score == null || score < 100) return null;
+  const bonus = score > BONUS_ABOVE;
+  const canBonus = hasModuleAccess(hubPageAccess(BONUS_PAGE));
+  const open = () => navigate(`${BONUS_PAGE}?${new URLSearchParams({ action: "apply", period: half, score: pct(score) })}`);
+  return (
+    <div className="flex flex-col gap-3 border-t border-emerald-500/30 pt-4">
+      <p className="flex items-start gap-2 text-sm font-semibold text-emerald-700 dark:text-emerald-300">
+        <PartyPopper size={16} className="mt-0.5 shrink-0" />
+        <span>Your PMS score is {pct(score)}: you are getting {slabPct}% Variable Pay.</span>
+      </p>
+      {bonus && (
+        <div className="flex flex-col gap-2 border border-brand-500/30 bg-brand-50/60 p-3 dark:bg-brand-500/10">
+          <p className="text-sm text-ink-700 dark:text-ink-200">Your score is above {BONUS_ABOVE}%, so you can also apply for a <b>Performance Bonus</b> (Growth &amp; Rewards).</p>
+          {canBonus
+            ? <Button color="primary" variant="flat" startContent={<Award size={15} />} onPress={open}>Apply for Performance Bonus</Button>
+            : <p className="text-xs text-ink-500">Performance Bonus is not open for your role yet. Ask HR to give you access.</p>}
+        </div>
+      )}
+    </div>
+  );
+}
+
 /** The slab a score falls in (same rule as the server) */
 const slabOf = (score: number | null, list: Slab[]) => (score == null ? null : list.find((s) => score >= s.from && (s.to == null || score < s.to)) ?? null);
 const slabPay = (s: Slab) => (s.payout == null ? `at the score, up to ${s.cap ?? 120}%` : `${s.payout}%`);
@@ -340,6 +374,7 @@ export function MyVariablePay() {
                             <p className="flex items-start gap-1.5 text-sm text-ink-600 dark:text-ink-300"><Info size={14} className="mt-0.5 shrink-0 text-ink-400" />{p.eligibility?.short || "Not eligible for this half year."}</p>
                           </>
                         )}
+                        <TopScore score={calc.score} slabPct={calc.slabPct} half={half} />
                       </div>
                     </div>
                   </div>

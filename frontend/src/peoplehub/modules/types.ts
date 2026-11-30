@@ -49,6 +49,8 @@ export type FormConfig = {
 export type Row = { id: string } & Record<string, unknown>
 
 export type Action = {
+  /** open this action's form from a link: ?action=<key>; other ?<field name>=… values fill the form */
+  key?: string
   label: string
   icon?: LucideIcon
   form?: FormConfig
