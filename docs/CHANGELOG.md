@@ -108,6 +108,21 @@ Restart both. Then, only if needed, restore the backup from step 1. HRMS has an 
 
 ---
 
+## 2026-11-30 — PMS Dashboard: quarter tabs on My PMS Dashboard  (branch HRMS-Module-Update)
+Summary: on My PMS Dashboard (a user's own view), the filters and the Avg Goal % / Avg Target % / PMS Score cards stay as they were and follow the filters. The All / Goals / Targets tabs above the cards are removed. Below the cards are new quarter tabs: the picked quarters together (e.g. "Q1 + Q2"), then each quarter on its own. Each tab shows "Why your score is what it is" with its quarters named (e.g. "Q1 + Q2 2026"), the Goal / Target / Score charts, and the entries with All / Goals / Targets tabs. Working hours are removed from this view. Team PMS Overview and PMS Overview are unchanged.
+
+### Frontend
+- `peoplehub/views/pms/TargetGoals.tsx` (`PmsDashboardView`): quarter tabs, a per-quarter load of `/target-goals/report` (own figures, one quarter), All / Goals / Targets moved onto the entries table, working hours hidden for the own view.
+### Backend
+- none (uses the existing `/target-goals/report` with `quarters: [n]`)
+### Database
+- none
+### Env / config
+- none
+### Notes
+- Checked: frontend builds.
+- Production: nothing extra; pull and restart the frontend.
+
 ## 2026-11-30 — My Appraisal: "Everyone's appraisals" list removed for Admins  (branch HRMS-Module-Update)
 Summary: the Admin's list of every appraisal on My Appraisal repeated what Overview and Department Budgets already show, so it is removed. Admins still have their own My Appraisal (any time), and still see every department in Budget Split and every FL in Team Allocation.
 

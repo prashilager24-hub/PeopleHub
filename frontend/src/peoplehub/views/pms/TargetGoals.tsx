@@ -15,7 +15,9 @@ import {
 /**
  * Real Taskly targets and goals in People Hub (server: /target-goals, figures worked out exactly like Performance Overview):
  *  - Dashboard → PMS Dashboard: every filter and calculation — the % cards, combined score with each person's saved
- *    weights, team scores, "why this score", and the charts.
+ *    weights, team scores, "why this score", and the charts. My PMS Dashboard (a user's own view): filters and cards
+ *    as above, then quarter tabs (the picked quarters together, then each quarter) with "why this score", the charts
+ *    and the entries (All / Goals / Targets) for that quarter; no working hours.
  *  - PMS → Target & Goals: the target and goal entries themselves (All / Goals / Targets), and adding new ones.
  * Who sees what:
  *  - Employee: only their own targets and goals; adds their own target entries.
@@ -70,6 +72,10 @@ function PmsDashboardView() {
   const [grain, setGrain] = useState<Grain>("quarter");
   const [excludeZero, setExcludeZero] = useState(false);
   const [tab, setTab] = useState<TabKey>("all");
+  // My PMS Dashboard: quarter tabs under the cards — "sel" = the quarters picked in the filters, "1".."4" = one quarter
+  const [qTab, setQTab] = useState("sel");
+  const [qReport, setQReport] = useState<Report | null>(null);
+  const [qLoading, setQLoading] = useState(false);
   const [showMore, setShowMore] = useState(false);
   const [openCalc, setOpenCalc] = useState<Set<string>>(new Set());
   const toggleCalc = (id: string) => setOpenCalc((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
@@ -141,6 +147,23 @@ function PmsDashboardView() {
   useEffect(() => { load(); }, [load]);
   const switchView = (v: "mine" | "team") => { if (v === view) return; setReport(null); setView(v); };
 
+  // ── quarter tabs (My PMS Dashboard): one quarter's own figures, loaded when its tab is opened ──
+  const qsKey = qs.join(",");
+  useEffect(() => { setQTab("sel"); }, [year, custom, qsKey, view]);
+  useEffect(() => {
+    if (!ctx || !isEmployee || qTab === "sel") { setQReport(null); return; }
+    const q = Number(qTab); const r = rangeOfQuarters([q], year);
+    let live = true; setQLoading(true); setQReport(null);
+    axios.post(`${BASE}/report`, { from: r[0], to: r[1], quarters: [q], departmentId: null, subDepartmentId: null, userId: ctx.viewer.id, grain, excludeZero })
+      .then((res) => { if (live) setQReport(data<Report>(res)); })
+      .catch((e) => { if (live) setError(errText(e, "Could not load this quarter. Please try again.")); })
+      .finally(() => { if (live) setQLoading(false); });
+    return () => { live = false; };
+  }, [ctx, isEmployee, qTab, year, grain, excludeZero]);
+  const selText = custom ? `${fmtDate(from)} – ${fmtDate(to)}` : qs.map((q) => `Q${q}`).join(" + ");
+  /** the quarters a tab covers, e.g. "Q1 + Q2 2026" or "Q3 2026" */
+  const qWhy = qTab !== "sel" ? `Q${qTab} ${year}` : custom ? selText : `${selText} ${year}`;
+
   const reset = () => { setDept(""); setSub(""); setPerson(""); setGrain("quarter"); setExcludeZero(false); setYear(now.getFullYear()); pickQuarters(ALL_Q, now.getFullYear()); };
   const sel = (v: string) => (v === "" ? new Set<string>(["__all"]) : new Set([v]));
   const val = (k: unknown) => { const v = String(Array.from(k as Set<string>)[0] ?? "__all"); return v === "__all" ? "" : v; };
@@ -190,6 +213,13 @@ function PmsDashboardView() {
   // ── cards: Avg Goal %, Avg Target % and the PMS Score (Model X, worked out on the server) ──
   const m = report?.pms;
   const one = m?.person ?? null;
+  // My PMS Dashboard has no All / Goals / Targets tabs at the top (those sit on the entries table), so it always
+  // shows all three cards and charts
+  const topTab: TabKey = isEmployee ? "all" : tab;
+  // what the quarter tab shows (why this score, charts, entries); the cards always follow the filters
+  const shown = isEmployee && qTab !== "sel" ? qReport : report;
+  const sm = shown?.pms;
+  const sone = sm?.person ?? null;
   const plural = (n: number, w: string) => `${n.toLocaleString("en-IN")} ${w}${n === 1 ? "" : "s"}`;
   const avgLines = (k: "goal" | "target"): string[] => {
     if (!m) return [];
@@ -219,15 +249,15 @@ function PmsDashboardView() {
     ];
   };
   const cards = [
-    ...(tab !== "targets" ? [{ key: "goal", title: "Avg Goal %", v: m?.goalPct ?? null, meta: m ? `${plural(one ? one.goalMetrics : m.goalMetrics, "goal")}, each counts the same` : "", lines: avgLines("goal"), weighted: false }] : []),
-    ...(tab !== "goals" ? [{ key: "target", title: "Avg Target %", v: m?.targetPct ?? null, meta: m ? `${plural(one ? one.targetMetrics : m.targetMetrics, "target")}, each counts the same` : "", lines: avgLines("target"), weighted: false }] : []),
-    ...(tab === "all" ? [{ key: "score", title: "PMS Score", v: m?.score ?? null, meta: one?.result.goalWeight != null ? `Goal ${weightsText(one.result.goalWeight)} Target${one.result.managerShift ? " (manager shift)" : ""}` : m && !one ? "PMS Goal + PMS Target" : "", lines: scoreLines(), weighted: true }] : []),
+    ...(topTab !== "targets" ? [{ key: "goal", title: "Avg Goal %", v: m?.goalPct ?? null, meta: m ? `${plural(one ? one.goalMetrics : m.goalMetrics, "goal")}, each counts the same` : "", lines: avgLines("goal"), weighted: false }] : []),
+    ...(topTab !== "goals" ? [{ key: "target", title: "Avg Target %", v: m?.targetPct ?? null, meta: m ? `${plural(one ? one.targetMetrics : m.targetMetrics, "target")}, each counts the same` : "", lines: avgLines("target"), weighted: false }] : []),
+    ...(topTab === "all" ? [{ key: "score", title: "PMS Score", v: m?.score ?? null, meta: one?.result.goalWeight != null ? `Goal ${weightsText(one.result.goalWeight)} Target${one.result.managerShift ? " (manager shift)" : ""}` : m && !one ? "PMS Goal + PMS Target" : "", lines: scoreLines(), weighted: true }] : []),
   ];
 
   // ── the target and goal entries behind the figures (same tables as Target & Goals) ──
   const { tCols, gCols, aCols } = useMemo(() => entryColumns(isEmployee), [isEmployee]);
-  const tRows = useMemo(() => newestFirst(report?.targetTable ?? []), [report]);
-  const gRows = useMemo(() => newestFirst(report?.goalTable ?? []), [report]);
+  const tRows = useMemo(() => newestFirst(shown?.targetTable ?? []), [shown]);
+  const gRows = useMemo(() => newestFirst(shown?.goalTable ?? []), [shown]);
   const aRows = useMemo(() => newestFirst<EntryRow>([
     ...tRows.map((r): EntryRow => ({ type: "Target", period: r.period, date: r.date, department: r.department, subDepartment: r.subDepartment, associate: r.associate, name: r.targetName, expected: r.expected, achieved: r.achieved, pct: r.pct, frequency: r.frequency, remarks: r.remarks })),
     ...gRows.map((r): EntryRow => ({ type: "Goal", period: r.period, date: r.date, department: r.department, subDepartment: r.subDepartment, associate: r.associate, name: r.goalName, expected: r.expected, achieved: r.achieved, pct: r.pct, frequency: r.frequency, remarks: r.remarks })),
@@ -245,7 +275,14 @@ function PmsDashboardView() {
   };
 
   const showTeam = !isEmployee && focusId == null && (report?.people.length ?? 0) > 0;
-  const showGoals = tab !== "targets", showTargets = tab !== "goals";
+  const showGoals = topTab !== "targets", showTargets = topTab !== "goals";
+  const entryTabs = (rep: Report | null) => (
+    <Tabs aria-label="Show" selectedKey={tab} onSelectionChange={(k) => setTab(String(k) as TabKey)}>
+      <Tab key="all" title={`All${rep ? ` (${(rep.targetTable.length + rep.goalTable.length).toLocaleString("en-IN")})` : ""}`} />
+      <Tab key="goals" title={`Goals${rep ? ` (${rep.goalTable.length.toLocaleString("en-IN")})` : ""}`} />
+      <Tab key="targets" title={`Targets${rep ? ` (${rep.targetTable.length.toLocaleString("en-IN")})` : ""}`} />
+    </Tabs>
+  );
 
   return (
     <section className="flex flex-col gap-5">
@@ -306,12 +343,8 @@ function PmsDashboardView() {
         </div>
       </Card>
 
-      {/* All / Goals / Targets */}
-      <Tabs aria-label="Show" selectedKey={tab} onSelectionChange={(k) => setTab(String(k) as TabKey)}>
-        <Tab key="all" title={`All${report ? ` (${(report.targetTable.length + report.goalTable.length).toLocaleString("en-IN")})` : ""}`} />
-        <Tab key="goals" title={`Goals${report ? ` (${report.goalTable.length.toLocaleString("en-IN")})` : ""}`} />
-        <Tab key="targets" title={`Targets${report ? ` (${report.targetTable.length.toLocaleString("en-IN")})` : ""}`} />
-      </Tabs>
+      {/* All / Goals / Targets (overviews; My PMS Dashboard has them on the entries table instead) */}
+      {!isEmployee && entryTabs(report)}
 
       {/* headline cards */}
       <div className={`grid grid-cols-1 gap-3 ${cards.length === 3 ? "sm:grid-cols-3" : "sm:grid-cols-2"}`}>
@@ -335,12 +368,29 @@ function PmsDashboardView() {
         ))}
       </div>
 
+      {/* quarter tabs (My PMS Dashboard): the picked quarters together, then each quarter on its own */}
+      {isEmployee && (
+        <div className="flex flex-wrap items-center gap-3">
+          <Tabs aria-label="Quarter" selectedKey={qTab} onSelectionChange={(k) => setQTab(String(k))} color="primary" variant="underlined">
+            {[
+              <Tab key="sel" title={custom ? "Selected dates" : qs.length === 4 ? "All quarters" : selText} />,
+              ...(custom || qs.length < 2 ? [] : qs.map((q) => <Tab key={String(q)} title={`Q${q}`} />)),
+            ]}
+          </Tabs>
+          {qLoading && <span className="flex items-center gap-2 text-xs text-ink-500"><Spinner size="sm" /> Loading Q{qTab}…</span>}
+        </div>
+      )}
+
       {/* why this score (one person): what went well, what held it back, the next step, and what would raise it most */}
-      {focusId != null && one && (
+      {focusId != null && isEmployee && shown && !sone && !qLoading && (
+        <Card className="p-5 text-sm text-ink-500">No PMS figures for {qWhy}.</Card>
+      )}
+      {focusId != null && sone && (() => { const one = sone; return (
         <Card className="border-l-[3px] border-l-brand-600 p-5">
           <div className="mb-3 flex flex-wrap items-center gap-2">
             <Lightbulb size={16} className="text-brand-600" />
             <h2 className="text-sm font-bold uppercase tracking-wide text-ink-900 dark:text-white">Why {focusName === "Your" ? "your" : focusName} score is what it is</h2>
+            {isEmployee && <span className="rounded-full bg-brand-50 px-2.5 py-0.5 text-xs font-semibold text-brand-700 dark:bg-brand-500/15 dark:text-brand-300">{qWhy}</span>}
             {one.human.trend && (
               <span className={`ml-auto rounded-full px-2.5 py-0.5 text-xs font-semibold ${one.human.trend.startsWith("Up") ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300" : one.human.trend.startsWith("Down") ? "bg-rose-50 text-rose-700 dark:bg-rose-900/30 dark:text-rose-300" : "bg-ink-100 text-ink-600 dark:bg-white/10 dark:text-ink-300"}`}>{one.human.trend}</span>
             )}
@@ -369,10 +419,10 @@ function PmsDashboardView() {
           {shiftOf(focusId) && <p className="mt-3 text-xs text-ink-500">Manager's weighting for {shiftYear}: {shiftText(shiftOf(focusId)!.shift)} · “{shiftOf(focusId)!.justification}”{shiftOf(focusId)!.setBy ? ` (${shiftOf(focusId)!.setBy})` : ""}{one.result.scoreWithoutShift != null && one.result.managerShift ? ` · score without the change: ${(one.result.scoreWithoutShift * 100).toFixed(1)}%` : ""}</p>}
           {canEdit(focusId) && <div className="mt-3"><Button size="sm" variant="bordered" onPress={() => openShift(focusId, focus?.name ?? "This person")}>{shiftOf(focusId) ? "Change weighting" : "Adjust weighting (±5%)"}</Button></div>}
         </Card>
-      )}
+      ); })()}
 
-      {/* hours */}
-      {tab === "all" && (
+      {/* hours (overviews only; not on My PMS Dashboard) */}
+      {!isEmployee && tab === "all" && (
         <>
           <div className="flex flex-wrap items-center gap-3">
             <Button size="sm" variant="bordered" onPress={() => setShowMore((v) => !v)} aria-expanded={showMore}
@@ -489,28 +539,29 @@ function PmsDashboardView() {
       )}
 
       {/* charts */}
-      <div className={`grid grid-cols-1 gap-5 ${tab === "all" ? "xl:grid-cols-3" : ""}`}>
+      <div className={`grid grid-cols-1 gap-5 ${topTab === "all" ? "xl:grid-cols-3" : ""}`}>
         {showGoals && (
           <Card className="p-5">
             <div className="mb-2 flex items-baseline gap-2"><h2 className="text-sm font-bold uppercase tracking-wide text-ink-900 dark:text-white">Avg Goal %</h2><span className="text-xs text-ink-500">by {grain}</span></div>
-            <BarChart points={(m?.charts ?? []).filter((x) => x.goalPct != null).map((x) => ({ period: x.period, value: x.goalPct! }))} grain={grain} empty="No goals for this selection." />
+            <BarChart points={(sm?.charts ?? []).filter((x) => x.goalPct != null).map((x) => ({ period: x.period, value: x.goalPct! }))} grain={grain} empty="No goals for this selection." />
           </Card>
         )}
         {showTargets && (
           <Card className="p-5">
             <div className="mb-2 flex items-baseline gap-2"><h2 className="text-sm font-bold uppercase tracking-wide text-ink-900 dark:text-white">Avg Target %</h2><span className="text-xs text-ink-500">by {grain}</span></div>
-            <BarChart points={(m?.charts ?? []).filter((x) => x.targetPct != null).map((x) => ({ period: x.period, value: x.targetPct! }))} grain={grain} empty="No target data for this selection." />
+            <BarChart points={(sm?.charts ?? []).filter((x) => x.targetPct != null).map((x) => ({ period: x.period, value: x.targetPct! }))} grain={grain} empty="No target data for this selection." />
           </Card>
         )}
-        {tab === "all" && (
+        {topTab === "all" && (
           <Card className="p-5">
             <div className="mb-2 flex items-baseline gap-2"><h2 className="text-sm font-bold uppercase tracking-wide text-ink-900 dark:text-white">PMS Score</h2><span className="text-xs text-ink-500">by {grain}</span></div>
-            <BarChart points={(m?.charts ?? []).filter((x) => x.score != null).map((x) => ({ period: x.period, value: x.score! }))} grain={grain} empty="Needs both goal and target figures in a period." />
+            <BarChart points={(sm?.charts ?? []).filter((x) => x.score != null).map((x) => ({ period: x.period, value: x.score! }))} grain={grain} empty="Needs both goal and target figures in a period." />
           </Card>
         )}
       </div>
 
-      {/* the entries behind the figures, for the filters above */}
+      {/* the entries behind the figures, for the filters above (My PMS Dashboard: for the open quarter tab) */}
+      {isEmployee && entryTabs(shown)}
       <div className="flex flex-wrap items-center gap-3">
         <Button size="sm" variant="bordered" onPress={downloadExcel} isDisabled={!aRows.length}>Download Goal + Target Excel</Button>
         <span className="text-xs text-ink-500">{`${tRows.length.toLocaleString("en-IN")} target + ${gRows.length.toLocaleString("en-IN")} goal rows for the filters above (Goals and Targets on separate sheets)`}</span>
