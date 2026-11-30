@@ -57,6 +57,7 @@ export const NAV: NavModule[] = [
     children: [
       { title: "Worklog", href: "/hub/taskly/worklog", roles: both, hold: true },
       { title: "Target & Goals", href: "/hub/taskly/goals", roles: both },
+      { title: "EPA Review", href: "/hub/taskly/epa-review", roles: both },
     ],
   },
   // Sidebar order: PMS → Appraisal (Taskly's, placed by components/sidebar.tsx) → Variable Pay → Growth & Rewards

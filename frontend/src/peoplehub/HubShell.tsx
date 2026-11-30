@@ -33,7 +33,7 @@ function DemoBar() {
 }
 
 /** Pages that show real data from the database: no "sample data" bar, and their own access rules instead of the View-as switch */
-const REAL = ["/hub/taskly/goals", "/hub/dashboard/pms", "/hub/variable-pay/my", "/hub/variable-pay/team", "/hub/variable-pay/finance", "/hub/variable-pay/eligibility",
+const REAL = ["/hub/taskly/goals", "/hub/taskly/epa-review", "/hub/dashboard/pms", "/hub/variable-pay/my", "/hub/variable-pay/team", "/hub/variable-pay/finance", "/hub/variable-pay/eligibility",
   "/hub/dashboard/hrms", "/hub/hrms/onboarding", "/hub/hrms/probation", "/hub/hrms/exit", "/hub/hrms/leave", "/hub/hrms/attendance", "/hub/hrms/team-change",
   "/hub/hrms/documents", "/hub/hrms/org-chart", "/hub/hrms/reports",
   "/hub/talent/open-roles", "/hub/talent/interview-tracker", "/hub/talent/upload-applicants", "/hub/talent/interview-stages"];

@@ -79,6 +79,7 @@ export const CATALOG: ModuleDef[] = [
     id: 'hubg_pms', label: 'People Hub: PMS', description: 'The PMS section of the People Hub menu; each page below is its own permission', children: [
       { id: 'hub_taskly_worklog', label: 'Worklog', description: 'People Hub page (sample data for now) (on hold)' },
       { id: 'hub_taskly_goals', label: 'Target & Goals', description: 'Target and goal entries (real data); everyone adds their own targets, only Admins add goals' },
+      { id: 'hub_taskly_epa_review', label: 'EPA Review', description: 'Quarterly EPA from the uploaded Excel: Self / Assessor 1 / Assessor 2 ratings and details. Create to upload your own; Accessor 1 / 2 see their team; update = HR (everyone)' },
     ],
   },
   {
@@ -173,7 +174,6 @@ export function normalize(input: unknown, implyRead = true): Privileges {
   return out;
 }
 
-/** Appraisal pages the Admin does not get: Admin has no appraisal of their own and does not split or allocate budgets */
-const NOT_FOR_ADMIN = new Set(['appr_my', 'appr_split', 'appr_allocation', 'appr_requests']);
-/** Admin: every module; in the appraisal only Overview, Department Budgets, HR Postponements and Appraisal Setup (view only) */
-export const FULL_ACCESS: Privileges = Object.fromEntries(MODULE_IDS.filter((m) => !NOT_FOR_ADMIN.has(m)).map((m) => [m, m === 'appr_setup' ? ['read'] : [...ACTIONS]])) as Privileges;
+/** Admin / Super Admin: every module, all actions, including My Appraisal, Budget Split, Team Allocation and Change
+ *  Requests (they see every page even when it has nothing for them). Appraisal Setup stays view only: HR keeps it. */
+export const FULL_ACCESS: Privileges = Object.fromEntries(MODULE_IDS.map((m) => [m, m === 'appr_setup' ? ['read'] : [...ACTIONS]])) as Privileges;

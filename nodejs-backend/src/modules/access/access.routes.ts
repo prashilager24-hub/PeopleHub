@@ -40,9 +40,9 @@ router.get('/hierarchy-team', async (req, res, next) => {
 router.get('/me', async (req, res, next) => {
   try {
     const userId = actor(req);
-    const privileges = await svc.effectivePrivileges(userId);
+    const [privileges, isSuperAdmin] = await Promise.all([svc.effectivePrivileges(userId), svc.isSuperAdmin(userId)]);
     const [[u]] = await pool.execute<mysql.RowDataPacket[]>('SELECT r.RoleName, u.UserCreateTime, u.IsNewJoiner, u.MustChangePassword FROM Users u LEFT JOIN AMRole r ON r.RoleID = u.RoleID WHERE u.UserID = ?', [userId]);
-    ok(res, { roleName: u?.['RoleName'] ?? null, joinedAt: u?.['UserCreateTime'] ?? null, isNewJoiner: !!u?.['IsNewJoiner'], mustChangePassword: Number(u?.['MustChangePassword']) === 1, rolePrivileges: JSON.stringify(privileges), privileges });
+    ok(res, { roleName: u?.['RoleName'] ?? null, joinedAt: u?.['UserCreateTime'] ?? null, isNewJoiner: !!u?.['IsNewJoiner'], mustChangePassword: Number(u?.['MustChangePassword']) === 1, rolePrivileges: JSON.stringify(privileges), privileges, isSuperAdmin });
   } catch (e) { next(e); }
 });
 

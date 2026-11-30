@@ -31,6 +31,7 @@ import reportsRouter from './modules/reports/reports.routes';
 import targetGoalsRouter from './modules/reports/targetGoals.routes';
 import variablePayRouter from './modules/variablePay/variablePay.routes';
 import hrmsRouter from './modules/hrms/hrms.routes';
+import epaRouter from './modules/epa/epa.routes';
 import metaRouter from './modules/users/users.routes';
 import usersRouter from './modules/users/users.api.routes';
 import monthlyTargetsRouter from './modules/targets/monthlyTargets.routes';
@@ -185,6 +186,7 @@ app.use(`${BASE}/target-goals`, targetGoalsRouter);
 // People Hub → Variable Pay (requests up the A1 / A2 / Finance Head chain, based on the PMS score)
 app.use(`${BASE}/variable-pay`, variablePayRouter);
 app.use(`${BASE}/hrms`, hrmsRouter);
+app.use(`${BASE}/epa`, epaRouter);
 app.use(BASE, reportsRouter);
 
 // ── Meta/reference data ───────────────────────────────────────────────────────

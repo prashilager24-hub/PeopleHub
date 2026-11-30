@@ -208,7 +208,9 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, toggleSidebar, current
     return () => window.removeEventListener("storage", onStorage);
   }, []);
 
-  const hasAccess = (module: string, permission = "read") => rolePermissions?.[module]?.includes(permission);
+  // Admin / Super Admin see every module in the menu, whether or not it applies to them (e.g. My Appraisal, team pages)
+  const seesAll = isAdminUser() || readJson("roles")?.isSuperAdmin === true;
+  const hasAccess = (module: string, permission = "read") => seesAll || rolePermissions?.[module]?.includes(permission);
 
   // Appraisal follows each person's cycle: ask the server what is open for them whenever they move to another page
   const [avail, setAvail] = useState<Availability | null>(null);
@@ -237,7 +239,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, toggleSidebar, current
   // The menu shows only what this person's access allows (role + department + their own access)
   const menu = useMemo(() => MENU
     .map((item) => item.children
-      ? { ...item, children: item.children.filter((child) => hasAccess(child.module) && (!child.onlyNewJoiners || showOnboarding(authUserLD)) && (!child.avail || !!avail?.[child.avail]?.show)) }
+      ? { ...item, children: item.children.filter((child) => hasAccess(child.module) && (seesAll || ((!child.onlyNewJoiners || showOnboarding(authUserLD)) && (!child.avail || !!avail?.[child.avail]?.show)))) }
       : item)
     .filter((item) => (item.children ? item.children.length > 0 : hasAccess(item.module))), [rolePermissions, authUserLD, avail]);
 
@@ -271,13 +273,13 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, toggleSidebar, current
   const PERF_REPORT = "dashboard/performance-report";
   const AT_END = ["admin", "hr-experience", "support"];
   const MOVED = [APPRAISAL, ...AT_END];
-  const perfReport = isAdminUser() ? menu.flatMap((m) => m.children ?? []).find((c) => c.href === PERF_REPORT) : undefined;
+  const perfReport = seesAll ? menu.flatMap((m) => m.children ?? []).find((c) => c.href === PERF_REPORT) : undefined;
   const tasklyMenu = menu
     .filter((item) => !MOVED.includes(item.href))
     .map((item) => (item.children ? { ...item, children: item.children.filter((c) => c.href !== PERF_REPORT) } : item))
     .filter((item) => !item.children || item.children.length > 0);
   const hubMenu = HUB_MENU
-    .map((item) => (item.children ? { ...item, children: item.children.filter((c) => hasAccess(c.module) && (!TEAM_ONLY.includes(c.module) || hasTeam === true)) } : item))
+    .map((item) => (item.children ? { ...item, children: item.children.filter((c) => hasAccess(c.module) && (seesAll || !TEAM_ONLY.includes(c.module) || hasTeam === true)) } : item))
     .filter((item) => (item.children ? item.children.length > 0 : hasAccess(item.module)));
   // Appraisal (Taskly's own) takes PMS' place + 1, so it sits above Variable Pay even when this person cannot see PMS
   const appraisal = menu.find((m) => m.href === APPRAISAL);

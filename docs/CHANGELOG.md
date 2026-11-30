@@ -17,6 +17,60 @@ Summary: one or two lines on what and why.
 
 ---
 
+## 2026-11-30 — PMS → EPA Review; Admin / Super Admin see every module  (branch HRMS-Module-Update → main)
+Summary: new page **EPA Review** in People Hub → PMS, below Target & Goals. It is built to the EPA preview approved on 16 Nov: each person uploads their EPA Excel, and the page shows every quarter's Self / Assessor 1 / Assessor 2 rating and details. Admin and Super Admin now see every module in the menu and hold every permission, including My Appraisal, Budget Split, Team Allocation and Change Requests, which they did not have before.
+
+### Frontend
+- `peoplehub/views/EpaReview.tsx` (new), at `/hub/taskly/epa-review`, in the menu under PMS after Target & Goals (`nav.ts`, `routes.tsx`, `HubShell.tsx`).
+  - **My EPA:**
+    - Upload: Excel .xlsx, one tab per quarter named like `Q4-OND-2025` / `Q1-JFM-2026`.
+    - Upload check before saving: each quarter's template (Individual only / With team outcomes 80/20), Self / A1 / A2 finals, KRA count, warnings and errors, "Replaces the one uploaded".
+    - EPA year summary (Oct–Sep): quarters uploaded and average Self / A1 / A2.
+    - One table of quarters with **View data**: how the rating is calculated, KRAs with milestones and comments, team outcomes, Section 2 questions.
+    - Download the original Excel; remove a quarter.
+  - **Team EPA** (Accessor 1 / 2 and above, by the Hierarchy) / **Everyone's EPA** (HR, Admin): list with the latest quarter's ratings; open anyone.
+- `components/sidebar.tsx`: Admin / Super Admin see every menu item, even pages with nothing for them (My Appraisal, Team Variable Pay, Onboarding Experience …).
+### Backend
+- `modules/epa/` (new), at `${BASE}/epa`, with page permission `hub_taskly_epa_review`:
+  - `GET /` and `GET /?userId=`: one person's EPA
+  - `GET /people`: the team list
+  - `POST /upload?userId=&dryRun=1`: raw .xlsx body plus `X-File-Name`, at most 5 MB
+  - `DELETE /:userId/:quarterKey`
+  - `GET /file/:uploadId`
+- **Parser** (`epa.parser.ts`, exceljs), reading the EPA template:
+  - Section 1 KRAs and milestones, Team Outcomes, Section 2, Final Rating
+  - auto-detects the team-lead template (Team Outcomes weight > 0)
+  - the Oct–Sep EPA year
+  - uses the sheet's own calculated scores when present, otherwise calculates them (90% core + 10% Section 2; core = Individual % + Team %)
+  - warns when KRA weights don't add up to 100% or an assessor has not rated yet
+- **Access:**
+  - Viewing: the person; their team by the Hierarchy; HR (update on the page) and Admins see everyone.
+  - Uploading: the person, their Accessor 1 / 2, HR or an Admin.
+  - Removing a quarter: the person or HR.
+  - Assessors get a notification when someone uploads; the person gets one when someone uploads for them.
+- Access:
+  - `catalog.ts`: `FULL_ACCESS` now includes every module (the Admin exclusions for `appr_my`, `appr_split`, `appr_allocation` and `appr_requests` are removed); Appraisal Setup stays view-only for Admins.
+  - EPA Review added under People Hub: PMS.
+  - HR Operations defaults include EPA Review.
+  - `GET /access/me` also returns `isSuperAdmin`.
+- `appraisal.service.ts` `availability`: for Admin / Super Administrator every Appraisal page shows.
+### Database
+- **`046_epa.sql`**: `EpaUpload` (the original file, MEDIUMBLOB) and `EpaQuarter` (one row per person and quarter, final scores, details as JSON). Every non-admin role gets `hub_taskly_epa_review` read + create; the HR role gets all. Undo: `down/046_epa.down.sql`.
+- Run `npm run db:migrate`.
+### Env / config
+- none
+### Notes
+- Tested:
+  - EPA end-to-end: 29/29 (upload check, save, re-upload replacing, team-lead template, Q4 OND 2025 = 8.41 / 5.78 / 6.28 as in the sheet, accessor / HR / admin view, 403 for others, file download, cleanup)
+  - every Appraisal + EPA page loads for Admin and Super Administrator
+  - HRMS 82/82
+  - Talent security 20/20
+- EPA data comes only from the upload, as approved: no editing in the app.
+- Section 2 in the sheet averages the assessor ratings but weights the self rating. The app shows the sheet's own numbers when the file has them.
+- Not done (as in the approved preview): showing EPA inside My Appraisal → "Goals and targets by quarter". Ask if that is still wanted.
+
+---
+
 ## 2026-11-30 — Security fixes after merging Talent Acquisition  (branch HRMS-Module-Update → main)
 Summary: a review after the merge found security gaps and a broken migration in the Talent Acquisition code. They are fixed here. Talent pages work as before for people who have access to them.
 

@@ -762,5 +762,7 @@ export async function availability(userId: number, appRole: number, can: (page: 
   // HR keeps each person's joining date, level and CTC, before any cycle exists; Admins, the Super Administrator and Finance read it
   const setup = { show: can('appr_setup'), edit: can('appr_setup', 'update') };
   const overview = { show: can('appr_overview') };
+  // Admin / Super Administrator: every Appraisal page shows in their menu, whether or not it has anything for them
+  if (appRole === 1 || appRole === OVERVIEW_ROLE) for (const p of [my, departments, overview, split, allocation, requests, hrN, setup]) p.show = true;
   return { my, departments, overview, split, allocation, requests, hr: hrN, setup, any: my.show || departments.show || overview.show || split.show || allocation.show || hrN.show || setup.show };
 }

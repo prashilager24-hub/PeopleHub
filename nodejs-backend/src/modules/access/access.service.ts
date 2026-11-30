@@ -143,7 +143,9 @@ const HR_DEPT_DEFAULTS: Privileges = { appraisal: ['read'], appr_hr: [...ACTIONS
   // HRMS: HR Operations runs onboarding, probation decisions, exits, leave / attendance for everyone, documents and reports
   hubg_dashboard: ['read'], hub_dashboard_hrms: ['read'], hubg_hrms: ['read'],
   hub_hrms_onboarding: [...ACTIONS], hub_hrms_probation: [...ACTIONS], hub_hrms_exit: [...ACTIONS], hub_hrms_leave: [...ACTIONS],
-  hub_hrms_attendance: [...ACTIONS], hub_hrms_team_change: [...ACTIONS], hub_hrms_documents: [...ACTIONS], hub_hrms_org_chart: ['read'], hub_hrms_reports: ['read'] };
+  hub_hrms_attendance: [...ACTIONS], hub_hrms_team_change: [...ACTIONS], hub_hrms_documents: [...ACTIONS], hub_hrms_org_chart: ['read'], hub_hrms_reports: ['read'],
+  // PMS → EPA Review: HR Operations opens everyone's EPA
+  hubg_pms: ['read'], hub_taskly_epa_review: [...ACTIONS] };
 
 async function layersOf(userId: number): Promise<Layers> {
   const [[u]] = await pool.execute<Row[]>('SELECT RoleID, SecondaryRoleID, FeedbackResolverTeam FROM Users WHERE UserID = ?', [userId]);
@@ -176,6 +178,11 @@ async function hasExited(userId: number) {
     const [[r]] = await pool.execute<Row[]>('SELECT 1 FROM HrmsEmployee WHERE UserID = ? AND ExitedOn IS NOT NULL AND ExitedOn < CURDATE()', [userId]);
     return !!r;
   } catch { return false; } // before migration 030
+}
+
+/** Admin (RoleID 1) or a Super Administrator role: full access, and every module shows in their menu */
+export async function isSuperAdmin(userId: number) {
+  return (await layersOf(userId)).isSuperAdmin;
 }
 
 export async function effectivePrivileges(userId: number): Promise<Privileges> {
