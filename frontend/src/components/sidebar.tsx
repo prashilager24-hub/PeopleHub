@@ -264,7 +264,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, toggleSidebar, current
     return next;
   });
   // Parts of the existing app shown in the main menu instead of under Taskly (same pages, same access rules):
-  //  - Appraisal, below People Hub's Growth & Rewards
+  //  - Appraisal, right below People Hub's PMS (order: PMS → Appraisal → Variable Pay → Growth & Rewards)
   //  - Performance Overview (from Taskly → Dashboard), inside People Hub's PMS, for Admins only
   //  - Admin, HR Experience and Support, at the end of the main menu
   const APPRAISAL = "appraisal-group";
@@ -279,12 +279,11 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, toggleSidebar, current
   const hubMenu = HUB_MENU
     .map((item) => (item.children ? { ...item, children: item.children.filter((c) => hasAccess(c.module) && (!TEAM_ONLY.includes(c.module) || hasTeam === true)) } : item))
     .filter((item) => (item.children ? item.children.length > 0 : hasAccess(item.module)));
-  // Appraisal (Taskly's own) takes Growth & Rewards' place + 1, so it sits above Variable Pay even when this person
-  // cannot see Growth & Rewards
+  // Appraisal (Taskly's own) takes PMS' place + 1, so it sits above Variable Pay even when this person cannot see PMS
   const appraisal = menu.find((m) => m.href === APPRAISAL);
-  const afterGrowth = HUB_MENU.findIndex((m) => m.href === "hub:Growth & Rewards") + 1;
+  const afterPms = HUB_MENU.findIndex((m) => m.href === "hub:PMS") + 1;
   const hubItems = hubMenu.map((item) => (item.href === "hub:PMS" && perfReport ? { ...item, children: [...(item.children ?? []), perfReport] } : item));
-  const at = hubItems.findIndex((item) => HUB_MENU.findIndex((m) => m.href === item.href) >= afterGrowth);
+  const at = hubItems.findIndex((item) => HUB_MENU.findIndex((m) => m.href === item.href) >= afterPms);
   const mainMenu = [
     ...(appraisal ? [...hubItems.slice(0, at < 0 ? hubItems.length : at), appraisal, ...(at < 0 ? [] : hubItems.slice(at))] : hubItems),
     ...AT_END.map((href) => menu.find((m) => m.href === href)).filter((m): m is MenuItem => !!m),

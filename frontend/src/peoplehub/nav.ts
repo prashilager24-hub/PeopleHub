@@ -59,16 +59,7 @@ export const NAV: NavModule[] = [
       { title: "Target & Goals", href: "/hub/taskly/goals", roles: both },
     ],
   },
-  {
-    title: "Growth & Rewards",
-    icon: ChartNoAxesCombined,
-    roles: both,
-    children: [
-      { title: "Performance Bonus", href: "/hub/pms/performance-bonus", roles: both },
-      { title: "R&R", href: "/hub/pms/rnr", roles: both },
-    ],
-  },
-  // Variable Pay: its own module (sits below Appraisal in the sidebar)
+  // Sidebar order: PMS → Appraisal (Taskly's, placed by components/sidebar.tsx) → Variable Pay → Growth & Rewards
   {
     title: "Variable Pay",
     icon: Wallet,
@@ -78,6 +69,15 @@ export const NAV: NavModule[] = [
       { title: "Team Variable Pay", href: "/hub/variable-pay/team", roles: both },
       { title: "Variable Pay Overview", href: "/hub/variable-pay/finance", roles: admin },
       { title: "Eligibility", href: "/hub/variable-pay/eligibility", roles: admin },
+    ],
+  },
+  {
+    title: "Growth & Rewards",
+    icon: ChartNoAxesCombined,
+    roles: both,
+    children: [
+      { title: "Performance Bonus", href: "/hub/pms/performance-bonus", roles: both },
+      { title: "R&R", href: "/hub/pms/rnr", roles: both },
     ],
   },
   {

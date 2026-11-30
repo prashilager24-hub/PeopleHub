@@ -82,18 +82,18 @@ export const CATALOG: ModuleDef[] = [
     ],
   },
   {
-    id: 'hubg_growth_rewards', label: 'People Hub: Growth & Rewards', description: 'The Growth & Rewards section of the People Hub menu; each page below is its own permission', children: [
-      { id: 'hub_pms_performance_bonus', label: 'Performance Bonus', description: 'People Hub page (sample data for now)' },
-      { id: 'hub_pms_rnr', label: 'R&R', description: 'People Hub page (sample data for now)' },
-    ],
-  },
-  {
     id: 'hubg_variable_pay', label: 'People Hub: Variable Pay', description: 'Variable pay based on the PMS score: each person appeals for a finished period if eligible; the Finance Head approves and pays', children: [
       { id: 'hub_variable_pay_my', label: 'My Variable Pay', description: 'Their PMS score, eligibility and payout for each period; create to appeal' },
       { id: 'hub_variable_pay_team', label: 'Team Variable Pay', description: 'Managers: their team\u2019s variable pay status (read only; nobody in the team approves)' },
       { id: 'hub_variable_pay_finance', label: 'Variable Pay Overview', description: 'Every employee\u2019s variable pay by year / quarter; approve appeals, send back, mark paid (Finance Head and Admin)' },
       { id: 'hub_variable_pay_policy', label: 'Variable Pay Policy', description: 'The policy page (button on My Variable Pay and the Overview; everyone with My Variable Pay can read it); update to change the slabs' },
       { id: 'hub_variable_pay_eligibility', label: 'Eligibility', description: 'Each person’s cycle, CTC-based target variable and any override (HR); update to change' },
+    ],
+  },
+  {
+    id: 'hubg_growth_rewards', label: 'People Hub: Growth & Rewards', description: 'The Growth & Rewards section of the People Hub menu; each page below is its own permission', children: [
+      { id: 'hub_pms_performance_bonus', label: 'Performance Bonus', description: 'People Hub page (sample data for now)' },
+      { id: 'hub_pms_rnr', label: 'R&R', description: 'People Hub page (sample data for now)' },
     ],
   },
   {

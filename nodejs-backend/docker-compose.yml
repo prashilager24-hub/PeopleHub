@@ -14,7 +14,7 @@ services:
       - "3306:3306"
     volumes:
       - mysql_data:/var/lib/mysql
-      - ../backend/src/main/resources/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+      # The old Java backend (and its schema.sql) is removed: load the schema from the production dump, then npm run db:migrate
     healthcheck:
       test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "taskly", "-ptaskly_pass"]
       interval: 10s

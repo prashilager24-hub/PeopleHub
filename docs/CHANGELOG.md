@@ -17,6 +17,62 @@ Summary: one or two lines on what and why.
 
 ---
 
+## 2026-11-30 — HRMS module, sidebar order, old Java backend removed  (branch HRMS-Module-Update → main)
+Summary: HRMS in People Hub is now real (it was sample data), built from the HRMS sheet of PeopleHub.xlsx. It covers leave, attendance, probation, exit (F&F), onboarding, documents, team change, org chart, reports and the HRMS dashboard. The sidebar order is now PMS → Appraisal → Variable Pay → Growth & Rewards. The unused Java `backend/` folder is deleted. Includes main's Talent Acquisition work (merged in).
+
+### Frontend
+- New pages in `peoplehub/views/hrms/`; they replace the old sample `views/HrmsDashboard.tsx` and `views/HrmsReports.tsx`:
+  - **Leave:** Apply on a calendar (full or half day). Tabs: Pending, History, Balance (monthly chart), Team on Leave, Approvals. HR's **Leave Admin** tab: anyone's ledger, apply on behalf, leave transactions (e.g. comp-off), leave types, holidays.
+  - **Attendance:** monthly calendar from the Taskly worklog. Absent days can be regularized and the manager approves. Also a team view and approvals.
+  - **Probation:** day 30 / 60 / 90 feedback from the manager and the employee. HR confirms, extends or rejects. The employee can appeal; HR can move the dates.
+  - **Exit (F&F):** resign (Apply / Pending / History). Manager: Add Details, Accept / Revoke. HR: F&F checklist, Complete, involuntary exit.
+  - **Onboarding (HR):** Employee Bio with employment type, joining documents checklist, background verification, welcome email (preview, schedule, send now).
+  - **Document Centre:** company documents (HR uploads) and each person's own documents and letters.
+  - **Team Change Request**, **Org Chart** (from reporting managers), **Reports (HR)** (attendance, leaves, working hours, overtime; Excel download), real **HRMS Dashboard**.
+- HRMS menu (`peoplehub/nav.ts`):
+  - Leave and Attendance are separate pages.
+  - Internal Movements is replaced by Team Change Request.
+  - Org Chart is new.
+  - Payroll, Salary Slips, Loans, Reimbursements and IT Declaration are still sample pages.
+- **Sidebar order** (`peoplehub/nav.ts`, `components/sidebar.tsx`): PMS → Appraisal → Variable Pay → Growth & Rewards. Appraisal now sits right after PMS (it was after Growth & Rewards).
+### Backend
+- `modules/hrms/*`, mounted at `${BASE}/hrms` (`app.ts`): leave, attendance, probation, exit, documents, onboarding, people (team change, org chart), reports and dashboard.
+  - Uploaded files go in the database (`HrmsFile`, up to 5 MB). Uploads are a raw body with an `X-File-Name` header, now in CORS `allowedHeaders`.
+- **Approvals:**
+  - Accessor 1 approves leave, regularization and resignation; HR completes the exit.
+  - The new team's EL approves a team change.
+  - Bell notifications use Source `HRMS`.
+- `jobs/hrmsJobs.ts` (started in `server.ts`):
+  - Due welcome emails go out every 5 minutes.
+  - Daily at 01:00 IST, accounts are switched off 60 days after the last working day.
+- Access:
+  - `catalog.ts` has new page ids `hub_hrms_leave`, `hub_hrms_attendance`, `hub_hrms_team_change` and `hub_hrms_org_chart`.
+  - `hub_hrms_leave_attendance` and `hub_hrms_internal_movements` are removed.
+  - The Access Management groups follow the new sidebar order.
+  - In `access.service.ts`, HR Operations defaults include all HRMS pages. Once an exit is completed, the person keeps only Leave, Attendance and Salary Slips (read only).
+### Database
+- **`045_hrms.sql`** adds:
+  - 13 new `Hrms*` tables
+  - the 6 leave types: CL 12/yr monthly, SL 6, RH 2, CO (granted by HR), WFH 24, LOP (no limit)
+  - AppSetting `hrmsNoticeDays` 60, `hrmsDayMinutes` 480, `hrmsRegularizeDays` 30
+  - HRMS page access for roles (employee side for all non-admin roles, everything for HR)
+
+  No existing table is changed. Undo: `migrations/down/045_hrms.down.sql`.
+- It is numbered 045 because main already has 030–044 (Talent Acquisition).
+- Run `npm run db:migrate` in `nodejs-backend` after pulling. It applies 030–044 and 045.
+### Env / config
+- `nodejs-backend/docker-compose.yml`: removed the mount of `../backend/.../schema.sql`, since that folder is gone. Load the schema from the production dump, then run `npm run db:migrate`.
+- Run `npm install` in `nodejs-backend`, for the Talent Acquisition packages that came in with the merge.
+### Notes
+- The Java `backend/` folder is deleted (379 files); nothing used it.
+- The probation questions are a default for now, until the Amlan / Sindooja template arrives.
+- Holidays stay empty until HR adds them (Leave → Leave Admin → Holidays).
+- Welcome and resignation emails are sent only where SMTP is configured.
+- Leave marked only in the Taskly worklog shows in Attendance and Team on Leave, but does not reduce the HRMS balance.
+- Already on main from Talent Acquisition, not changed here: `npm run build` (tsc) reports 4 type errors in `jobApplications.routes.ts` / `ocrPdf.ts` (pdf-parse types, pdfjs v6 types). tsc still writes `dist/`.
+
+---
+
 ## 2026-11-27 — MariaDB server fixes + My Variable Pay like My Appraisal  (branch PeopleHub-Update → main)
 Summary: the dev server (`peoplehub.tapmind.io`) runs **MariaDB 10.11 on Linux** with case-sensitive table names, where several pages returned 500. This makes the backend run there (these fixes were on the server only, in local commits that were never pushed, so every pull brought the errors back). It also reworks My Variable Pay to work like My Appraisal, half-yearly, with the policy as a document popup.
 
