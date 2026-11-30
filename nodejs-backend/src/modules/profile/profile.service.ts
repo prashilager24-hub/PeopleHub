@@ -6,7 +6,8 @@
  * local time, so they are formatted in SQL instead of passing through a Date.
  */
 import type mysql from 'mysql2/promise';
-import { eventOf, withIpInfo } from '../activity/activity.service';
+import { eventOf, withConnected } from '../activity/activity.service';
+import { connectedFrom, type Connected } from '../auth/realLocation';
 import { ipInfoFor, type IpInfo } from '../auth/ipPlace';
 import { fillPlaces } from '../auth/geocode';
 import { pool } from '../../config/db';
@@ -66,12 +67,12 @@ export async function getActivity(userId: number, days: number) {
   const range = Math.min(Math.max(Math.floor(days) || 90, 1), 365);
   const [sessions] = await pool.query<Row[]>(
     `SELECT SessionID, KeepSignedIn, UserAgent, IPAddress, ${STAMP('CreatedAt')} AS SignedIn, ${STAMP('LastSeenAt')} AS LastSeen, LastIP,
-            Latitude, Longitude, AccuracyM, PlaceName, ClientTime, ClientTimeZone, LastLatitude, LastLongitude, LastAccuracyM, LastPlaceName, LastClientTime, LastClockSkewSec, LocationOff, ${STAMP('ExpiresAt')} AS ExpiresAt,
+            Latitude, Longitude, AccuracyM, PlaceName, ClientTime, ClientTimeZone, LastLatitude, LastLongitude, LastAccuracyM, LastPlaceName, LastClientTime, LastClientTimeZone, LastClockSkewSec, LocationOff, NetworkIP, LastNetworkIP, ${STAMP('ExpiresAt')} AS ExpiresAt,
             ${STAMP('RevokedAt')} AS RevokedAt, RevokedReason, ExpiresAt < NOW() AS Expired,
             TIMESTAMPDIFF(MINUTE, CreatedAt, COALESCE(RevokedAt, LEAST(ExpiresAt, NOW()))) AS Minutes
      FROM UserSession WHERE UserID = ? AND CreatedAt >= NOW() - INTERVAL ? DAY ORDER BY CreatedAt DESC LIMIT 300`, [userId, range]);
   const [events] = await pool.query<Row[]>(
-    `SELECT EventID, UserID, Event, IPAddress, UserAgent, ${STAMP('CreatedAt')} AS At, Latitude, Longitude, AccuracyM, PlaceName, ClientTime, ClientTimeZone, ClockSkewSec
+    `SELECT EventID, UserID, Event, IPAddress, UserAgent, ${STAMP('CreatedAt')} AS At, Latitude, Longitude, AccuracyM, PlaceName, ClientTime, ClientTimeZone, ClockSkewSec, NetworkIP
      FROM AuthEvent WHERE UserID = ? AND CreatedAt >= NOW() - INTERVAL ? DAY ORDER BY CreatedAt DESC, EventID DESC LIMIT 500`, [userId, range]);
 
   const rows = sessions.map((s) => {
@@ -83,6 +84,8 @@ export async function getActivity(userId: number, days: number) {
       // where they signed in from, and (while signed in) where they were last seen
       location: pt(s['Latitude'], s['Longitude'], s['AccuracyM'], s['PlaceName']), deviceTime: s['ClientTime'] ?? null, timeZone: s['ClientTimeZone'] ?? null,
       ipInfo: null as IpInfo | null, lastIpInfo: null as IpInfo | null,
+      networkIp: (s['NetworkIP'] ?? null) as string | null, lastNetworkIp: (s['LastNetworkIP'] ?? null) as string | null, lastTimeZone: (s['LastClientTimeZone'] ?? null) as string | null,
+      connected: null as Connected | null, lastConnected: null as Connected | null,
       lastSeen: s['LastSeen'] ?? null, lastIp: s['LastIP'] ?? null, lastLocation: pt(s['LastLatitude'], s['LastLongitude'], s['LastAccuracyM'], s['LastPlaceName']),
       lastDeviceTime: s['LastClientTime'] ?? null, clockSkewSec: s['LastClockSkewSec'] == null ? null : Number(s['LastClockSkewSec']), locationOff: Number(s['LocationOff']) === 1,
     };
@@ -92,9 +95,15 @@ export async function getActivity(userId: number, days: number) {
   // place names ("Bengaluru, KA, India") from the cache; any not known yet are looked up for next time
   await fillPlaces([...rows.flatMap((r) => [r.location, r.lastLocation]), ...evs.map((e) => e.location)]);
   // where each IP is (city and network)
-  await withIpInfo(evs);
-  const ips = await ipInfoFor(rows.flatMap((r) => [r.ip, r.lastIp]));
-  for (const r of rows) { r.ipInfo = r.ip ? ips.get(r.ip) ?? null : null; r.lastIpInfo = r.lastIp ? ips.get(r.lastIp) ?? null : null; }
+  await withConnected(evs);
+  const ips = await ipInfoFor(rows.flatMap((r) => [r.ip, r.lastIp, r.networkIp, r.lastNetworkIp]));
+  const info = (ip: string | null) => (ip ? ips.get(ip) ?? null : null);
+  for (const r of rows) {
+    r.ipInfo = info(r.ip); r.lastIpInfo = info(r.lastIp);
+    // where they really were at sign-in, and (while signed in) now
+    r.connected = connectedFrom({ ip: r.ip, ipInfo: r.ipInfo, networkIp: r.networkIp, networkIpInfo: info(r.networkIp), device: r.location, deviceTz: r.timeZone });
+    if (r.endedBy === 'ACTIVE') r.lastConnected = connectedFrom({ ip: r.lastIp, ipInfo: r.lastIpInfo, networkIp: r.lastNetworkIp, networkIpInfo: info(r.lastNetworkIp), device: r.lastLocation, deviceTz: r.lastTimeZone ?? r.timeZone });
+  }
   return {
     days: range,
     summary: {

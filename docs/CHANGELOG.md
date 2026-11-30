@@ -64,6 +64,7 @@ npm run db:migrate         # migrate.ts now lives in src/database/ (the npm scri
 | `051_geo_location` | Geo location: location / device time / clock drift columns on `AuthEvent` and `UserSession` |
 | `052_geo_place_names` | Place names for locations ("Bengaluru, KA, India"): `GeoPlace` cache, `PlaceName` columns |
 | `053_ip_places` | IP address locations ("Bengaluru, KA, India · ACT Fibernet"): `IpPlace` cache |
+| `054_real_network` | "Connected from" behind a VPN: browser network IP (`NetworkIP`), IP time zone (`IpPlace.TimeZone`) |
 
 **nginx must pass the visitor's IP** (for IP addresses and IP locations): in the API `location` block keep `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;` and `proxy_set_header X-Real-IP $remote_addr;`. Without them every sign-in shows the proxy's internal address (10.x / 172.x / 192.168.x) and no IP location.
 
@@ -119,6 +120,36 @@ cd ../frontend && npm install
 Restart both. Then, only if needed, restore the backup from step 1. HRMS has an undo script: `nodejs-backend/src/database/migrations/down/045_hrms.down.sql`.
 
 ---
+
+## 2026-11-30 — Geo location: "Connected from" shows where people really are, even with a VPN  (branch HRMS-Module-Update)
+Summary: Admin → User Locations and My profile → Active logs now show **Connected from**, the real place, instead of the VPN's city. A website cannot read the real IP through a full VPN, so it is worked out from every clue, in this order:
+1. **Real internet connection:** the browser reports its own public IP through WebRTC (a STUN request, like a video call). Many VPN extensions and proxies do not route it, so when it differs from the IP the server sees, that is the real connection and its city is shown.
+2. **Device location** (GPS / Wi-Fi), unless it does not fit the device's own time zone. Example: "New York ±10 m" on a computer set to India time is faked by a VPN extension.
+3. **IP location**, unless its time zone does not fit the device's (then it is a VPN / proxy).
+4. **Device time zone only** (e.g. "India"), when a full VPN hides everything else: a VPN cannot change the computer's clock setting.
+
+A VPN is marked "VPN on · shows New York City, NY, United States · M247 …" under the place, and next to the IP. Nothing is blocked. Private request IPs (office network, localhost, internal proxy) are not counted as a VPN.
+
+### Frontend
+- `lib/geo.ts`: `findNetworkIp()` (WebRTC) and `getLocationWithNetwork()`, used at sign-in (`pages/login.tsx`) and by `LocationGuard`.
+- `components/common/GeoCells.tsx`: `ConnectedCell`; `IpCell` shows the VPN badge and the real IP.
+- `pages/userLocations.tsx`, `pages/profile.tsx`: "Connected from" column (search and Excel too: Connected from, Found from, VPN, Real network IP).
+### Backend
+- `modules/auth/realLocation.ts` (new): `connectedFrom()` rules, time zone offsets, time zone → country.
+- `geo.ts`: optional `networkIp` in the location. `session.service.ts` / activity ping store it. `ipPlace.ts` keeps each IP's time zone.
+- `activity.service.ts` (`withConnected`), `profile.service.ts`: return `connected` (and `lastConnected` for an open session).
+### Database
+- `054_real_network.sql` (undo: `down/054_real_network.down.sql`). It also marks cached IP lookups as old, so they are looked up again with their time zone.
+### Env / config
+- none. The browser contacts the public STUN servers `stun.l.google.com` / `stun.cloudflare.com` to learn its own IP.
+### Notes
+- Checked:
+  - Rules: local ::1 + browser public IP → Bengaluru, not a VPN. VPN + faked New York, no WebRTC IP → "India" (time zone), VPN. VPN + faked New York + WebRTC home IP → Bengaluru (real network), VPN. VPN app + real Wi-Fi location → Bengaluru (device), VPN. No VPN → Bengaluru. VPN server in India → Bengaluru, not flagged.
+  - The same four sign-in cases through the real API.
+  - User Locations in a browser: Super Admin Two now shows "India · device time zone only · VPN on · shows New York City".
+  - Frontend builds; backend tsc clean.
+- **Limit:** a full VPN app that also blocks WebRTC hides the real IP completely; then only the country (from the time zone) or the device's GPS / Wi-Fi location is known.
+- Production: `npm run db:migrate` (applies 054), restart both.
 
 ## 2026-11-30 — Geo location: real public IP and IP location  (branch HRMS-Module-Update)
 Summary:

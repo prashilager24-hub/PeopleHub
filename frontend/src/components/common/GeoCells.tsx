@@ -32,15 +32,47 @@ export function LocationCell({ loc, off }: { loc: GeoPoint | null; off?: boolean
 }
 
 /** Where an IP address is, looked up on the server: place, network (internet provider / company / VPN host) */
-export interface IpInfo { place: string | null; org: string | null; private?: boolean }
+export interface IpInfo { place: string | null; org: string | null; timeZone?: string | null; private?: boolean }
 
-/** The IP, where that IP is and whose network it is ("Private network" for 10.x / 192.168.x …) */
-export function IpCell({ ip, info, label }: { ip: string | null; info?: IpInfo | null; label?: string }) {
+/** "Connected from" (server: modules/auth/realLocation.ts): where the person really is, even behind a VPN */
+export interface Connected {
+  place: string | null; source: "NETWORK" | "DEVICE" | "IP" | "TIMEZONE" | null; point: GeoPoint | null;
+  vpn: boolean; vpnPlace: string | null; realIp: string | null; notes: string[];
+}
+const SOURCE: Record<NonNullable<Connected["source"]>, string> = {
+  NETWORK: "Real internet connection (from the browser)",
+  DEVICE: "Device location (GPS / Wi-Fi)",
+  IP: "IP address location",
+  TIMEZONE: "Device time zone only (VPN hides the rest)",
+};
+
+/** The real place, how it was found, and a VPN warning with where the VPN pretends to be */
+export function ConnectedCell({ c }: { c: Connected | null | undefined }) {
+  if (!c || (!c.place && !c.point)) return <span className="text-ink-400">—</span>;
+  return (
+    <div className="flex flex-col gap-0.5" title={c.notes.join("\n") || undefined}>
+      {c.source === "DEVICE" && c.point ? <LocationCell loc={c.point} /> : (
+        <span className="inline-flex items-center gap-1 text-sm font-semibold text-ink-900 dark:text-white"><MapPin size={13} className="shrink-0 text-brand-600" />{c.place}</span>
+      )}
+      {c.source && <span className="pl-[17px] text-[11px] text-ink-500">{SOURCE[c.source]}</span>}
+      {c.vpn && (
+        <span className="mt-0.5 inline-flex max-w-[260px] items-start gap-1 pl-[17px] text-[11px] font-semibold text-amber-600 dark:text-amber-400">
+          <AlertTriangle size={11} className="mt-px shrink-0" />
+          <span className="truncate">VPN on{c.vpnPlace ? ` · shows ${c.vpnPlace}` : ""}</span>
+        </span>
+      )}
+    </div>
+  );
+}
+
+/** The IP, where that IP is and whose network it is ("Private network" for 10.x / 192.168.x …); "VPN" when it is one */
+export function IpCell({ ip, info, label, vpn, realIp }: { ip: string | null; info?: IpInfo | null; label?: string; vpn?: boolean; realIp?: string | null }) {
   if (!ip) return <span className="text-ink-400">—</span>;
   return (
     <div className="flex flex-col">
       {label && <span className="text-[10px] font-semibold uppercase tracking-wide text-ink-400">{label}</span>}
-      <span className="font-mono text-xs text-ink-800 dark:text-ink-100">{ip}</span>
+      {realIp && <span className="font-mono text-xs font-semibold text-ink-900 dark:text-white" title="The device's own public internet connection, reported by the browser">{realIp} <span className="font-sans text-[10px] font-semibold uppercase text-emerald-600 dark:text-emerald-400">real</span></span>}
+      <span className="font-mono text-xs text-ink-800 dark:text-ink-100">{ip}{vpn && <span className="ml-1.5 bg-amber-500/15 px-1 py-px font-sans text-[10px] font-bold uppercase text-amber-700 dark:text-amber-400">VPN</span>}</span>
       {info?.private
         ? <span className="text-[11px] text-ink-500" title="An internal address (office network, proxy or tunnel): it has no location">Private network</span>
         : info?.place

@@ -12,6 +12,8 @@ export interface GeoFix {
   clientTime: string;
   /** e.g. Asia/Kolkata */
   timeZone: string | null;
+  /** the device's own public IP via WebRTC (see findNetworkIp); null when the browser does not give it */
+  networkIp?: string | null;
 }
 
 /**
@@ -66,4 +68,39 @@ export function platform() {
   const browser = /Edg\//.test(ua) ? "Edge" : /OPR\//.test(ua) ? "Opera" : /Firefox\//.test(ua) ? "Firefox" : /Chrome\//.test(ua) ? "Chrome" : /Safari\//.test(ua) ? "Safari" : "your browser";
   const os = /Windows/.test(ua) ? "Windows" : /Android/.test(ua) ? "Android" : /iPhone|iPad/.test(ua) ? "iOS" : /Mac OS/.test(ua) ? "macOS" : /Linux/.test(ua) ? "Linux" : "your device";
   return { browser, os };
+}
+
+const PRIVATE_V4 = /^(10\.|127\.|0\.|169\.254\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)/;
+/**
+ * The device's own public IP, found through WebRTC (a STUN request, like a video call makes). Many VPN extensions and
+ * proxies do not route this, so it is the real internet connection when it differs from the IP the server sees.
+ * Resolves to null when the browser does not give it (blocked, or a VPN that covers WebRTC) within ~2.5 s.
+ */
+export function findNetworkIp(timeoutMs = 2500): Promise<string | null> {
+  return new Promise((resolve) => {
+    let pc: RTCPeerConnection | null = null;
+    let done = false;
+    const finish = (ip: string | null) => { if (done) return; done = true; try { pc?.close(); } catch { /* closed */ } resolve(ip); };
+    try {
+      pc = new RTCPeerConnection({ iceServers: [{ urls: ["stun:stun.l.google.com:19302", "stun:stun.cloudflare.com:3478"] }] });
+      pc.createDataChannel("probe");
+      pc.onicecandidate = (e) => {
+        if (!e.candidate) { finish(null); return; }
+        // "candidate:… 1 udp 1677729535 49.207.12.34 54321 typ srflx …": srflx = the address the outside world sees
+        const parts = e.candidate.candidate.split(" ");
+        const ip = parts[4] ?? "", typ = parts[7] ?? "";
+        if (typ === "srflx" && ip && !ip.endsWith(".local") && !PRIVATE_V4.test(ip) && !ip.startsWith("fe80") && !ip.startsWith("fd") && !ip.startsWith("fc")) finish(ip);
+      };
+      pc.createOffer().then((o) => pc!.setLocalDescription(o)).catch(() => finish(null));
+      setTimeout(() => finish(null), timeoutMs);
+    } catch {
+      finish(null);
+    }
+  });
+}
+
+/** Location plus the device's own network IP (both at once) */
+export async function getLocationWithNetwork(opts: { timeoutMs?: number; maxAgeMs?: number } = {}): Promise<GeoFix> {
+  const [fix, networkIp] = await Promise.all([getLocation(opts), findNetworkIp().catch(() => null)]);
+  return { ...fix, networkIp };
 }

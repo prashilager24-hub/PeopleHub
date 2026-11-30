@@ -9,7 +9,8 @@
 import type mysql from 'mysql2/promise';
 import { pool } from '../../config/db';
 import { logAuthEvent, type ClientInfo } from '../auth/session.service';
-import { geoValues, metresBetween, type Geo } from '../auth/geo';
+import { geoValues, metresBetween, networkIpOf, type Geo } from '../auth/geo';
+import { connectedFrom, type Connected } from '../auth/realLocation';
 import { fillPlaces, queuePlaces } from '../auth/geocode';
 import { ipInfoFor, type IpInfo } from '../auth/ipPlace';
 
@@ -47,8 +48,9 @@ export async function ping(user: { sub: string; sid?: string }, client: ClientIn
   await pool.query(
     `UPDATE UserSession SET LastSeenAt = NOW(), LastIP = ?, LastLatitude = ?, LastLongitude = ?, LastAccuracyM = ?, LastClientTime = ?,
        LastClientTimeZone = ?, LastClockSkewSec = ?, LocationOff = 0, LocationOffReason = NULL,
-       LastPlaceName = CASE WHEN LastLatitude = ? AND LastLongitude = ? THEN LastPlaceName ELSE NULL END WHERE SessionID = ?`,
-    [client.ip ?? null, ...geoValues(g), s['LastLatitude'] ?? null, s['LastLongitude'] ?? null, user.sid]);
+       LastPlaceName = CASE WHEN LastLatitude = ? AND LastLongitude = ? THEN LastPlaceName ELSE NULL END,
+       LastNetworkIP = COALESCE(?, LastNetworkIP) WHERE SessionID = ?`,
+    [client.ip ?? null, ...geoValues(g), s['LastLatitude'] ?? null, s['LastLongitude'] ?? null, networkIpOf(g), user.sid]);
     queuePlaces([{ lat: g.latitude, lng: g.longitude }]);
   return { saved: true };
 }
@@ -65,7 +67,7 @@ export async function users() {
               WHERE du.UserID = u.UserID) AS Departments,
             s.SessionID, s.UserAgent, s.IPAddress, s.LastIP, ${STAMP('s.CreatedAt')} AS SignedIn, ${STAMP('s.LastSeenAt')} AS LastSeen,
             s.Latitude, s.Longitude, s.AccuracyM, s.LastLatitude, s.LastLongitude, s.LastAccuracyM,
-            s.PlaceName, s.LastPlaceName, s.ClientTime, s.ClientTimeZone, s.LastClientTime, s.LastClientTimeZone, s.LastClockSkewSec, s.LocationOff, s.LocationOffReason,
+            s.PlaceName, s.LastPlaceName, s.NetworkIP, s.LastNetworkIP, s.ClientTime, s.ClientTimeZone, s.LastClientTime, s.LastClientTimeZone, s.LastClockSkewSec, s.LocationOff, s.LocationOffReason,
             (s.RevokedAt IS NULL AND s.ExpiresAt > NOW()) AS Active,
             (s.LastSeenAt >= NOW() - INTERVAL ${ONLINE_MINUTES} MINUTE) AS Recent,
             TIMESTAMPDIFF(MINUTE, s.LastSeenAt, NOW()) AS MinutesAgo
@@ -87,13 +89,15 @@ export async function users() {
       signedIn: r['SignedIn'] ?? null, lastSeen: r['LastSeen'] ?? null, minutesAgo: num(r['MinutesAgo']),
       ip: r['LastIP'] ?? r['IPAddress'] ?? null, signInIp: r['IPAddress'] ?? null, device: r['UserAgent'] ?? null,
       ipInfo: null as IpInfo | null, signInIpInfo: null as IpInfo | null,
+      networkIp: (r['LastNetworkIP'] ?? r['NetworkIP'] ?? null) as string | null, networkIpInfo: null as IpInfo | null, connected: null as Connected | null,
       location: lat != null && lng != null ? { lat, lng, accuracy: last ? num(r['LastAccuracyM']) : num(r['AccuracyM']), place: (last ? r['LastPlaceName'] : r['PlaceName']) ?? null } as GeoPoint : null,
       deviceTime: r['LastClientTime'] ?? r['ClientTime'] ?? null, timeZone: r['LastClientTimeZone'] ?? r['ClientTimeZone'] ?? null, clockSkewSec: num(r['LastClockSkewSec']),
     };
   });
   await fillPlaces(list.map((u) => u.location));
-  const ips = await ipInfoFor(list.flatMap((u) => [u.ip, u.signInIp]));
-  for (const u of list) { u.ipInfo = u.ip ? ips.get(u.ip) ?? null : null; u.signInIpInfo = u.signInIp ? ips.get(u.signInIp) ?? null : null; }
+  await withConnected(list);
+  const ips = await ipInfoFor(list.map((u) => u.signInIp));
+  for (const u of list) u.signInIpInfo = u.signInIp ? ips.get(u.signInIp) ?? null : null;
   const [[today]] = await pool.query<Row[]>(
     `SELECT (SELECT COUNT(DISTINCT UserID) FROM UserSession WHERE CreatedAt >= CURDATE()) AS SignedInToday,
             (SELECT COUNT(*) FROM AuthEvent WHERE CreatedAt >= CURDATE() AND Event IN ('PASSWORD_FAIL', 'OTP_FAIL', 'OTP_LOCKED')) AS FailedToday,
@@ -117,13 +121,13 @@ export async function events(days: number, event: string | null) {
   const range = Math.min(Math.max(Math.floor(days) || 1, 1), 90);
   const [rows] = await pool.query<Row[]>(
     `SELECT e.EventID, e.UserID, COALESCE(u.UserName, e.Email) AS Who, e.Event, ${STAMP('e.CreatedAt')} AS At, e.IPAddress, e.UserAgent,
-            e.Latitude, e.Longitude, e.AccuracyM, e.PlaceName, e.ClientTime, e.ClientTimeZone, e.ClockSkewSec
+            e.Latitude, e.Longitude, e.AccuracyM, e.PlaceName, e.ClientTime, e.ClientTimeZone, e.ClockSkewSec, e.NetworkIP
        FROM AuthEvent e LEFT JOIN Users u ON u.UserID = e.UserID
       WHERE e.CreatedAt >= NOW() - INTERVAL ? DAY ${event ? 'AND e.Event = ?' : ''}
       ORDER BY e.CreatedAt DESC, e.EventID DESC LIMIT 1000`, event ? [range, event] : [range]);
   const list = rows.map(eventOf);
   await fillPlaces(list.map((e) => e.location));
-  await withIpInfo(list);
+  await withConnected(list);
   return list;
 }
 
@@ -133,14 +137,22 @@ export function eventOf(e: Row) {
   return {
     id: Number(e['EventID']), userId: e['UserID'] == null ? null : Number(e['UserID']), who: e['Who'] ?? null, event: String(e['Event']), at: e['At'],
     ip: e['IPAddress'] ?? null, ipInfo: null as IpInfo | null, device: e['UserAgent'] ?? null,
+    networkIp: (e['NetworkIP'] ?? null) as string | null, networkIpInfo: null as IpInfo | null, connected: null as Connected | null,
     location: lat != null && lng != null ? { lat, lng, accuracy: e['AccuracyM'] == null ? null : Number(e['AccuracyM']), place: e['PlaceName'] ?? null } as GeoPoint : null,
     deviceTime: e['ClientTime'] ?? null, timeZone: e['ClientTimeZone'] ?? null, clockSkewSec: e['ClockSkewSec'] == null ? null : Number(e['ClockSkewSec']),
   };
 }
 
-/** Adds where each IP is (from the IpPlace cache; unknown ones are looked up for next time) */
-export async function withIpInfo<T extends { ip: string | null; ipInfo: IpInfo | null }>(list: T[]) {
-  const ips = await ipInfoFor(list.map((x) => x.ip));
-  for (const x of list) x.ipInfo = x.ip ? ips.get(x.ip) ?? null : null;
+/** Where each IP is (request IP and the browser's own network IP), then "Connected from" (see auth/realLocation.ts) */
+export async function withConnected<T extends {
+  ip: string | null; ipInfo: IpInfo | null; networkIp: string | null; networkIpInfo: IpInfo | null;
+  location: GeoPoint | null; timeZone: string | null; connected: Connected | null;
+}>(list: T[]) {
+  const ips = await ipInfoFor(list.flatMap((x) => [x.ip, x.networkIp]));
+  for (const x of list) {
+    x.ipInfo = x.ip ? ips.get(x.ip) ?? null : null;
+    x.networkIpInfo = x.networkIp ? ips.get(x.networkIp) ?? null : null;
+    x.connected = connectedFrom({ ip: x.ip, ipInfo: x.ipInfo, networkIp: x.networkIp, networkIpInfo: x.networkIpInfo, device: x.location, deviceTz: x.timeZone });
+  }
   return list;
 }
