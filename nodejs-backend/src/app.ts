@@ -42,6 +42,7 @@ import techRouter from './modules/tech/tech.routes';
 import { publicOpenRolesRouter, adminOpenRolesRouter } from './modules/talent/openRoles.routes';
 import { publicApplicationsRouter, adminApplicationsRouter } from './modules/talent/jobApplications.routes';
 import { getRecentAll } from './modules/talent/talentLogs.service';
+import { offerLetterRouter } from './modules/talent/offerLetter.routes';
 
 const app = express();
 // Behind nginx on the server: use the real client IP (sign-in rate limit, logs)
@@ -209,6 +210,9 @@ app.use(`${BASE}/open-roles`, authenticate, (req, res, next) => (req.method === 
 // Authenticated: /t2.0/.../applications — People Hub interview tracker
 app.use('/api/apply', publicFormLimiter, publicApplicationsRouter);
 app.use(`${BASE}/applications`, authenticate, requireByMethod(APPLICANT_PAGES), adminApplicationsRouter);
+
+// ── Offer Letter Generation ───────────────────────────────────────────────────
+app.use(`${BASE}/offer-letter`, authenticate, requireAnyModule(TALENT_PAGES), offerLetterRouter);
 
 // ── Combined talent activity log (all entities, recent first) ─────────────────
 app.get(`${BASE}/talent-logs`, authenticate, requireAnyModule(TALENT_PAGES), async (_req, res) => {
