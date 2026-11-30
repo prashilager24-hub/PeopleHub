@@ -12,15 +12,15 @@ import Onboarding from "@/peoplehub/views/hrms/Onboarding";
 import Documents from "@/peoplehub/views/hrms/Documents";
 import TeamChange from "@/peoplehub/views/hrms/TeamChange";
 import OrgChart from "@/peoplehub/views/hrms/OrgChart";
-import { IdCard } from "@/peoplehub/views/IdCard";
-import { InterviewStages } from "@/peoplehub/views/InterviewStages";
-import { OfferLetter } from "@/peoplehub/views/OfferLetter";
-import { PmsDashboard, TargetGoals } from "@/peoplehub/views/TargetGoals";
-import { Worklog } from "@/peoplehub/views/Worklog";
-import { FinanceVariablePay, MyVariablePay, TeamVariablePay, VariablePayEligibility } from "@/peoplehub/views/VariablePay";
-import { OpenRoles } from "@/peoplehub/views/OpenRoles";
-import { InterviewTracker } from "@/peoplehub/views/InterviewTracker";
-import { UploadApplicants } from "@/peoplehub/views/UploadApplicants";
+import { IdCard } from "@/peoplehub/views/assets/IdCard";
+import { InterviewStages } from "@/peoplehub/views/talent/InterviewStages";
+import { OfferLetter } from "@/peoplehub/views/talent/OfferLetter";
+import { PmsDashboard, TargetGoals } from "@/peoplehub/views/pms/TargetGoals";
+import { Worklog } from "@/peoplehub/views/pms/Worklog";
+import { FinanceVariablePay, MyVariablePay, TeamVariablePay, VariablePayEligibility } from "@/peoplehub/views/variablePay/VariablePay";
+import { OpenRoles } from "@/peoplehub/views/talent/OpenRoles";
+import { InterviewTracker } from "@/peoplehub/views/talent/InterviewTracker";
+import { UploadApplicants } from "@/peoplehub/views/talent/UploadApplicants";
 
 /** Hand-built People Hub screens; every other /hub page is drawn from its config in modules/registry (sample data) */
 const CUSTOM: Record<string, React.ReactNode> = {

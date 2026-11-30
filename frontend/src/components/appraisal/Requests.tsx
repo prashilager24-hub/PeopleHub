@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { Spinner } from "@heroui/react";
 import { ThumbsDown, ThumbsUp } from "lucide-react";
 
-import { Panel, SummaryBar } from "@/components/page";
+import { Panel, SummaryBar } from "@/components/layout/Page";
 import { Button, Chip, Textarea, addToast } from "@/components/ui";
 import { appraisalApi, errorText, type ChangeRequest, type Decision, type InboxItem } from "./api";
 import { LEVEL_LABEL, REQ_COLOR, REQ_LABEL, inr } from "./format";

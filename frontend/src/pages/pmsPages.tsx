@@ -1,12 +1,12 @@
 import { Navigate } from "react-router-dom";
 
-import { PageTitle } from "@/components/page";
+import { PageTitle } from "@/components/layout/Page";
 import { hasModuleAccess } from "@/lib/permissions";
-import MonthlyReview from "@/components/monthlyReview";
-import QuarterlyReview from "@/components/quarterlyReview";
-import PmsDashboard from "@/components/pmsDashboard";
-import PmsReport from "@/components/pmsReport";
-import QuarterNotes from "@/components/QuarterNotes";
+import MonthlyReview from "@/components/pms/MonthlyReview";
+import QuarterlyReview from "@/components/pms/QuarterlyReview";
+import PmsDashboard from "@/components/pms/PmsDashboard";
+import PmsReport from "@/components/pms/PmsReport";
+import QuarterNotes from "@/components/pms/QuarterNotes";
 
 // PMS is a section of the sidebar; each former tab is its own page. Access to each follows
 // Access Management (pms_dashboard, pms_quarterly, pms_report); Manager Feedback has its own menu item.

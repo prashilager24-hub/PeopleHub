@@ -4,7 +4,7 @@ import { Spinner } from "@heroui/react";
 import { cn } from "@heroui/theme";
 import { ArrowLeft, MessageSquareWarning, Search } from "lucide-react";
 
-import { Panel, SummaryBar } from "@/components/page";
+import { Panel, SummaryBar } from "@/components/layout/Page";
 import { Button, Chip, Tab, Tabs, Textarea, addToast } from "@/components/ui";
 import { appraisalApi, errorText, type BoardRow, type Round, type RoundPerson } from "./api";
 import { LEVEL_LABEL, SHARE_COLOR, SHARE_LABEL, ctcRise, day, inr, parseAmount, periodLabel, showAmount } from "./format";

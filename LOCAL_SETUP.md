@@ -56,7 +56,7 @@ mysql -u taskly -ptaskly_local utilization < utilization_dump.sql
 
 ### 2c. Apply the migrations
 
-The production dump is only the base schema. The changes made since (access management, notifications, the Appraisal module and so on) are in `nodejs-backend/src/config/migrations/*.sql`. Apply them once after importing the dump, and again after pulling new ones:
+The production dump is only the base schema. The changes made since (access management, notifications, the Appraisal module and so on) are in `nodejs-backend/src/database/migrations/*.sql`. Apply them once after importing the dump, and again after pulling new ones:
 
 ```bash
 cd nodejs-backend

@@ -1,15 +1,15 @@
-import { PageTitle } from "@/components/page";
+import { PageTitle } from "@/components/layout/Page";
 import { useEffect, useState, useMemo, useCallback } from "react";
 
 import { addToast, Dropdown, DropdownTrigger, Button, DropdownMenu, DropdownItem } from "@/components/ui";
 
 
-import { title } from "@/components/primitives";
+import { title } from "@/styles/primitives";
 
 import axios from "axios";
-import EfficiencyTable from "@/components/table2";
-import CustomDateRangePicker from "../components/customDateRangePicker"
-import FilterDropdown from "@/components/FilterDropdown";
+import EfficiencyTable from "@/components/common/EfficiencyTable";
+import CustomDateRangePicker from "../components/common/CustomDateRangePicker"
+import FilterDropdown from "@/components/common/FilterDropdown";
 import { format } from "date-fns";
 
 interface DailyTaskLog {

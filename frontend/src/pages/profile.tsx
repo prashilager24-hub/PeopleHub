@@ -3,7 +3,7 @@ import { Link, useParams } from "react-router-dom";
 import axios from "axios";
 import { ArrowLeft } from "lucide-react";
 
-import { PageHeader, Segmented } from "@/components/page";
+import { PageHeader, Segmented } from "@/components/layout/Page";
 import { addToast } from "@/components/ui";
 import { errorText } from "@/components/access/api";
 import { userRoleLabel, userTypeLabel } from "@/components/access/userTypes";

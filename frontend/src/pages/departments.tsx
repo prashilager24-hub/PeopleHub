@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { Plus } from "lucide-react";
 
-import { PageHeader, Segmented } from "@/components/page";
+import { PageHeader, Segmented } from "@/components/layout/Page";
 import { Button } from "@/components/ui";
 import { hasModuleAccess } from "@/lib/permissions";
 import { deptApi, errorText, type Candidate, type Department, type SubDepartment } from "@/components/deptmgmt/api";

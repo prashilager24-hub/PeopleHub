@@ -4,7 +4,7 @@ import { Link } from "react-router-dom";
 import { Spinner } from "@heroui/react";
 import { Hourglass, Send, Undo2 } from "lucide-react";
 
-import { Panel, SummaryBar } from "@/components/page";
+import { Panel, SummaryBar } from "@/components/layout/Page";
 import { Button, Chip, Textarea, addToast } from "@/components/ui";
 import { appraisalApi, errorText, type FlShare, type FlWaiting } from "./api";
 import { LEVEL_LABEL, SHARE_COLOR, SHARE_LABEL, STATUS_LABEL, day, inr, periodLabel } from "./format";

@@ -1,7 +1,7 @@
 import { Navigate, useParams } from "react-router-dom";
 import { showOnboarding } from "@/lib/onboarding";
 import { hasModuleAccess } from "@/lib/permissions";
-import AccessDenied from "@/components/AccessDenied";
+import AccessDenied from "@/components/layout/AccessDenied";
 
 import TasklyHRModules from "@/components/hrFeedback/TasklyHRModules";
 

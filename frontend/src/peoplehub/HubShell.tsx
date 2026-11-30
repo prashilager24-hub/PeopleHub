@@ -2,7 +2,7 @@ import { Outlet, useLocation } from "react-router-dom";
 import { Eye, FlaskConical } from "lucide-react";
 import { RoleProvider, useRole } from "@/peoplehub/lib/role";
 import { cn } from "@/peoplehub/ui";
-import AccessDenied from "@/components/AccessDenied";
+import AccessDenied from "@/components/layout/AccessDenied";
 import { hasModuleAccess, isAdminUser } from "@/lib/permissions";
 import { findNav, hubPageAccess } from "@/peoplehub/nav";
 

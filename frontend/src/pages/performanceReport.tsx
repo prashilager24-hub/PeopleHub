@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import axios from "axios";
 
-import { PageTitle } from "@/components/page";
+import { PageTitle } from "@/components/layout/Page";
 import { Autocomplete, AutocompleteItem, Button, Card, Checkbox, Pagination, Select, SelectItem, Spinner } from "@/components/ui";
 import { ChevronDown } from "lucide-react";
-import DateRangeField from "@/components/DateRangeField";
-import AccessDenied from "@/components/AccessDenied";
+import DateRangeField from "@/components/common/DateRangeField";
+import AccessDenied from "@/components/layout/AccessDenied";
 import { isAdminUser } from "@/lib/permissions";
 
 /**

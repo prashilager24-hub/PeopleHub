@@ -9,7 +9,7 @@ import {
 } from "@/components/ui";
 import queryString from 'query-string';
 import { Eye, EyeOff } from "lucide-react";
-import { title } from "@/components/primitives";
+import { title } from "@/styles/primitives";
 import axios from "axios";
 import { useNavigate } from "react-router-dom";
 

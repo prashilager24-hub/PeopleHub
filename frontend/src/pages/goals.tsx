@@ -1,5 +1,5 @@
-import { PageTitle } from "@/components/page";
-import { SummaryBar } from "@/components/page";
+import { PageTitle } from "@/components/layout/Page";
+import { SummaryBar } from "@/components/layout/Page";
 import React, { useEffect, useState } from "react";
 import {
     DateRangePicker,
@@ -14,11 +14,11 @@ import {
 import { today, getLocalTimeZone } from "@internationalized/date";
 import axios from "axios";
 
-import { title } from "@/components/primitives";
-import ReusableTable, { TableColumn } from "@/components/table";
+import { title } from "@/styles/primitives";
+import ReusableTable, { TableColumn } from "@/components/common/ReusableTable";
 
 import { useMemo } from "react";
-import CustomDateRangePicker from "../components/customDateRangePicker"
+import CustomDateRangePicker from "../components/common/CustomDateRangePicker"
 import { format } from "date-fns";
 
 interface GoalLog {

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { cn } from "@heroui/theme";
 import { Check, Plus, X } from "lucide-react";
 
-import { Segmented } from "@/components/page";
+import { Segmented } from "@/components/layout/Page";
 import {
     Autocomplete, AutocompleteItem, Button, Drawer, DrawerBody, DrawerContent, DrawerFooter, DrawerHeader, Input, Switch, Textarea, addToast,
 } from "@/components/ui";

@@ -1,11 +1,11 @@
 import { useEffect, useState } from "react";
 import { Select, SelectItem } from "@/components/ui";
 import { DateRangePicker, Autocomplete, AutocompleteItem } from "@/components/ui";
-import { title } from "@/components/primitives";
-import { Sidebar } from "@/components/sidebar";
-import { Topbar } from "@/components/topbar";
+import { title } from "@/styles/primitives";
+import { Sidebar } from "@/components/layout/Sidebar";
+import { Topbar } from "@/components/layout/Topbar";
 import axios from "axios";
-import ReusableTable, { TableColumn, TableAction } from "@/components/table";
+import ReusableTable, { TableColumn, TableAction } from "@/components/common/ReusableTable";
 
 interface DailyTaskLog {
     DailyTaskLogID: number;

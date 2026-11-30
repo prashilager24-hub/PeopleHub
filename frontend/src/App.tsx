@@ -1,15 +1,15 @@
 
 // export default App;
 import { Navigate, Route, Routes } from "react-router-dom";
-import ProtectedRoute from "@/components/protectedRoute"
-import IndexPage from "@/pages/index";
+import ProtectedRoute from "@/components/layout/ProtectedRoute"
+import IndexPage from "@/pages/login";
 import DashboardHome from "@/pages/home";
-import ActivityLogPage from "@/pages/activity-log";
+import ActivityLogPage from "@/pages/activityLog";
 import DepartmentsPage from "@/pages/departments";
-import TaskManagementPage from "@/pages/TaskManagement";
+import TaskManagementPage from "@/pages/taskManagement";
 import ReportsPage from "@/pages/reports";
-import History from "@/pages/History";
-import AccessManagementPage from "@/pages/access-management";
+import History from "@/pages/history";
+import AccessManagementPage from "@/pages/accessManagement";
 import ProfilePage from "@/pages/profile";
 import NotificationsPage from "@/pages/notifications";
 import { PmsIndex, PmsDashboardPage, PmsFeedbackPage, PmsQuarterlyPage, PmsMyQuarterPage, PmsReportPage } from "@/pages/pmsPages";
@@ -19,15 +19,15 @@ import PerformanceReport from "./pages/performanceReport";
 import ResetPasswordPage from "./pages/forgotPassword";
 import TargetManagement from "./pages/targetManagement";
 import DailyLogs from "./pages/dailyLogs";
-import Layout from "./components/layout";
+import Layout from "./components/layout/Layout";
 import { Outlet } from "react-router-dom";
 import Logout from "./pages/logout";
-import EntryApproval from "./pages/EntryApproval";
+import EntryApproval from "./pages/entryApproval";
 import FormPage from "./pages/forms";
 
 import GoalManagement from "./pages/goalManagement";
 import Goals from "./pages/goals";
-import QueryReport from "./pages/QueryReport";
+import QueryReport from "./pages/queryReport";
 import HRFeedback from "./pages/hrFeedback";
 import { peopleHubRoutes } from "@/peoplehub/routes";
 

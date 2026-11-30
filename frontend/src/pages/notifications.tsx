@@ -4,7 +4,7 @@ import { format } from "date-fns";
 import { CalendarClock, Mail, Megaphone, Pencil, Plus, Repeat2, Send, Trash2, Workflow } from "lucide-react";
 import { cn } from "@heroui/theme";
 
-import { PageHeader, Segmented, SummaryBar } from "@/components/page";
+import { PageHeader, Segmented, SummaryBar } from "@/components/layout/Page";
 import { Button, Chip, Drawer, DrawerBody, DrawerContent, DrawerFooter, DrawerHeader, Input, Select, SelectItem, Switch, Textarea, addToast } from "@/components/ui";
 import { LEVELS, notificationsApi, type Audience, type Level, type NotificationDraft, type SentNotification, type SystemJob } from "@/components/notifications/api";
 import { hasModuleAccess } from "@/lib/permissions";

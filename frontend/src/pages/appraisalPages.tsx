@@ -1,4 +1,4 @@
-import { PageTitle } from "@/components/page";
+import { PageTitle } from "@/components/layout/Page";
 import MyAppraisal from "@/components/appraisal/MyAppraisal";
 import { DepartmentBoard, DepartmentDetail } from "@/components/appraisal/Departments";
 import Split from "@/components/appraisal/Split";

@@ -1,13 +1,13 @@
 
 
-import { PageTitle } from "@/components/page";
+import { PageTitle } from "@/components/layout/Page";
 import React, { useEffect, useState, useMemo, useCallback, useRef, memo, lazy, Suspense } from "react";
 import { useDashboardStore } from "./../store/commonStore";
 import { Switch } from "@/components/ui";
 import { motion, AnimatePresence } from "framer-motion";
 const ReactApexChart = React.lazy(() => import("react-apexcharts"));
 import { format } from "date-fns";
-import CustomDateRangePicker from "../components/customDateRangePicker";
+import CustomDateRangePicker from "../components/common/CustomDateRangePicker";
 import {
     Autocomplete,
     AutocompleteItem,
@@ -21,10 +21,10 @@ import {
     Select, SelectItem
 } from "@/components/ui";
 
-import { title } from "@/components/primitives";
+import { title } from "@/styles/primitives";
 import axios from "axios";
-import EfficiencyTable from "@/components/table2";
-import ELDashboard from "@/components/ElDashboard";
+import EfficiencyTable from "@/components/common/EfficiencyTable";
+import ELDashboard from "@/components/dashboard/ElDashboard";
 import AdminOverview from "@/components/overview/AdminOverview";
 import { PersonalOverview, TeamOverview } from "@/components/overview/RoleOverviews";
 import { dateMatchModifiers } from "react-day-picker";

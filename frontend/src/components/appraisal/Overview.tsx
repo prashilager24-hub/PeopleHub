@@ -3,7 +3,7 @@ import { Spinner } from "@heroui/react";
 import { cn } from "@heroui/theme";
 import { ChevronDown, ChevronRight, Search } from "lucide-react";
 
-import { Panel, SummaryBar } from "@/components/page";
+import { Panel, SummaryBar } from "@/components/layout/Page";
 import { Button, Chip, addToast } from "@/components/ui";
 import { appraisalApi, errorText, type Overview as Data, type RoundStatus } from "./api";
 import { ROUND_LABEL, SHARE_COLOR, SHARE_LABEL, inr, pctOf, periodLabel } from "./format";

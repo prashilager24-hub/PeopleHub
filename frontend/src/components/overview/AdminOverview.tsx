@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { motion, useReducedMotion } from "framer-motion";
 import { cn } from "@heroui/theme";
 
-import { Segmented } from "@/components/page";
+import { Segmented } from "@/components/layout/Page";
 import { CountUp, LEVEL_STYLE, Meter, Reveal, levelOf, num, type Level } from "./parts";
 
 export interface CompanyRaw { target: number; utilization: number; allocated: number; worked: number; goal: number | null; people: number; departments: number }

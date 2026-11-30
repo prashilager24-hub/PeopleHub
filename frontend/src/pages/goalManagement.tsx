@@ -1,4 +1,4 @@
-import { PageTitle } from "@/components/page";
+import { PageTitle } from "@/components/layout/Page";
 import React, { useState, useEffect } from 'react';
 import { Button } from "@/components/ui";
 import { Drawer, DrawerContent, DrawerHeader, DrawerBody, DrawerFooter, Modal, ModalContent, ModalHeader, ModalBody, ModalFooter, addToast, Autocomplete, AutocompleteItem } from "@/components/ui";
@@ -7,12 +7,12 @@ import axios from "axios";
 import { Select, SelectItem } from "@/components/ui";
 // import { addToast } from "@/components/ui" // Commented out
 import { Textarea } from "@/components/ui";
-import { Sidebar } from "@/components/sidebar";
-import { Topbar } from "@/components/topbar";
-import { TableAction } from "@/components/table"
+import { Sidebar } from "@/components/layout/Sidebar";
+import { Topbar } from "@/components/layout/Topbar";
+import { TableAction } from "@/components/common/ReusableTable"
 import { Check } from 'lucide-react';
-import DepartmentSplit, { TypeTag, targetText } from "@/components/DepartmentSplit";
-import { title } from "@/components/primitives";
+import DepartmentSplit, { TypeTag, targetText } from "@/components/deptmgmt/DepartmentSplit";
+import { title } from "@/styles/primitives";
 
 interface Goal {
     goalID: number;

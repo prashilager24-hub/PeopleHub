@@ -3,7 +3,7 @@ import { useNavigate, useParams } from "react-router-dom";
 import { Spinner } from "@heroui/react";
 import { ArrowLeft } from "lucide-react";
 
-import { Panel } from "@/components/page";
+import { Panel } from "@/components/layout/Page";
 import { Button, Chip, addToast } from "@/components/ui";
 import { appraisalApi, errorText, type MyView, type PersonView as View } from "./api";
 import { LEVEL_LABEL, REQ_COLOR, REQ_LABEL, day, inr, periodLabel, periodOfDate } from "./format";

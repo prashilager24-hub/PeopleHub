@@ -197,7 +197,7 @@ nodejs-backend/src/modules/appraisal/
   appraisal.notify.ts        notification templates (no amounts)
   appraisal.jobs.ts          window close, reviewer deadlines, follow-up reminders
   appraisal.schema.ts        zod
-nodejs-backend/src/config/migrations/006_appraisal_core.sql … 009_appraisal_access.sql
+nodejs-backend/src/database/migrations/006_appraisal_core.sql … 009_appraisal_access.sql
 ```
 Wired in `app.ts`; scheduled jobs registered with the existing scheduler; transitions run inside DB transactions.
 

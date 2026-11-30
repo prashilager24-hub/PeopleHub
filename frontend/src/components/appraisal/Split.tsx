@@ -4,7 +4,7 @@ import { Link } from "react-router-dom";
 import { Spinner } from "@heroui/react";
 import { CheckCircle2, Handshake, Hourglass, MessageSquareWarning, RotateCcw, Undo2 } from "lucide-react";
 
-import { Panel, SummaryBar } from "@/components/page";
+import { Panel, SummaryBar } from "@/components/layout/Page";
 import { Button, Chip, Tab, Tabs, Textarea, addToast } from "@/components/ui";
 import { appraisalApi, errorText, type Round, type RoundPerson } from "./api";
 import { LEVEL_LABEL, SHARE_COLOR, SHARE_LABEL, ctcRise, day, inr, parseAmount, pctOf, periodLabel, showAmount, splitPreview } from "./format";

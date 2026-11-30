@@ -1,11 +1,11 @@
-import { PageHeader, Segmented } from "@/components/page";
+import { PageHeader, Segmented } from "@/components/layout/Page";
 import { useEffect, useState, useCallback } from "react";
 import { Button } from "@/components/ui";
 import { Autocomplete, AutocompleteItem } from "@/components/ui";
-import EmptyContainer from "@/components/EmptyContainer";
-import PastEntries from "@/components/PastEntries";
+import EmptyContainer from "@/components/common/EmptyContainer";
+import PastEntries from "@/components/worklog/PastEntries";
 import { Tab, Tabs } from "@/components/ui";
-import { DailyActivityLog } from "@/components";
+import DailyActivityLog from "@/components/worklog/DailyActivityLog";
 import {
     Modal,
     ModalContent,
@@ -15,7 +15,7 @@ import {
 
 } from "@/components/ui";
 import axios from "axios";
-import { title } from "@/components/primitives";
+import { title } from "@/styles/primitives";
 
 
 

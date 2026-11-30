@@ -5,7 +5,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { Spinner } from "@heroui/react";
-import { Panel } from "@/components/page";
+import { Panel } from "@/components/layout/Page";
 import { Chip, addToast } from "@/components/ui";
 import { appraisalApi, errorText, type CycleListItem } from "./api";
 import { LEVEL_LABEL, STATUS_LABEL, periodLabel } from "./format";

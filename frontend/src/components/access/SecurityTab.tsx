@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { format } from "date-fns";
 
-import { Segmented, SummaryBar } from "@/components/page";
+import { Segmented, SummaryBar } from "@/components/layout/Page";
 import { addToast } from "@/components/ui";
 import { accessApi, errorText, type LogRow } from "./api";
 

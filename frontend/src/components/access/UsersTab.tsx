@@ -3,7 +3,7 @@ import axios from "axios";
 import { Link } from "react-router-dom";
 import { KeyRound, Mail, Pencil, Plus, Power, Search, Send } from "lucide-react";
 
-import { Segmented } from "@/components/page";
+import { Segmented } from "@/components/layout/Page";
 import {
     Button, Checkbox, Chip, Drawer, DrawerBody, DrawerContent, DrawerFooter, DrawerHeader, Input, Modal, ModalBody, ModalContent, ModalFooter, ModalHeader, Select, SelectItem, addToast,
 } from "@/components/ui";

@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { cn } from "@heroui/theme";
 import { Check, Search } from "lucide-react";
 
-import { Segmented } from "@/components/page";
+import { Segmented } from "@/components/layout/Page";
 import { Autocomplete, AutocompleteItem, Button, Modal, ModalBody, ModalContent, ModalFooter, ModalHeader, Select, SelectItem } from "@/components/ui";
 import { USER_TYPES, userRoleLabel, userTypeLabel } from "@/components/access/userTypes";
 import type { Candidate, DeptType, Person, Ref, SubDepartment } from "./api";

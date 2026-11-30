@@ -17,6 +17,65 @@ Summary: one or two lines on what and why.
 
 ---
 
+## 2026-11-30 — Folder and file structure arranged  (branch HRMS-Module-Update)
+Summary: files moved into one clear place each, with consistent names. Only file locations, names and import paths changed; no behaviour changed. The layout and its rules are in **`docs/PROJECT_STRUCTURE.md`**.
+
+### Frontend
+- The flat `components/` (43 files) is split by purpose. File names follow their exports (PascalCase):
+  - `components/layout/`: Layout, Sidebar, Topbar, Page, ProtectedRoute, AccessDenied, ThemeToggle, SwitchUserModal, SwitchedUserBanner
+  - `components/common/`: EmptyContainer, EmptyState, FilterDropdown, CustomDatePicker, CustomDateRangePicker, DateRangeField, plus two renames:
+    - `table` → `ReusableTable`
+    - `table2` → `EfficiencyTable`
+  - `components/auth/`: OtpInput, ForcePasswordChange
+  - `components/dashboard/`: AdminAnalytics, ElDashboard, MonthlyAnalytics, WeeklyPulse
+  - `components/pms/`: PmsDashboard, PmsReport, PmsCharts, PmsCoverage, MonthlyReview, QuarterlyReview, ReviewStatus, QuarterNotes, GoalTargetDoc, plus one rename: `pmsdashboardapi` → `DashboardFilters`
+  - `components/worklog/`: DailyActivityLog, DailyLogsFilterDropdown, EntryPreview, PastEntries, UpdateForm, MissingLogsButton
+  - also moved:
+    - `DepartmentSplit` → `components/deptmgmt/`
+    - `userSwitch` (helpers) → `lib/`
+    - `primitives.ts` → `styles/`
+  - The barrel `components/index.ts` was removed; its 3 users import directly.
+- `pages/`: one naming style (camelCase). Renames:
+  - `index` → `login`
+  - `EntryApproval` → `entryApproval`
+  - `History` → `history`
+  - `QueryReport` → `queryReport`
+  - `TaskManagement` → `taskManagement`
+  - `access-management` → `accessManagement`
+  - `activity-log` → `activityLog`
+- `peoplehub/views/` grouped by menu section:
+  - `talent/`: InterviewStages, InterviewTracker, OfferLetter, OpenRoles, UploadApplicants
+  - `pms/`: TargetGoals, ScoreGuide, Worklog
+  - `variablePay/`, `assets/` (IdCard), `hrms/`
+- 59 files moved; imports rewritten in 68 files by a resolver-based tool (every import resolved, only real references changed).
+### Backend
+- New `src/database/`:
+  - `migrate.ts`
+  - `migrations/` (all files and `down/`)
+  - `seeds/`: `seed.ts`, `seedDemo.ts`, `seedDemoPms.ts`
+
+  `config/` now holds only `db.ts`, `env.ts` and `logger.ts`. The npm scripts point to the new paths.
+- **Talent is one module:** `modules/openRoles/*` and `modules/jobApplications/*` → `modules/talent/` (with mail, CDN, logs, uploads).
+- `modules/users/users.routes.ts` → `meta.routes.ts` (it serves `/api/meta`).
+- `db:migrate` stops with a clear message if a `.sql` file is still added to the old `src/config/migrations`, so a migration from an older branch can't be silently skipped.
+### Database
+- none: the same migration files, in a new folder; SchemaMigration names are unchanged.
+### Env / config
+- none
+### Notes
+- Anyone with an open branch:
+  - put new migrations in `src/database/migrations`
+  - import moved components from their new paths (git follows the renames when merging)
+- Tested:
+  - frontend: builds; no broken imports
+  - backend: tsc clean, unit tests 37/37, `db:migrate` up to date from its new place
+  - HRMS 82/82
+  - Talent security 20/20
+  - Admin appraisal 24/25 (the known test-only false alarm)
+  - the dev server serves the moved modules
+
+---
+
 ## 2026-11-30 — Project clean-up: unused code, files and packages removed; HR modules moved  (branch HRMS-Module-Update)
 Summary: a pass over the whole repository. Everything removed was checked first: nothing imports or references it, and builds and tests pass after. Behaviour is unchanged.
 

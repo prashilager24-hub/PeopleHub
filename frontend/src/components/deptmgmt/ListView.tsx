@@ -3,7 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { cn } from "@heroui/theme";
 import { ArrowRight, ChevronDown, ChevronRight, LayoutGrid, Rows3, TriangleAlert } from "lucide-react";
 
-import { Segmented } from "@/components/page";
+import { Segmented } from "@/components/layout/Page";
 import { Button } from "@/components/ui";
 import { criteriaLabel, type Department, type SubDepartment } from "./api";
 import { CodeTag, SearchBox, Stat, StatRow, StatusText, TypeTag } from "./parts";

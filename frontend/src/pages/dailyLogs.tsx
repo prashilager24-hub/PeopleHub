@@ -1,17 +1,17 @@
-import { PageTitle } from "@/components/page";
-import { SummaryBar } from "@/components/page";
+import { PageTitle } from "@/components/layout/Page";
+import { SummaryBar } from "@/components/layout/Page";
 import { useEffect, useState } from "react";
 import { Autocomplete, AutocompleteItem, Button, Dropdown, DropdownTrigger, DropdownMenu, DropdownItem, Chip } from "@/components/ui";
-import { title } from "@/components/primitives";
-import { Sidebar } from "@/components/sidebar";
+import { title } from "@/styles/primitives";
+import { Sidebar } from "@/components/layout/Sidebar";
 import { today, getLocalTimeZone } from "@internationalized/date";
 
-import { Topbar } from "@/components/topbar";
+import { Topbar } from "@/components/layout/Topbar";
 import axios from "axios";
-import ReusableTable, { TableColumn, TableAction } from "@/components/table";
-import CustomDateRangePicker from "../components/customDateRangePicker"
-import DailyLogsFilterDropdown from "@/components/DailyLogsFilterDropdown";
-import MissingLogsButton from "@/components/MissingLogsButton";
+import ReusableTable, { TableColumn, TableAction } from "@/components/common/ReusableTable";
+import CustomDateRangePicker from "../components/common/CustomDateRangePicker"
+import DailyLogsFilterDropdown from "@/components/worklog/DailyLogsFilterDropdown";
+import MissingLogsButton from "@/components/worklog/MissingLogsButton";
 import { format } from "date-fns";
 
 interface DailyTaskLog {

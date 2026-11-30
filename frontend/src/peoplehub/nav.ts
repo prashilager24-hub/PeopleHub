@@ -60,7 +60,7 @@ export const NAV: NavModule[] = [
       { title: "EPA Review", href: "/hub/taskly/epa-review", roles: both },
     ],
   },
-  // Sidebar order: PMS → Appraisal (Taskly's, placed by components/sidebar.tsx) → Variable Pay → Growth & Rewards
+  // Sidebar order: PMS → Appraisal (Taskly's, placed by components/layout/Sidebar.tsx) → Variable Pay → Growth & Rewards
   {
     title: "Variable Pay",
     icon: Wallet,

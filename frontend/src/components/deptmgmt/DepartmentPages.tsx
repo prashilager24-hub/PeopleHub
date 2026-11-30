@@ -3,10 +3,10 @@ import { Link, useNavigate } from "react-router-dom";
 import { cn } from "@heroui/theme";
 import { ArrowLeft, Pencil, Plus, UserPlus } from "lucide-react";
 
-import { Segmented } from "@/components/page";
+import { Segmented } from "@/components/layout/Page";
 import { Button, Dropdown, DropdownItem, DropdownMenu, DropdownTrigger, addToast } from "@/components/ui";
 import { hasModuleAccess } from "@/lib/permissions";
-import TaskManagement from "@/pages/TaskManagement";
+import TaskManagement from "@/pages/taskManagement";
 import TargetManagement from "@/pages/targetManagement";
 import GoalManagement from "@/pages/goalManagement";
 import { criteriaLabel, deptApi, errorText, type Candidate, type Department, type Person, type SubDepartment } from "./api";

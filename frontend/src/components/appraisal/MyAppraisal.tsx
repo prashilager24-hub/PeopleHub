@@ -3,7 +3,7 @@ import { Spinner } from "@heroui/react";
 import { cn } from "@heroui/theme";
 import { Award, BadgeCheck, Check, CheckCircle2, Clock, Gift, Hourglass, PartyPopper, Sparkles, Users } from "lucide-react";
 
-import { Panel } from "@/components/page";
+import { Panel } from "@/components/layout/Page";
 import { Button, Chip, Tab, Tabs, Textarea, addToast } from "@/components/ui";
 import { appraisalApi, errorText, type ChangeRequest, type Money, type MyView, type RoundPerson, type Stage, type VariableOverride } from "./api";
 import { REQ_COLOR, REQ_LABEL, day, inr } from "./format";

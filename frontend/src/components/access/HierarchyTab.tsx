@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Search } from "lucide-react";
 import { cn } from "@heroui/theme";
 
-import { Segmented } from "@/components/page";
+import { Segmented } from "@/components/layout/Page";
 import { addToast } from "@/components/ui";
 import { accessApi, errorText, type HierarchyData, type HierarchyPerson, type Level } from "./api";
 import { userTypeLabel } from "./userTypes";

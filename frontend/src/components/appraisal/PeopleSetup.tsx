@@ -4,7 +4,7 @@ import { cn } from "@heroui/theme";
 import { AlertTriangle, CheckCircle2, Download, Search, Upload } from "lucide-react";
 import * as XLSX from "xlsx";
 
-import { Panel, SummaryBar } from "@/components/page";
+import { Panel, SummaryBar } from "@/components/layout/Page";
 import { Button, Modal, ModalBody, ModalContent, ModalFooter, ModalHeader, addToast } from "@/components/ui";
 import { appraisalApi, errorText, type CycleMonth, type Level, type PersonBody, type PersonSetup } from "./api";
 import { LEVEL_LABEL, MAX_AMOUNT, day, inr, parseAmount, showAmount } from "./format";
