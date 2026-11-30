@@ -290,19 +290,6 @@ export async function myCycle(userId: number, appRole: number) {
   return full ? employeeView(full, await flow.contextOf(id), admin) : null;
 }
 
-/** Admin / Super Admin: every appraisal, newest first, to open any of them (My Appraisal → Everyone's appraisals) */
-export async function allCycles() {
-  const [rows] = await pool.query<Row[]>(
-    `SELECT c.CycleID, c.UserID, u.UserName, u.EmployeeID, c.Status, c.EmployeeLevel, ${D('c.CycleStartDate', 'Start')}, d.DepartmentName,
-            (SELECT SubmittedAt FROM AppraisalReview r WHERE r.CycleID = c.CycleID AND r.ReviewerRole = 'SELF') AS Appealed
-       FROM AppraisalCycle c JOIN Users u ON u.UserID = c.UserID LEFT JOIN Department d ON d.DepartmentID = c.DepartmentID
-      ORDER BY c.CycleStartDate DESC, u.UserName LIMIT 1000`);
-  return rows.map((r) => ({
-    cycleId: Number(r['CycleID']), userId: Number(r['UserID']), name: String(r['UserName']), employeeId: r['EmployeeID'] ?? null,
-    status: r['Status'] as Status, level: r['EmployeeLevel'] as EmployeeLevel, start: String(r['Start']), department: r['DepartmentName'] ?? null, appealed: !!r['Appealed'],
-  }));
-}
-
 /** One person's appraisal for the people who decide it: their FL, their EL, the Finance Head (and Admins) */
 export async function cycleFor(cycleId: number, userId: number, appRole: number) {
   const full = await loadFull(cycleId);

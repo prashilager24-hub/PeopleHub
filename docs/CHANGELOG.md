@@ -108,6 +108,23 @@ Restart both. Then, only if needed, restore the backup from step 1. HRMS has an 
 
 ---
 
+## 2026-11-30 — My Appraisal: "Everyone's appraisals" list removed for Admins  (branch HRMS-Module-Update)
+Summary: the Admin's list of every appraisal on My Appraisal repeated what Overview and Department Budgets already show, so it is removed. Admins still have their own My Appraisal (any time), and still see every department in Budget Split and every FL in Team Allocation.
+
+### Frontend
+- Removed `components/appraisal/EveryoneAppraisals.tsx`, its use in `pages/appraisalPages.tsx`, and `appraisalApi.all` / `CycleListItem` in `components/appraisal/api.ts`.
+### Backend
+- Removed `GET /appraisal/all` (`appraisal.routes.ts`) and `allCycles()` (`appraisal.service.ts`).
+### Database
+- none
+### Env / config
+- none
+### Notes
+- Checked:
+  - backend tsc clean; frontend builds
+  - Admin: `/appraisal/my` 200, `/appraisal/overview` 200, `/appraisal/all` 404
+- Production: nothing extra. The steps above are unchanged; restart the frontend and backend after pulling as usual.
+
 ## 2026-11-30 — Folder and file structure arranged  (branch HRMS-Module-Update)
 Summary: files moved into one clear place each, with consistent names. Only file locations, names and import paths changed; no behaviour changed. The layout and its rules are in **`docs/PROJECT_STRUCTURE.md`**.
 
