@@ -229,6 +229,7 @@ const STATUS_PILL: Record<string, string> = {
   OPEN:    "bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300",
   ON_HOLD: "bg-amber-100 text-amber-700 dark:bg-amber-500/20 dark:text-amber-300",
   CLOSED:  "bg-rose-100 text-rose-700 dark:bg-rose-500/20 dark:text-rose-300",
+  REVOKED: "bg-purple-100 text-purple-700 dark:bg-purple-500/20 dark:text-purple-300",
 };
 
 function TabBar({ tabs, active, onChange }: { tabs: { key: string; label: string }[]; active: string; onChange: (k: string) => void }) {
@@ -338,9 +339,10 @@ const STATUS_OPTIONS = [
   { value: "OPEN",    label: "Open",    ring: "ring-emerald-400" },
   { value: "ON_HOLD", label: "On Hold", ring: "ring-amber-400" },
   { value: "CLOSED",  label: "Closed",  ring: "ring-rose-400" },
+  { value: "REVOKED", label: "Revoked", ring: "ring-purple-400" },
 ];
 
-function RoleDrawer({ roleData, onClose, onStatusChange, onJdUpdated, onRoleUpdated }: { roleData: RoleData | null; onClose: () => void; onStatusChange: (id: number, status: string) => Promise<void>; onJdUpdated?: (id: number, path: string) => void; onRoleUpdated?: (updated: RoleData) => void }) {
+function RoleDrawer({ roleData, onClose, onStatusChange, onDeleted, onJdUpdated, onRoleUpdated }: { roleData: RoleData | null; onClose: () => void; onStatusChange: (id: number, status: string) => Promise<void>; onDeleted?: (id: number) => void; onJdUpdated?: (id: number, path: string) => void; onRoleUpdated?: (updated: RoleData) => void }) {
   const [logs, setLogs] = useState<LogEntry[]>([]);
   const [tab, setTab] = useState("details");
   const [status, setStatus] = useState("");
@@ -353,11 +355,16 @@ function RoleDrawer({ roleData, onClose, onStatusChange, onJdUpdated, onRoleUpda
   const [editHm, setEditHm] = useState("");
   const [editRecruiter, setEditRecruiter] = useState("");
   const [saving, setSaving] = useState(false);
+  const [confirmRevoke, setConfirmRevoke] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   useEffect(() => {
     if (!roleData) return;
     setTab("details");
     setLogs([]);
+    setConfirmRevoke(false);
+    setConfirmDelete(false);
     setStatus(String(roleData.status ?? "OPEN"));
     setEditTitle(String(roleData.title ?? ""));
     setEditLocation(String(roleData.location ?? ""));
@@ -392,6 +399,21 @@ function RoleDrawer({ roleData, onClose, onStatusChange, onJdUpdated, onRoleUpda
       toast.error("Failed to save changes.");
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function handleSoftDelete() {
+    if (!roleData) return;
+    setDeleting(true);
+    try {
+      await axios.delete(`/t2.0/authentificationUtilization/open-roles/${roleData.id}`)
+      toast.success("Role deleted.")
+      onDeleted?.(Number(roleData.id))
+      onClose()
+    } catch {
+      toast.error("Failed to delete role.")
+    } finally {
+      setDeleting(false)
     }
   }
 
@@ -567,6 +589,54 @@ function RoleDrawer({ roleData, onClose, onStatusChange, onJdUpdated, onRoleUpda
                   Cancel
                 </button>
               </div>
+
+              {/* ── Danger Zone ── */}
+              <div className="border-t border-rose-200 dark:border-rose-500/20 pt-5 mt-2 space-y-3">
+                <p className="text-[10px] font-bold uppercase tracking-widest text-rose-500">Danger Zone</p>
+
+                {/* Revoke */}
+                {status !== "REVOKED" && (
+                  <div className="flex flex-wrap items-center gap-3">
+                    {!confirmRevoke ? (
+                      <button onClick={() => setConfirmRevoke(true)}
+                        className="text-xs font-bold px-4 py-2 border border-purple-400 text-purple-600 dark:text-purple-400 rounded hover:bg-purple-50 dark:hover:bg-purple-500/10 transition-colors">
+                        Revoke Role
+                      </button>
+                    ) : (
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs text-ink-600 dark:text-ink-300">Revoke &ldquo;{String(roleData?.title ?? "")}&rdquo;?</span>
+                        <button onClick={() => { changeStatus("REVOKED"); setConfirmRevoke(false); }}
+                          disabled={!!busy}
+                          className="text-xs font-bold px-3 py-1.5 bg-purple-600 text-white rounded hover:bg-purple-700 disabled:opacity-50 transition-colors">
+                          {busy === "REVOKED" ? "…" : "Yes, Revoke"}
+                        </button>
+                        <button onClick={() => setConfirmRevoke(false)} className="text-xs text-ink-400 hover:text-ink-700 dark:hover:text-ink-200">Cancel</button>
+                      </div>
+                    )}
+                    {!confirmRevoke && <p className="text-xs text-ink-400">Withdraws the role posting. Can be re-opened anytime.</p>}
+                  </div>
+                )}
+
+                {/* Delete */}
+                <div className="flex flex-wrap items-center gap-3">
+                  {!confirmDelete ? (
+                    <button onClick={() => setConfirmDelete(true)}
+                      className="text-xs font-bold px-4 py-2 border border-rose-400 text-rose-600 dark:text-rose-400 rounded hover:bg-rose-50 dark:hover:bg-rose-500/10 transition-colors">
+                      Delete Role
+                    </button>
+                  ) : (
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs text-ink-600 dark:text-ink-300">Delete &ldquo;{String(roleData?.title ?? "")}&rdquo;?</span>
+                      <button onClick={handleSoftDelete} disabled={deleting}
+                        className="text-xs font-bold px-3 py-1.5 bg-rose-600 text-white rounded hover:bg-rose-700 disabled:opacity-50 transition-colors">
+                        {deleting ? "Deleting…" : "Yes, Delete"}
+                      </button>
+                      <button onClick={() => setConfirmDelete(false)} className="text-xs text-ink-400 hover:text-ink-700 dark:hover:text-ink-200">Cancel</button>
+                    </div>
+                  )}
+                  {!confirmDelete && <p className="text-xs text-ink-400">Soft-deletes — can be restored by an admin.</p>}
+                </div>
+              </div>
             </div>
           )}
 
@@ -634,11 +704,12 @@ export function OpenRoles() {
   const [createOpen, setCreateOpen] = useState(false);
   const [selectedRole, setSelectedRole] = useState<RoleData | null>(null);
   const [pageView, setPageView] = useState("roles");
+  const [showDeleted, setShowDeleted] = useState(false);
 
-  async function load() {
+  async function load(includeDeleted = false) {
     try {
-      const endpoint = isAdmin ? `${BASE}` : BASE;
-      const res = await axios.get(endpoint);
+      const url = includeDeleted ? `${BASE}?includeDeleted=true` : BASE;
+      const res = await axios.get(url);
       const data = (res.data as { data: RoleData[] }).data ?? [];
       setAllRoleData(data);
       setRows(data.map(toRow));
@@ -647,7 +718,7 @@ export function OpenRoles() {
     }
   }
 
-  useEffect(() => { load(); }, [isAdmin]);
+  useEffect(() => { load(showDeleted); }, [showDeleted]);
 
   async function handleStatusChange(id: number, status: string) {
     try {
@@ -657,6 +728,16 @@ export function OpenRoles() {
       setAllRoleData(prev => prev.map(d => String(d.id) === String(id) ? { ...d, status } : d));
     } catch {
       toast.error("Failed to update status.");
+    }
+  }
+
+  async function handleRestore(id: number) {
+    try {
+      await axios.post(`${BASE}/${id}/restore`)
+      toast.success("Role restored.")
+      load(showDeleted)
+    } catch {
+      toast.error("Failed to restore role.")
     }
   }
 
@@ -681,10 +762,12 @@ export function OpenRoles() {
     }
   }
 
+  const deletedIds = new Set(allRoleData.filter(d => d.deletedAt).map(d => String(d.id)))
+  const activeRows = rows.filter(r => !deletedIds.has(String(r.id)))
   const stats = [
-    { label: "Open Roles", value: String(rows.filter((r) => r.status === "OPEN").length) },
-    { label: "On Hold", value: String(rows.filter((r) => r.status === "ON_HOLD").length) },
-    { label: "Total Posted", value: String(rows.length) },
+    { label: "Open Roles", value: String(activeRows.filter((r) => r.status === "OPEN").length) },
+    { label: "On Hold", value: String(activeRows.filter((r) => r.status === "ON_HOLD").length) },
+    { label: "Total Posted", value: String(activeRows.length) },
   ];
 
   return (
@@ -716,15 +799,61 @@ export function OpenRoles() {
           <DataTable
             title="Roles"
             columns={COLUMNS}
-            rows={rows}
+            rows={activeRows}
             tabsOn="status"
             onRowClick={r => setSelectedRole(allRoleData.find(d => String(d.id) === String(r.id)) ?? null)}
             rowButton={{ label: "View", onClick: r => setSelectedRole(allRoleData.find(d => String(d.id) === String(r.id)) ?? null) }}
           />
+
+          {/* ── Deleted Roles (admin only) ── */}
+          {isAdmin && (
+            <div className="space-y-3">
+              <button
+                onClick={() => setShowDeleted(v => !v)}
+                className="text-xs font-semibold text-ink-400 hover:text-rose-500 dark:hover:text-rose-400 transition-colors flex items-center gap-1.5">
+                <span className={cn("size-2 rounded-full inline-block", showDeleted ? "bg-rose-500" : "bg-ink-300")} />
+                {showDeleted ? "Hide deleted roles" : "Show deleted roles"}
+              </button>
+
+              {showDeleted && (() => {
+                const deleted = allRoleData.filter(d => d.deletedAt)
+                if (!deleted.length) return (
+                  <p className="text-xs text-ink-400 pl-4">No deleted roles.</p>
+                )
+                return (
+                  <div className="border border-rose-200 dark:border-rose-500/20 rounded-lg overflow-hidden">
+                    <div className="bg-rose-50 dark:bg-rose-500/10 px-4 py-2 border-b border-rose-200 dark:border-rose-500/20">
+                      <span className="text-xs font-bold uppercase tracking-widest text-rose-600 dark:text-rose-400">Deleted Roles</span>
+                    </div>
+                    <div className="divide-y divide-rose-100 dark:divide-rose-500/10">
+                      {deleted.map(d => (
+                        <div key={String(d.id)} className="flex items-center justify-between px-4 py-3">
+                          <div>
+                            <p className="text-sm font-semibold text-ink-900 dark:text-white line-through opacity-60">{String(d.title ?? "")}</p>
+                            <p className="text-xs text-ink-400">{String(d.department ?? "")} · {String(d.location ?? "")}</p>
+                          </div>
+                          <button
+                            onClick={() => handleRestore(Number(d.id))}
+                            className="text-xs font-bold px-3 py-1.5 border border-brand-400 text-brand-600 dark:text-brand-400 rounded hover:bg-brand-50 dark:hover:bg-brand-500/10 transition-colors shrink-0">
+                            Restore
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )
+              })()}
+            </div>
+          )}
+
           <RoleDrawer
             roleData={selectedRole}
             onClose={() => setSelectedRole(null)}
             onStatusChange={handleStatusChange}
+            onDeleted={(id) => {
+              setAllRoleData(prev => prev.filter(d => String(d.id) !== String(id)))
+              setRows(prev => prev.filter(r => String(r.id) !== String(id)))
+            }}
             onJdUpdated={(id, path) => {
               setAllRoleData(prev => prev.map(d => String(d.id) === String(id) ? { ...d, description: path } : d));
               setSelectedRole(prev => prev && String(prev.id) === String(id) ? { ...prev, description: path } : prev);

@@ -71,7 +71,7 @@ const CreateSchema = z.object({
 });
 
 const UpdateSchema = CreateSchema.partial().extend({
-  status: z.enum(['OPEN', 'ON_HOLD', 'CLOSED']).optional(),
+  status: z.enum(['OPEN', 'ON_HOLD', 'CLOSED', 'REVOKED']).optional(),
 });
 
 function actor(req: Request) {
@@ -86,9 +86,10 @@ router.get('/:id/logs', async (req: Request, res: Response) => {
   res.json({ success: true, data: logs });
 });
 
-// GET all roles (admin: all statuses)
-router.get('/', async (_req: Request, res: Response) => {
-  const data = await svc.listAll();
+// GET all roles (admin: all statuses, optionally including soft-deleted)
+router.get('/', async (req: Request, res: Response) => {
+  const includeDeleted = req.query.includeDeleted === 'true';
+  const data = includeDeleted ? await svc.listAllIncludingDeleted() : await svc.listAll();
   res.json({ success: true, data, total: data.length });
 });
 
@@ -161,10 +162,19 @@ router.put('/:id', handleUpload('description'), async (req: Request, res: Respon
 router.delete('/:id', async (req: Request, res: Response) => {
   const id = Number(req.params.id);
   const before = await svc.getById(id);
-  await svc.remove(id);
+  await svc.softDelete(id);
   await addLog('OPEN_ROLE', id, 'Role deleted', before?.title ?? null, actor(req));
   invalidateOpenRolesCache();
   res.json({ success: true });
+});
+
+router.post('/:id/restore', async (req: Request, res: Response) => {
+  const id = Number(req.params.id);
+  await svc.restore(id);
+  const role = await svc.getById(id);
+  await addLog('OPEN_ROLE', id, 'Role restored', role?.title ?? null, actor(req));
+  invalidateOpenRolesCache();
+  res.json({ success: true, data: role });
 });
 
 // ── In-memory cache for public open roles (5-minute TTL) ─────────────────────
