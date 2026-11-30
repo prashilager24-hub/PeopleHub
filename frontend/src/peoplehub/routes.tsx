@@ -2,8 +2,16 @@ import { Navigate, Route } from "react-router-dom";
 import HubShell from "@/peoplehub/HubShell";
 import { ModulePage } from "@/peoplehub/ModulePage";
 import { MODULES, type ModuleId } from "@/peoplehub/modules/registry";
-import { HrmsDashboard } from "@/peoplehub/views/HrmsDashboard";
-import { Reports } from "@/peoplehub/views/HrmsReports";
+import HrmsDashboard from "@/peoplehub/views/hrms/Dashboard";
+import HrmsReports from "@/peoplehub/views/hrms/Reports";
+import Leave from "@/peoplehub/views/hrms/Leave";
+import Attendance from "@/peoplehub/views/hrms/Attendance";
+import Probation from "@/peoplehub/views/hrms/Probation";
+import Exit from "@/peoplehub/views/hrms/Exit";
+import Onboarding from "@/peoplehub/views/hrms/Onboarding";
+import Documents from "@/peoplehub/views/hrms/Documents";
+import TeamChange from "@/peoplehub/views/hrms/TeamChange";
+import OrgChart from "@/peoplehub/views/hrms/OrgChart";
 import { IdCard } from "@/peoplehub/views/IdCard";
 import { InterviewStages } from "@/peoplehub/views/InterviewStages";
 import { OfferLetter } from "@/peoplehub/views/OfferLetter";
@@ -13,7 +21,7 @@ import { FinanceVariablePay, MyVariablePay, TeamVariablePay, VariablePayEligibil
 
 /** Hand-built People Hub screens; every other /hub page is drawn from its config in modules/registry (sample data) */
 const CUSTOM: Record<string, React.ReactNode> = {
-  "dashboard/hrms": <HrmsDashboard />,
+  "dashboard/hrms": <HrmsDashboard />, // real data (HRMS)
   "dashboard/pms": <PmsDashboard />, // real data (same figures as Target & Goals)
   "taskly/goals": <TargetGoals />, // real data: targets and goals from Taskly
   "taskly/worklog": <Worklog />,
@@ -22,7 +30,16 @@ const CUSTOM: Record<string, React.ReactNode> = {
   "variable-pay/team": <TeamVariablePay />,
   "variable-pay/finance": <FinanceVariablePay />,
   "variable-pay/eligibility": <VariablePayEligibility />,
-  "hrms/reports": <Reports />,
+  // HRMS: real data (server /hrms)
+  "hrms/onboarding": <Onboarding />,
+  "hrms/probation": <Probation />,
+  "hrms/exit": <Exit />,
+  "hrms/leave": <Leave />,
+  "hrms/attendance": <Attendance />,
+  "hrms/team-change": <TeamChange />,
+  "hrms/documents": <Documents />,
+  "hrms/org-chart": <OrgChart />,
+  "hrms/reports": <HrmsReports />,
   "talent/interview-stages": <InterviewStages />,
   "talent/offer-letter": <OfferLetter />,
   "assets/id-card": <IdCard />,
@@ -33,7 +50,7 @@ export const peopleHubRoutes = (
   <Route path="/hub" element={<HubShell />}>
     <Route index element={<Navigate to="/hub/dashboard/pms" replace />} />
     {Object.entries(CUSTOM).map(([path, el]) => <Route key={path} path={path} element={el} />)}
-    {(Object.keys(MODULES) as ModuleId[]).map((id) => <Route key={String(id)} path={String(id)} element={<ModulePage key={String(id)} id={id} />} />)}
+    {(Object.keys(MODULES) as ModuleId[]).filter((id) => !(String(id) in CUSTOM)).map((id) => <Route key={String(id)} path={String(id)} element={<ModulePage key={String(id)} id={id} />} />)}
     <Route path="*" element={<Navigate to="/hub/dashboard/pms" replace />} />
   </Route>
 );

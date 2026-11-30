@@ -139,7 +139,11 @@ const HR_DEPT = 'HR Operations';
 const FINANCE_HEAD_DEFAULTS: Privileges = { appraisal: ['read'], appr_overview: ['read'], appr_departments: [...ACTIONS],
   hubg_variable_pay: ['read'], hub_variable_pay_finance: [...ACTIONS], hub_variable_pay_eligibility: ['read'] };
 const HR_DEPT_DEFAULTS: Privileges = { appraisal: ['read'], appr_hr: [...ACTIONS], appr_setup: ['read', 'update'],
-  hubg_variable_pay: ['read'], hub_variable_pay_eligibility: ['read', 'update'] };
+  hubg_variable_pay: ['read'], hub_variable_pay_eligibility: ['read', 'update'],
+  // HRMS: HR Operations runs onboarding, probation decisions, exits, leave / attendance for everyone, documents and reports
+  hubg_dashboard: ['read'], hub_dashboard_hrms: ['read'], hubg_hrms: ['read'],
+  hub_hrms_onboarding: [...ACTIONS], hub_hrms_probation: [...ACTIONS], hub_hrms_exit: [...ACTIONS], hub_hrms_leave: [...ACTIONS],
+  hub_hrms_attendance: [...ACTIONS], hub_hrms_team_change: [...ACTIONS], hub_hrms_documents: [...ACTIONS], hub_hrms_org_chart: ['read'], hub_hrms_reports: ['read'] };
 
 async function layersOf(userId: number): Promise<Layers> {
   const [[u]] = await pool.execute<Row[]>('SELECT RoleID, SecondaryRoleID, FeedbackResolverTeam FROM Users WHERE UserID = ?', [userId]);
@@ -164,9 +168,20 @@ async function layersOf(userId: number): Promise<Layers> {
   };
 }
 
+// After HR completes an exit (HRMS), the person keeps only their payslips, leave and attendance (read only) until
+// HrmsEmployee.AccessUntil (last working day + 60 days); a nightly job then switches the account off.
+const EXITED_KEEP: Privileges = { hubg_hrms: ['read'], hub_hrms_salary_slips: ['read'], hub_hrms_leave: ['read'], hub_hrms_attendance: ['read'] };
+async function hasExited(userId: number) {
+  try {
+    const [[r]] = await pool.execute<Row[]>('SELECT 1 FROM HrmsEmployee WHERE UserID = ? AND ExitedOn IS NOT NULL AND ExitedOn < CURDATE()', [userId]);
+    return !!r;
+  } catch { return false; } // before migration 030
+}
+
 export async function effectivePrivileges(userId: number): Promise<Privileges> {
   const l = await layersOf(userId);
   if (l.isSuperAdmin) return FULL_ACCESS;
+  if (await hasExited(userId)) return EXITED_KEEP;
   return minus(union(l.role, l.department, l.grants), l.denies);
 }
 

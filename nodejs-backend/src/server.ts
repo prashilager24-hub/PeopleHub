@@ -6,6 +6,7 @@ import { scheduleDailyAudit } from './jobs/dailyTaskAudit';
 import { scheduleAppraisalJob } from './jobs/appraisalCycle';
 import { scheduleEfficiencyCalculation } from './jobs/efficiencyCalculation';
 import { scheduleNotifications } from './jobs/notificationScheduler';
+import { scheduleHrmsJobs } from './jobs/hrmsJobs';
 
 const server = app.listen(env.PORT, async () => {
   try {
@@ -18,6 +19,7 @@ const server = app.listen(env.PORT, async () => {
     scheduleAppraisalJob(); // Appraisal cycles at 00:30 AM IST (APPRAISAL_JOB_ENABLED=false switches it off)
     scheduleEfficiencyCalculation();   // Daily efficiency and utilization summary at 6:00 AM IST
     scheduleNotifications();   // Scheduled and weekly notifications, every minute
+    scheduleHrmsJobs();        // HRMS: welcome emails (every 5 min), exit access ends (01:00 IST)
   } catch (err) {
     logger.fatal({ err }, '❌  Database connection failed — shutting down');
     process.exit(1);

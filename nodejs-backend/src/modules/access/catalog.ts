@@ -71,7 +71,7 @@ export const CATALOG: ModuleDef[] = [
   // ── People Hub (ids match frontend/src/peoplehub/nav.ts: hubPageAccess / hubGroupAccess) ──
   {
     id: 'hubg_dashboard', label: 'People Hub: Dashboard', description: 'The Dashboard section of the People Hub menu; each page below is its own permission', children: [
-      { id: 'hub_dashboard_hrms', label: 'HRMS Dashboard', description: 'People Hub page (sample data for now)' },
+      { id: 'hub_dashboard_hrms', label: 'HRMS Dashboard', description: 'My leave, attendance, probation and requests waiting for me (real data); HR also sees the company view' },
       { id: 'hub_dashboard_pms', label: 'PMS Dashboard', description: 'Avg Goal %, Avg Target % and the Model X PMS Score with charts (real data; self / team / company by the Hierarchy); leaders can shift a teammate’s weighting up to 5% a year' },
     ],
   },
@@ -98,18 +98,20 @@ export const CATALOG: ModuleDef[] = [
   },
   {
     id: 'hubg_hrms', label: 'People Hub: HRMS', description: 'The HRMS section of the People Hub menu; each page below is its own permission', children: [
-      { id: 'hub_hrms_onboarding', label: 'Onboarding', description: 'People Hub page (sample data for now)' },
-      { id: 'hub_hrms_probation', label: 'Probation', description: 'People Hub page (sample data for now)' },
-      { id: 'hub_hrms_exit', label: 'Exit (F&F)', description: 'People Hub page (sample data for now)' },
-      { id: 'hub_hrms_leave_attendance', label: 'Leave & Attendance', description: 'People Hub page (sample data for now)' },
-      { id: 'hub_hrms_internal_movements', label: 'Internal Movements', description: 'People Hub page (sample data for now)' },
+      { id: 'hub_hrms_onboarding', label: 'Onboarding', description: 'HR: employee bio, document collection, background verification and the scheduled welcome email' },
+      { id: 'hub_hrms_probation', label: 'Probation', description: 'Own probation and 30/60/90 feedback (create = give own feedback, appeal); managers give feedback for their team; update = HR decides confirm / extend / reject and moves dates' },
+      { id: 'hub_hrms_exit', label: 'Exit (F&F)', description: 'Resign (create); the manager accepts or revokes; update = HR: every exit, involuntary exits and the F&F checklist' },
+      { id: 'hub_hrms_leave', label: 'Leave', description: 'Apply for leave (create), balances, team on leave; the manager approves; update = HR: everyone, leave types, holidays, leave transactions' },
+      { id: 'hub_hrms_attendance', label: 'Attendance', description: 'Attendance from the worklog, regularization (create); the manager approves; update = HR: everyone' },
+      { id: 'hub_hrms_team_change', label: 'Team Change Request', description: 'Ask to move to another team (create); the new team’s EL approves; update = HR: every request' },
       { id: 'hub_hrms_payroll', label: 'Payroll', description: 'People Hub page (sample data for now)' },
       { id: 'hub_hrms_salary_slips', label: 'Salary Slips', description: 'People Hub page (sample data for now)' },
       { id: 'hub_hrms_loans', label: 'Loans & Salary Advance', description: 'People Hub page (sample data for now)' },
       { id: 'hub_hrms_reimbursements', label: 'Reimbursements', description: 'People Hub page (sample data for now)' },
       { id: 'hub_hrms_it_declaration', label: 'IT Declaration', description: 'People Hub page (sample data for now)' },
-      { id: 'hub_hrms_documents', label: 'Document Centre', description: 'People Hub page (sample data for now)' },
-      { id: 'hub_hrms_reports', label: 'Reports', description: 'People Hub page (sample data for now)' },
+      { id: 'hub_hrms_documents', label: 'Document Centre', description: 'Company documents and own documents (create = upload own); update = HR: company documents, everyone’s documents, verify' },
+      { id: 'hub_hrms_org_chart', label: 'Org Chart', description: 'Who reports to whom (from each person’s reporting manager)' },
+      { id: 'hub_hrms_reports', label: 'Reports', description: 'HR: attendance, leaves, working hours and overtime by month and department, with Excel download' },
     ],
   },
   {

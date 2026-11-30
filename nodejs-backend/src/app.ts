@@ -30,6 +30,7 @@ import adminRouter, { adminTicketsRouter, positionsRouter } from './modules/admi
 import reportsRouter from './modules/reports/reports.routes';
 import targetGoalsRouter from './modules/reports/targetGoals.routes';
 import variablePayRouter from './modules/variablePay/variablePay.routes';
+import hrmsRouter from './modules/hrms/hrms.routes';
 import metaRouter from './modules/users/users.routes';
 import usersRouter from './modules/users/users.api.routes';
 import monthlyTargetsRouter from './modules/targets/monthlyTargets.routes';
@@ -51,7 +52,7 @@ app.use(
     origin: env.FRONTEND_URL,
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization', 'X-Request-Id'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'X-Request-Id', 'X-File-Name'],
   }),
 );
 
@@ -172,6 +173,7 @@ app.use(`${BASE}`, adminRouter);
 app.use(`${BASE}/target-goals`, targetGoalsRouter);
 // People Hub → Variable Pay (requests up the A1 / A2 / Finance Head chain, based on the PMS score)
 app.use(`${BASE}/variable-pay`, variablePayRouter);
+app.use(`${BASE}/hrms`, hrmsRouter);
 app.use(BASE, reportsRouter);
 
 // ── Meta/reference data ───────────────────────────────────────────────────────
