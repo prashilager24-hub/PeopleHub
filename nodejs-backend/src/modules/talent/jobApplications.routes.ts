@@ -669,6 +669,24 @@ adminApplicationsRouter.put('/:id/rounds/:round', async (req: Request, res: Resp
     await addLog('APPLICATION', appId, `Round ${roundNumber} ${rStatus ?? 'updated'}`,
       [interviewDate, interviewerName, rStatus, feedback && `Feedback: ${feedback.slice(0, 60)}`].filter(Boolean).join(' · '), actor);
 
+    // Send reschedule email to candidate
+    if (rStatus === 'Rescheduled' && interviewDate) {
+      const application = await svc.getById(appId);
+      if (application) {
+        sendInterviewScheduleEmail({
+          fullName: application.fullName,
+          email: application.email,
+          roleTitle: application.roleTitle,
+          interviewDate,
+          interviewTime: '',
+          interviewType: `Round ${roundNumber} (Rescheduled)`,
+          interviewerName: interviewerName || undefined,
+          meetingLink: interviewLink || undefined,
+          scheduledBy: actor,
+        }).catch(() => {});
+      }
+    }
+
     const [rows] = await pool.query(
       'SELECT * FROM InterviewRounds WHERE applicationId = ? ORDER BY roundNumber ASC', [appId]
     ) as any;

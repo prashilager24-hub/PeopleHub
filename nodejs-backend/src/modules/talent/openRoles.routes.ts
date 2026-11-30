@@ -175,10 +175,33 @@ export function invalidateOpenRolesCache() {
   rolesCache = null;
 }
 
+// ── Rate limiter: 3 requests per IP per 15 minutes ────────────────────────────
+const RATE_LIMIT = 3;
+const RATE_WINDOW_MS = 15 * 60 * 1000;
+const ipHits = new Map<string, { count: number; windowStart: number }>();
+
+function publicRateLimit(req: Request, res: Response, next: () => void) {
+  const ip = (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() || req.socket.remoteAddress || 'unknown';
+  const now = Date.now();
+  const entry = ipHits.get(ip);
+  if (!entry || now - entry.windowStart >= RATE_WINDOW_MS) {
+    ipHits.set(ip, { count: 1, windowStart: now });
+    return next();
+  }
+  if (entry.count >= RATE_LIMIT) {
+    const retryAfter = Math.ceil((RATE_WINDOW_MS - (now - entry.windowStart)) / 1000);
+    res.set('Retry-After', String(retryAfter));
+    res.status(429).json({ success: false, message: 'Too many requests. Please try again later.' });
+    return;
+  }
+  entry.count += 1;
+  next();
+}
+
 // Public router: wide-open CORS, only OPEN roles
 export const publicOpenRolesRouter = Router();
 publicOpenRolesRouter.use(cors({ origin: '*', methods: ['GET', 'OPTIONS'] }));
-publicOpenRolesRouter.get('/', async (_req: Request, res: Response) => {
+publicOpenRolesRouter.get('/', publicRateLimit, async (_req: Request, res: Response) => {
   const now = Date.now();
   if (rolesCache && now < rolesCache.expiresAt) {
     res.set('X-Cache', 'HIT');

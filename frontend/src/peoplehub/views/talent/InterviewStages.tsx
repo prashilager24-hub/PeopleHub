@@ -497,31 +497,69 @@ function StageTransitionForm({ target, data, onChange, currentUser }: {
 const ROUND_INTERVIEWER_LABEL: Record<number, string> = { 1: "Interviewer 1 (EL) Feedback", 2: "Naveen's Feedback", 3: "Raja's Feedback (Final)" }
 const ROUND_MANAGER_LABEL: Record<number, string> = { 1: "Raja's Review (after Round 1)" }
 
+const ROUND_SCHED_COLOR: Record<number, string> = {
+  1: "text-amber-600 dark:text-amber-400",
+  2: "text-violet-600 dark:text-violet-400",
+  3: "text-emerald-600 dark:text-emerald-400",
+}
+
 function FeedbackModal({ app, roundNo, onClose, onSaved }: {
   app: App; roundNo: number; onClose: () => void
   onSaved: (rounds: Round[], updatedApp?: App) => void
 }) {
   const currentUser = useCurrentUserName()
+  const elManagers = useElManagers()
   const [loading, setLoading] = useState(true)
+  const [step, setStep] = useState<1 | 2>(1)
   const [status, setStatus] = useState("Scheduled")
   const [feedback, setFeedback] = useState("")
   const [managerFeedback, setManagerFeedback] = useState("")
+  // step 2 — reschedule schedule fields
+  const [reschedDateTime, setReschedDateTime] = useState("")
+  const [reschedInterviewer, setReschedInterviewer] = useState("")
+  const [reschedMode, setReschedMode] = useState("video_call")
+  const [reschedVenue, setReschedVenue] = useState("")
+  const [reschedNote, setReschedNote] = useState("")
   const [saving, setSaving] = useState(false)
 
   useEffect(() => {
     axios.get(`${BASE}/${app.id}/rounds`).then(r => {
       const rounds = (r.data as { data: Round[] }).data ?? []
       const existing = rounds.find(r => r.roundNumber === roundNo)
-      if (existing) { setStatus(existing.status || "Scheduled"); setFeedback(existing.feedback || ""); setManagerFeedback(existing.managerFeedback || "") }
+      if (existing) {
+        setStatus(existing.status || "Scheduled")
+        setFeedback(existing.feedback || "")
+        setManagerFeedback(existing.managerFeedback || "")
+        setReschedInterviewer(existing.interviewerName || "")
+      }
     }).catch(() => {}).finally(() => setLoading(false))
   }, [app.id, roundNo])
 
+  function goNext() {
+    if (status === "Rescheduled") { setStep(2); return }
+    save()
+  }
+
   async function save() {
+    if (status === "Rescheduled" && !reschedDateTime) { toast.error("Please pick a new date for the rescheduled interview."); return }
     setSaving(true)
+    let newDate: string | undefined
+    if (status === "Rescheduled" && reschedDateTime) {
+      const [datePart, timePart] = reschedDateTime.split("T")
+      const d = new Date(datePart)
+      newDate = `${d.toLocaleDateString("en-IN", { day: "2-digit", month: "long", year: "numeric" })}${timePart ? " · " + timePart : ""}`
+    }
     try {
       const res = await axios.put(`${BASE}/${app.id}/rounds/${roundNo}`, {
         status, feedback: feedback || undefined, managerFeedback: managerFeedback || undefined,
         submittedBy: currentUser,
+        ...(newDate ? { interviewDate: newDate } : {}),
+        ...(status === "Rescheduled" ? {
+          interviewerName: reschedInterviewer || undefined,
+          mode: reschedMode,
+          interviewLink: reschedMode === "video_call" ? (reschedVenue || undefined) : undefined,
+          venue: reschedMode === "in_person" ? (reschedVenue || undefined) : undefined,
+        } : {}),
       })
       const rounds = (res.data as { data: Round[]; app?: App }).data ?? []
       const updatedApp = (res.data as any).app
@@ -537,26 +575,44 @@ function FeedbackModal({ app, roundNo, onClose, onSaved }: {
     <div className="fixed inset-0 z-[70] flex items-center justify-center p-4" onClick={e => e.target === e.currentTarget && onClose()}>
       <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={onClose} />
       <div className="relative z-10 bg-white dark:bg-ink-800 rounded-xl shadow-2xl w-full max-w-md border border-ink-200 dark:border-white/10 overflow-hidden">
+        {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-ink-200 dark:border-white/10 bg-ink-50 dark:bg-ink-900/60">
           <div>
-            <p className="text-xs font-bold uppercase tracking-widest text-ink-400">Submit Feedback</p>
+            <p className="text-xs font-bold uppercase tracking-widest text-ink-400">
+              {status === "Rescheduled" ? `Reschedule · Step ${step} of 2` : "Submit Feedback"}
+            </p>
             <h3 className="text-sm font-black text-ink-900 dark:text-white mt-0.5">Round {roundNo} · {app.fullName}</h3>
           </div>
           <button onClick={onClose} className="text-ink-400 hover:text-ink-700 dark:hover:text-white p-1"><X className="size-4" /></button>
         </div>
+
+        {/* Step indicator */}
+        {status === "Rescheduled" && (
+          <div className="flex border-b border-ink-200 dark:border-white/10">
+            {["Feedback", "New Schedule"].map((label, i) => (
+              <div key={i} className={`flex-1 px-4 py-2 text-center text-xs font-bold uppercase tracking-widest transition-colors
+                ${step === i + 1 ? "text-brand-600 border-b-2 border-brand-600" : "text-ink-400"}`}>
+                <span className={`inline-flex items-center justify-center size-4 rounded-full text-[10px] mr-1.5
+                  ${step === i + 1 ? "bg-brand-600 text-white" : "bg-ink-200 dark:bg-white/10 text-ink-500"}`}>{i + 1}</span>
+                {label}
+              </div>
+            ))}
+          </div>
+        )}
+
         {loading ? (
           <div className="flex items-center justify-center py-10"><Loader2 className="size-5 animate-spin text-ink-400" /></div>
-        ) : (
+        ) : step === 1 ? (
           <div className="px-6 py-5 space-y-4">
-            <Select label="Interview Status *" value={status} onChange={setStatus} options={ROUND_STATUSES_OPTS} />
-            {status === "Rescheduled" && (
-              <p className="text-xs text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-500/10 px-3 py-2 rounded">
-                Save this, then use the drawer to reschedule the round date.
-              </p>
-            )}
+            <Select label="Interview Status *" value={status} onChange={v => { setStatus(v); setStep(1) }} options={ROUND_STATUSES_OPTS} />
             {status === "Rejected" && (
               <p className="text-xs text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-500/10 px-3 py-2 rounded flex items-center gap-2">
                 <AlertCircle className="size-3.5 shrink-0" /> This will auto-reject the candidate.
+              </p>
+            )}
+            {status === "Rescheduled" && (
+              <p className="text-xs text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-500/10 px-3 py-2 rounded flex items-center gap-2">
+                <AlertCircle className="size-3.5 shrink-0" /> Next step: set the new interview schedule.
               </p>
             )}
             <TA label={ROUND_INTERVIEWER_LABEL[roundNo] ?? "Interviewer Feedback"} value={feedback} onChange={setFeedback} placeholder="Interviewer's assessment of this round…" />
@@ -564,14 +620,41 @@ function FeedbackModal({ app, roundNo, onClose, onSaved }: {
               <TA label={ROUND_MANAGER_LABEL[roundNo]} value={managerFeedback} onChange={setManagerFeedback} placeholder="Manager's overall assessment after round 1…" />
             )}
           </div>
+        ) : (
+          <div className="px-6 py-5 space-y-3">
+            <p className={`text-[10px] font-bold uppercase tracking-widest ${ROUND_SCHED_COLOR[roundNo] ?? "text-brand-600 dark:text-brand-400"}`}>
+              Schedule Interview {roundNo}
+            </p>
+            <div className="grid grid-cols-2 gap-2">
+              <DateTimePicker label="Date & Time" value={reschedDateTime} onChange={setReschedDateTime} />
+              <div className="flex flex-col gap-1">
+                <label className="text-[10px] font-bold uppercase tracking-widest text-ink-400">Interviewer (EL)</label>
+                <select value={reschedInterviewer} onChange={e => setReschedInterviewer(e.target.value)}
+                  className="w-full border border-ink-200 dark:border-white/10 bg-white dark:bg-ink-700 text-ink-900 dark:text-white px-2.5 py-1.5 text-xs rounded focus:outline-none focus:ring-2 focus:ring-brand-500">
+                  <option value="">— select EL —</option>
+                  {elManagers.map(u => <option key={u.id} value={u.name}>{u.name}</option>)}
+                </select>
+              </div>
+            </div>
+            <ModeField mode={reschedMode} venue={reschedVenue} onMode={setReschedMode} onVenue={setReschedVenue} />
+            <TA label="Note (optional)" value={reschedNote} onChange={setReschedNote} placeholder="Any notes…" />
+          </div>
         )}
+
         <div className="flex items-center gap-3 px-6 py-4 border-t border-ink-200 dark:border-white/10 bg-ink-50 dark:bg-ink-900/40">
-          <button onClick={save} disabled={saving || loading}
+          {step === 2 && (
+            <button onClick={() => setStep(1)} className="px-4 py-2 text-xs font-semibold text-ink-500 hover:text-ink-900 dark:hover:text-white transition-colors border border-ink-200 dark:border-white/10 rounded">
+              ← Back
+            </button>
+          )}
+          <button onClick={step === 1 ? goNext : save} disabled={saving || loading}
             className="inline-flex items-center gap-2 px-5 py-2 text-sm font-bold bg-brand-600 text-white rounded hover:bg-brand-700 disabled:opacity-50 transition-colors">
             {saving && <Loader2 className="size-4 animate-spin" />}
-            {saving ? "Saving…" : "Save Feedback"}
+            {saving ? "Saving…" : step === 1 && status === "Rescheduled" ? "Next →" : "Save Feedback"}
           </button>
-          <button onClick={onClose} className="px-5 py-2 text-sm font-semibold text-ink-500 hover:text-ink-900 dark:hover:text-white transition-colors">Cancel</button>
+          {step === 1 && (
+            <button onClick={onClose} className="px-5 py-2 text-sm font-semibold text-ink-500 hover:text-ink-900 dark:hover:text-white transition-colors">Cancel</button>
+          )}
         </div>
       </div>
     </div>
@@ -961,7 +1044,7 @@ export function InterviewStages() {
 
   const stats = [
     { label: "Active candidates", value: String(apps.filter(a => a.interviewStage !== "rejected").length) },
-    { label: "Screened", value: String(apps.filter(a => a.interviewStage === "screened").length) },
+    { label: "Screened", value: String(apps.filter(a => ["screened","l1","l2","l3","offer"].includes(a.interviewStage)).length) },
     { label: "In Interviews", value: String(apps.filter(a => ["l1","l2","l3"].includes(a.interviewStage)).length) },
     { label: "At Offer", value: String(apps.filter(a => a.interviewStage === "offer").length) },
   ]
