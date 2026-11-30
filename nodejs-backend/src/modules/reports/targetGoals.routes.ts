@@ -8,7 +8,12 @@
  *  - Goal entries are added by Admins only (role 1 / Super Admin), for anyone.
  *  - Admin / Super Admin (role 1): everyone.
  * Goal entries go to UserGoalData, as Daily Activity saves them. Shifts are kept in PmsWeightage (migration 026).
+ * Entries can also be added in bulk (rows read from the Excel template in the browser), and carry supporting documents
+ * (PmsEntryDocument, migration 048; see entryDocuments.ts).
  */
+import fs from 'fs';
+import path from 'path';
+import multer from 'multer';
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import { z } from 'zod';
 import type mysql from 'mysql2/promise';
@@ -24,6 +29,10 @@ import { can } from '../access/access.service';
 import { requireModule } from '../../middlewares/permission';
 import { bulkCreateUserWorkData, bulkUpsertUserGoalData } from '../form/form.service';
 import { performanceReport, performanceReportOptions } from './performanceReport.service';
+import {
+  DOC_EXTS, DOC_MAX_FILES, DOC_MAX_MB, deleteDocument, documentCounts, documentPath, entryOwner, getDocument, listDocuments, saveDocuments,
+  type EntryType,
+} from './entryDocuments';
 
 type DbRow = mysql.RowDataPacket;
 const router = Router();
@@ -101,7 +110,8 @@ router.post('/report', eitherPage, validate(ReportSchema), async (req, res, next
     const ids = [...new Set([...report.people.map((p) => p.userId), ...(body.userId ? [body.userId] : [])])];
     const shifts = await shiftsFor(ids, report.pms.shiftYear);
     const editable = ids.filter((id) => manages(v, id));
-    sendSuccess(res, { ...report, shifts, editable });
+    const docs = await documentCounts(report.targetTable.map((t) => Number(t.id)), report.goalTable.map((g) => Number(g.id)));
+    sendSuccess(res, { ...report, shifts, editable, docs });
   } catch (e) { next(e); }
 });
 
@@ -188,7 +198,7 @@ router.post('/target', requireModule(GOALS, 'create'), validate(z.object({ targe
       totalTimePerSetup: 0, timeTakenToWork: 0,
     }]);
     refreshDayRows();
-    sendSuccess(res, saved ?? null, 201);
+    sendSuccess(res, { ...(saved ?? {}), id: saved ? Number((saved as { dailyTaskLogID?: unknown }).dailyTaskLogID) : null }, 201);
   } catch (e) { next(e); }
 });
 
@@ -205,7 +215,143 @@ router.post('/goal', requireModule(GOALS), validate(z.object({ userId: z.coerce.
     const dept = Number(rows[0]!['DepartmentID']);
     if (dept === 18) throw AppError.badRequest('Goals of this sub department are logged elsewhere and cannot be added here');
     await bulkUpsertUserGoalData([{ userID: b.userId, goalID: b.goalId, departmentID: dept, workDate: b.workDate, fixedGoal: b.expected, achievedGoal: b.achieved, comment: b.comment?.trim() || null }]);
-    sendSuccess(res, { saved: true }, 201);
+    const [ids] = await pool.query<DbRow[]>(
+      'SELECT UserGoalDataID FROM UserGoalData WHERE WorkDate = ? AND UserID = ? AND GoalID = ? AND GoalType IS NULL LIMIT 1', [b.workDate, b.userId, b.goalId]);
+    sendSuccess(res, { saved: true, id: ids.length ? Number(ids[0]!['UserGoalDataID']) : null }, 201);
+  } catch (e) { next(e); }
+});
+
+// ── bulk upload: rows read from the Excel template in the browser. Every row is checked first; if any row is wrong,
+// nothing is saved and the wrong rows are listed (row = the Excel row number) ──
+const BULK_MAX = 1000;
+type RowError = { row: number; message: string };
+const bulkFail = (res: Response, errors: RowError[]) =>
+  res.status(400).json({ success: false, message: `${errors.length} row${errors.length === 1 ? '' : 's'} need fixing. Nothing was saved.`, errors: errors.slice(0, 200) });
+const today = () => { const t = new Date(); return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`; };
+
+const BulkTargetRow = z.object({ row: z.number().int(), targetId: z.coerce.number().int().positive(), workDate: ymd, expected: num, achieved: num, remarks: z.string().max(2000).nullish() });
+router.post('/target/bulk', requireModule(GOALS, 'create'), validate(z.object({ rows: z.array(BulkTargetRow).min(1).max(BULK_MAX) })), async (req, res, next) => {
+  try {
+    const v = await viewerOf(req);
+    const rows = req.body.rows as z.infer<typeof BulkTargetRow>[];
+    const [mine] = await pool.query<DbRow[]>(
+      `SELECT t.TargetID, t.DepartmentID FROM DepartmentTarget t JOIN DepartmentUser du ON du.DepartmentID = t.DepartmentID AND du.UserID = ?
+       WHERE t.IsActive = 1`, [v.id]);
+    const deptOf = new Map(mine.map((r) => [Number(r['TargetID']), Number(r['DepartmentID'])]));
+    const errors: RowError[] = [];
+    for (const r of rows) {
+      if (!deptOf.has(r.targetId)) errors.push({ row: r.row, message: `Target ID ${r.targetId} is not one of your sub department's active targets` });
+      else if (r.workDate > today()) errors.push({ row: r.row, message: 'The date cannot be in the future' });
+    }
+    if (errors.length) { bulkFail(res, errors); return; }
+    const saved = await bulkCreateUserWorkData(rows.map((r) => ({
+      taskID: 0, targetID: r.targetId, userID: v.id, workDate: r.workDate, departmentID: deptOf.get(r.targetId)!,
+      units: r.expected, achivedUnits: r.achieved, isForTarget: true, remarks: r.remarks?.trim() || null,
+      totalTimePerSetup: 0, timeTakenToWork: 0,
+    })));
+    refreshDayRows();
+    sendSuccess(res, { saved: saved.length }, 201);
+  } catch (e) { next(e); }
+});
+
+const BulkGoalRow = z.object({ row: z.number().int(), userId: z.coerce.number().int().positive(), goalId: z.coerce.number().int().positive(), workDate: ymd, expected: num, achieved: num, comment: z.string().max(2000).nullish() });
+router.post('/goal/bulk', requireModule(GOALS), validate(z.object({ rows: z.array(BulkGoalRow).min(1).max(BULK_MAX) })), async (req, res, next) => {
+  try {
+    const v = await viewerOf(req);
+    if (v.kind !== 'admin') throw AppError.forbidden('Only an Admin can add goals');
+    const rows = req.body.rows as z.infer<typeof BulkGoalRow>[];
+    const users = [...new Set(rows.map((r) => r.userId))];
+    const [links] = await pool.query<DbRow[]>(
+      `SELECT g.GoalID, du.UserID, g.DepartmentID FROM DepartmentGoal g JOIN DepartmentUser du ON du.DepartmentID = g.DepartmentID
+       JOIN Users u ON u.UserID = du.UserID AND u.IsUserArchived = 0
+       WHERE g.IsActive = 1 AND du.UserID IN (?)`, [users]);
+    const deptOf = new Map(links.map((r) => [`${r['UserID']}|${r['GoalID']}`, Number(r['DepartmentID'])]));
+    const errors: RowError[] = [];
+    for (const r of rows) {
+      const dept = deptOf.get(`${r.userId}|${r.goalId}`);
+      if (dept == null) errors.push({ row: r.row, message: `Goal ID ${r.goalId} is not an active goal of associate ID ${r.userId}'s sub department` });
+      else if (dept === 18) errors.push({ row: r.row, message: 'Goals of this sub department are logged elsewhere and cannot be added here' });
+    }
+    if (errors.length) { bulkFail(res, errors); return; }
+    await bulkUpsertUserGoalData(rows.map((r) => ({ userID: r.userId, goalID: r.goalId, departmentID: deptOf.get(`${r.userId}|${r.goalId}`)!, workDate: r.workDate, fixedGoal: r.expected, achievedGoal: r.achieved, comment: r.comment?.trim() || null })));
+    sendSuccess(res, { saved: rows.length }, 201);
+  } catch (e) { next(e); }
+});
+
+// ── supporting documents of an entry (PDF / Word / Excel / images / videos) ──
+const docUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: DOC_MAX_MB * 1024 * 1024, files: DOC_MAX_FILES },
+  fileFilter: (_req, file, cb) => {
+    const ext = path.extname(file.originalname).toLowerCase();
+    if (DOC_EXTS.includes(ext)) cb(null, true);
+    else cb(new Error(`"${ext || file.originalname}" files are not accepted. Use PDF, Word, Excel, an image or a video.`));
+  },
+});
+const takeFiles = (req: Request, res: Response, next: NextFunction) => {
+  docUpload.array('files', DOC_MAX_FILES)(req, res, (err: unknown) => {
+    if (err instanceof multer.MulterError) {
+      const msg = err.code === 'LIMIT_FILE_SIZE' ? `A file is too large. Each file can be up to ${DOC_MAX_MB} MB.` : err.code === 'LIMIT_FILE_COUNT' ? `Up to ${DOC_MAX_FILES} files at a time.` : err.message;
+      next(AppError.badRequest(msg)); return;
+    }
+    if (err) { next(AppError.badRequest((err as Error).message)); return; }
+    next();
+  });
+};
+const entryType = (x: unknown): EntryType => { const t = String(x ?? '').toUpperCase(); if (t !== 'TARGET' && t !== 'GOAL') throw AppError.badRequest('type must be TARGET or GOAL'); return t; };
+const idOf = (x: unknown) => { const id = Number(x); if (!Number.isInteger(id) || id <= 0) throw AppError.badRequest('Pick an entry'); return id; };
+/** may see an entry's documents: its owner, their leaders (the Hierarchy), Admins */
+const maySee = (v: Viewer, owner: number) => owner === v.id || v.team === 'all' || v.team.has(owner);
+
+router.get('/documents', eitherPage, async (req, res, next) => {
+  try {
+    const v = await viewerOf(req);
+    const type = entryType(req.query['type']), entryId = idOf(req.query['entryId']);
+    const owner = await entryOwner(type, entryId);
+    if (owner == null) throw AppError.notFound('This entry no longer exists');
+    if (!maySee(v, owner)) throw AppError.forbidden('You can see only your own and your team’s documents');
+    const docs = await listDocuments(type, entryId);
+    sendSuccess(res, { canUpload: owner === v.id || manages(v, owner), docs: docs.map((d) => ({ ...d, canDelete: d.uploadedById === v.id || v.kind === 'admin' })) });
+  } catch (e) { next(e); }
+});
+
+router.post('/documents', requireModule(GOALS), takeFiles, async (req, res, next) => {
+  try {
+    const v = await viewerOf(req);
+    const type = entryType(req.body?.type), entryId = idOf(req.body?.entryId);
+    const files = (req.files as Express.Multer.File[] | undefined) ?? [];
+    if (!files.length) throw AppError.badRequest('Choose at least one file');
+    const owner = await entryOwner(type, entryId);
+    if (owner == null) throw AppError.notFound('This entry no longer exists');
+    if (owner !== v.id && !manages(v, owner)) throw AppError.forbidden('You can attach documents only to your own or your team’s entries');
+    await saveDocuments(type, entryId, owner, v.id, files);
+    sendSuccess(res, { saved: files.length }, 201);
+  } catch (e) { next(e); }
+});
+
+router.get('/documents/:id/file', eitherPage, async (req, res, next) => {
+  try {
+    const v = await viewerOf(req);
+    const doc = await getDocument(idOf(req.params['id']));
+    if (!doc) throw AppError.notFound('Document not found');
+    if (!maySee(v, doc.userId)) throw AppError.forbidden('You can see only your own and your team’s documents');
+    const file = documentPath(doc.storedName);
+    if (!file || !fs.existsSync(file)) throw AppError.notFound('The file is missing on the server');
+    res.setHeader('Content-Type', doc.mimeType || 'application/octet-stream');
+    res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(doc.fileName)}`);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    fs.createReadStream(file).on('error', next).pipe(res);
+  } catch (e) { next(e); }
+});
+
+router.delete('/documents/:id', requireModule(GOALS), async (req, res, next) => {
+  try {
+    const v = await viewerOf(req);
+    const doc = await getDocument(idOf(req.params['id']));
+    if (!doc) throw AppError.notFound('Document not found');
+    if (doc.uploadedById !== v.id && v.kind !== 'admin') throw AppError.forbidden('Only the person who uploaded it, or an Admin, can remove a document');
+    await deleteDocument(doc.id, doc.storedName);
+    sendSuccess(res, { deleted: doc.id });
   } catch (e) { next(e); }
 });
 

@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import axios from "axios";
 import { Calculator, CalendarDays, ChevronDown, Flag, Lightbulb, Plus, Target, Users } from "lucide-react";
 import { ScoreGuide } from "@/peoplehub/views/pms/ScoreGuide";
+import { BulkEntryUpload } from "@/peoplehub/views/pms/BulkEntryUpload";
+import { AttachField, DocsCell, DocumentsModal, uploadDocuments, type EntryKind } from "@/peoplehub/views/pms/EntryDocuments";
 import {
   addToast, Autocomplete, AutocompleteItem, Button, Card, Checkbox, Input, Modal, ModalBody, ModalContent, ModalFooter, ModalHeader,
   Select, SelectItem, Spinner, Tab, Tabs, Textarea,
@@ -47,10 +49,12 @@ interface Report {
   level: "person" | "sub" | "dept" | "company"; quarters: QuarterRow[]; cards: Cards;
   charts: { target: { period: string; value: number }[]; goal: { period: string; value: number }[] };
   targetTable: TargetRow[]; goalTable: GoalRow[]; people: Person[]; pms: PmsBlock; shifts: Record<string, Shift>; editable: number[];
+  /** supporting documents per entry: "TARGET:12" / "GOAL:34" → count */
+  docs?: Record<string, number>;
 }
-interface AddItem { id: number; name: string; unit: number | null; frequency: string | null; subDepartmentId: number; subDepartment: string }
-interface AddOptions { canAddGoal: boolean; targets: AddItem[]; people: { id: number; name: string; subDepartmentIds: number[] }[]; goals: AddItem[] }
-type EntryRow = { type: "Target" | "Goal"; period: string; date: string; department: string; subDepartment: string; associate: string; name: string; expected: number | null; achieved: number | null; pct: number | null; frequency: string | null; remarks: string };
+export interface AddItem { id: number; name: string; unit: number | null; frequency: string | null; subDepartmentId: number; subDepartment: string }
+export interface AddOptions { canAddGoal: boolean; targets: AddItem[]; people: { id: number; name: string; subDepartmentIds: number[] }[]; goals: AddItem[] }
+type EntryRow = { id: number; type: "Target" | "Goal"; period: string; date: string; department: string; subDepartment: string; associate: string; name: string; expected: number | null; achieved: number | null; pct: number | null; frequency: string | null; remarks: string };
 
 const data = <T,>(r: { data?: any }): T => r.data?.response ?? r.data?.data ?? r.data;
 const errText = (e: any, fallback: string) => e?.response?.data?.message ?? fallback;
@@ -76,6 +80,7 @@ function PmsDashboardView() {
   const [qTab, setQTab] = useState("sel");
   const [qReport, setQReport] = useState<Report | null>(null);
   const [qLoading, setQLoading] = useState(false);
+  const [qBump, setQBump] = useState(0); // reloads the open quarter tab (e.g. after documents change)
   const [showMore, setShowMore] = useState(false);
   const [openCalc, setOpenCalc] = useState<Set<string>>(new Set());
   const toggleCalc = (id: string) => setOpenCalc((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
@@ -159,7 +164,7 @@ function PmsDashboardView() {
       .catch((e) => { if (live) setError(errText(e, "Could not load this quarter. Please try again.")); })
       .finally(() => { if (live) setQLoading(false); });
     return () => { live = false; };
-  }, [ctx, isEmployee, qTab, year, grain, excludeZero]);
+  }, [ctx, isEmployee, qTab, year, grain, excludeZero, qBump]);
   const selText = custom ? `${fmtDate(from)} – ${fmtDate(to)}` : qs.map((q) => `Q${q}`).join(" + ");
   /** the quarters a tab covers, e.g. "Q1 + Q2 2026" or "Q3 2026" */
   const qWhy = qTab !== "sel" ? `Q${qTab} ${year}` : custom ? selText : `${selText} ${year}`;
@@ -255,12 +260,13 @@ function PmsDashboardView() {
   ];
 
   // ── the target and goal entries behind the figures (same tables as Target & Goals) ──
-  const { tCols, gCols, aCols } = useMemo(() => entryColumns(isEmployee), [isEmployee]);
+  const [docEntry, setDocEntry] = useState<{ type: EntryKind; id: number; title: string } | null>(null);
+  const { tCols, gCols, aCols } = useMemo(() => entryColumns(isEmployee, { counts: shown?.docs ?? {}, open: (type, id, title) => setDocEntry({ type, id, title }) }), [isEmployee, shown]);
   const tRows = useMemo(() => newestFirst(shown?.targetTable ?? []), [shown]);
   const gRows = useMemo(() => newestFirst(shown?.goalTable ?? []), [shown]);
   const aRows = useMemo(() => newestFirst<EntryRow>([
-    ...tRows.map((r): EntryRow => ({ type: "Target", period: r.period, date: r.date, department: r.department, subDepartment: r.subDepartment, associate: r.associate, name: r.targetName, expected: r.expected, achieved: r.achieved, pct: r.pct, frequency: r.frequency, remarks: r.remarks })),
-    ...gRows.map((r): EntryRow => ({ type: "Goal", period: r.period, date: r.date, department: r.department, subDepartment: r.subDepartment, associate: r.associate, name: r.goalName, expected: r.expected, achieved: r.achieved, pct: r.pct, frequency: r.frequency, remarks: r.remarks })),
+    ...tRows.map((r): EntryRow => ({ id: r.id, type: "Target", period: r.period, date: r.date, department: r.department, subDepartment: r.subDepartment, associate: r.associate, name: r.targetName, expected: r.expected, achieved: r.achieved, pct: r.pct, frequency: r.frequency, remarks: r.remarks })),
+    ...gRows.map((r): EntryRow => ({ id: r.id, type: "Goal", period: r.period, date: r.date, department: r.department, subDepartment: r.subDepartment, associate: r.associate, name: r.goalName, expected: r.expected, achieved: r.achieved, pct: r.pct, frequency: r.frequency, remarks: r.remarks })),
   ]), [tRows, gRows]);
   const downloadExcel = async () => {
     const XLSX = await import("xlsx");
@@ -570,6 +576,7 @@ function PmsDashboardView() {
       {tab === "goals" && <DataTable defaultSort={NEWEST} title="Goal performance" note={`${gRows.length} rows · newest first`} cols={gCols} rows={gRows} csvName={`goal-performance-${from}-to-${to}.csv`} empty="No goals match these filters." />}
       {tab === "targets" && <DataTable defaultSort={NEWEST} title="Target performance" note={`${tRows.length} rows · newest first`} cols={tCols} rows={tRows} csvName={`target-performance-${from}-to-${to}.csv`} empty="No target entries match these filters." />}
 
+      {docEntry && <DocumentsModal entry={docEntry} onClose={() => setDocEntry(null)} onChanged={() => { load(); setQBump((n) => n + 1); }} />}
       <Modal isOpen={!!shiftFor} onOpenChange={(o) => { if (!o) setShiftFor(null); }} size="md">
         <ModalContent>
           <ModalHeader className="flex flex-col gap-1">
@@ -595,7 +602,17 @@ function PmsDashboardView() {
 // ── entries: the Target & Goals page ──
 const remarksCell = (r: { remarks: string }) => (r.remarks ? <span className="line-clamp-2" title={r.remarks}>{r.remarks}</span> : <span className="text-ink-400">—</span>);
 const dayCol = <T extends { date: string }>(): Col<T> => ({ key: "date" as keyof T & string, label: "Date", render: (r) => periodLabel(r.date, "day"), csv: (r) => r.date });
-function entryColumns(isEmployee: boolean) {
+/** the "Docs" column: count of supporting documents, opens the documents window (rule rows have no entry: id < 0) */
+type DocsCol = { counts: Record<string, number>; open: (type: EntryKind, id: number, title: string) => void };
+function docsColumn<T extends { id: number; date: string }>(d: DocsCol | undefined, typeOf: (r: T) => EntryKind, nameOf: (r: T) => string): Col<T>[] {
+  if (!d) return [];
+  return [{
+    key: "id" as keyof T & string, label: "Docs",
+    render: (r) => (r.id > 0 ? <DocsCell count={d.counts[`${typeOf(r)}:${r.id}`] ?? 0} onOpen={() => d.open(typeOf(r), r.id, `${nameOf(r)} · ${periodLabel(r.date, "day")}`)} /> : <span className="text-ink-400">—</span>),
+    csv: (r) => d.counts[`${typeOf(r)}:${r.id}`] ?? 0,
+  }];
+}
+function entryColumns(isEmployee: boolean, docs?: DocsCol) {
   const who = <T,>(): Col<T>[] => (isEmployee ? [] : [{ key: "associate" as keyof T & string, label: "Associate" }]);
   const tCols: Col<TargetRow>[] = [
     dayCol<TargetRow>(), ...who<TargetRow>(), { key: "subDepartment", label: "Sub Department" }, { key: "targetName", label: "Target" },
@@ -603,12 +620,14 @@ function entryColumns(isEmployee: boolean) {
     { key: "pct", label: "% Achieved", num: true, render: (r) => <PctChip v={r.pct} /> },
     { key: "takenHrs", label: "Time Taken", num: true, render: (r) => hm(r.takenHrs), csv: (r) => hm(r.takenHrs) },
     { key: "frequency", label: "Frequency" }, { key: "remarks", label: "Remarks", render: remarksCell },
+    ...docsColumn<TargetRow>(docs, () => "TARGET", (r) => r.targetName),
   ];
   const gCols: Col<GoalRow>[] = [
     dayCol<GoalRow>(), ...who<GoalRow>(), { key: "subDepartment", label: "Sub Department" }, { key: "goalName", label: "Goal" },
     { key: "expected", label: "Expected", num: true, render: (r) => num(r.expected) }, { key: "achieved", label: "Achieved", num: true, render: (r) => num(r.achieved) },
     { key: "pct", label: "% Achieved", num: true, render: (r) => <PctChip v={r.pct} /> },
     { key: "frequency", label: "Frequency" }, { key: "remarks", label: "Comments", render: remarksCell },
+    ...docsColumn<GoalRow>(docs, () => "GOAL", (r) => r.goalName),
   ];
   const aCols: Col<EntryRow>[] = [
     { key: "type", label: "Type", render: (r) => <span className={`inline-block px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ${r.type === "Goal" ? "bg-brand-50 text-brand-700 dark:bg-brand-500/15 dark:text-brand-300" : "bg-ink-100 text-ink-700 dark:bg-white/10 dark:text-ink-200"}`}>{r.type}</span>, csv: (r) => r.type },
@@ -616,6 +635,7 @@ function entryColumns(isEmployee: boolean) {
     { key: "expected", label: "Expected", num: true, render: (r) => num(r.expected) }, { key: "achieved", label: "Achieved", num: true, render: (r) => num(r.achieved) },
     { key: "pct", label: "% Achieved", num: true, render: (r) => <PctChip v={r.pct} /> },
     { key: "frequency", label: "Frequency" }, { key: "remarks", label: "Remarks", render: remarksCell },
+    ...docsColumn<EntryRow>(docs, (r) => (r.type === "Goal" ? "GOAL" : "TARGET"), (r) => r.name),
   ];
   return { tCols, gCols, aCols };
 }
@@ -673,10 +693,11 @@ function TargetGoalsList() {
   const targets = useMemo(() => newestFirst((report?.targetTable ?? []).filter((r) => !q || [r.targetName, r.associate, r.subDepartment, r.remarks].some((x) => String(x ?? "").toLowerCase().includes(q)))), [report, q]);
   const goals = useMemo(() => newestFirst((report?.goalTable ?? []).filter((r) => !q || [r.goalName, r.associate, r.subDepartment, r.remarks].some((x) => String(x ?? "").toLowerCase().includes(q)))), [report, q]);
   const all = useMemo(() => newestFirst<EntryRow>([
-    ...targets.map((r): EntryRow => ({ type: "Target", period: r.period, date: r.date, department: r.department, subDepartment: r.subDepartment, associate: r.associate, name: r.targetName, expected: r.expected, achieved: r.achieved, pct: r.pct, frequency: r.frequency, remarks: r.remarks })),
-    ...goals.map((r): EntryRow => ({ type: "Goal", period: r.period, date: r.date, department: r.department, subDepartment: r.subDepartment, associate: r.associate, name: r.goalName, expected: r.expected, achieved: r.achieved, pct: r.pct, frequency: r.frequency, remarks: r.remarks })),
+    ...targets.map((r): EntryRow => ({ id: r.id, type: "Target", period: r.period, date: r.date, department: r.department, subDepartment: r.subDepartment, associate: r.associate, name: r.targetName, expected: r.expected, achieved: r.achieved, pct: r.pct, frequency: r.frequency, remarks: r.remarks })),
+    ...goals.map((r): EntryRow => ({ id: r.id, type: "Goal", period: r.period, date: r.date, department: r.department, subDepartment: r.subDepartment, associate: r.associate, name: r.goalName, expected: r.expected, achieved: r.achieved, pct: r.pct, frequency: r.frequency, remarks: r.remarks })),
   ]), [targets, goals]);
-  const { tCols, gCols, aCols } = useMemo(() => entryColumns(isEmployee), [isEmployee]);
+  const [docEntry, setDocEntry] = useState<{ type: EntryKind; id: number; title: string } | null>(null);
+  const { tCols, gCols, aCols } = useMemo(() => entryColumns(isEmployee, { counts: report?.docs ?? {}, open: (type, id, title) => setDocEntry({ type, id, title }) }), [isEmployee, report]);
 
   const latest = all[0]?.date;
   const stats = [
@@ -772,6 +793,7 @@ function TargetGoalsList() {
       {tab === "targets" && <DataTable defaultSort={NEWEST} title="Targets" note="newest first" cols={tCols} rows={targets} csvName={`targets-${from}-to-${to}.csv`} empty="No target entries for this period. Use Add target to log one." />}
 
       {adding && <AddEntryModal kind={adding} onClose={() => setAdding(null)} onSaved={(isTarget) => { setAdding(null); load(); if (isTarget) setTimeout(load, 8000); }} />}
+      {docEntry && <DocumentsModal entry={docEntry} onClose={() => setDocEntry(null)} onChanged={load} />}
     </section>
   );
 }
@@ -785,6 +807,8 @@ function AddEntryModal({ kind, onClose, onSaved }: { kind: "target" | "goal"; on
   const [expected, setExpected] = useState("");
   const [achieved, setAchieved] = useState("");
   const [note, setNote] = useState("");
+  const [files, setFiles] = useState<File[]>([]);
+  const [mode, setMode] = useState<"one" | "bulk">("one");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   useEffect(() => { axios.get(`${BASE}/add-options`).then((r) => setOpts(data<AddOptions>(r))).catch((e) => setErr(errText(e, "Could not load the list."))); }, []);
@@ -804,20 +828,38 @@ function AddEntryModal({ kind, onClose, onSaved }: { kind: "target" | "goal"; on
       ? { targetId: Number(itemId), workDate, expected: Number(expected), achieved: Number(achieved), remarks: note || null }
       : { userId: Number(userId), goalId: Number(itemId), workDate, expected: Number(expected), achieved: Number(achieved), comment: note || null };
     axios.post(`${BASE}/${kind}`, body)
-      .then(() => { addToast({ title: isTarget ? "Target saved" : "Goal saved", description: isTarget ? "The figures refresh in a few seconds." : undefined, color: "success" }); onSaved(isTarget); })
+      .then(async (r) => {
+        // then the supporting documents, on the entry just saved
+        const id = Number(data<{ id?: number | null }>(r)?.id);
+        let docsNote = "";
+        if (files.length) {
+          if (id > 0) {
+            try { await uploadDocuments(isTarget ? "TARGET" : "GOAL", id, files); docsNote = ` · ${files.length} document${files.length === 1 ? "" : "s"} attached`; }
+            catch (e) { addToast({ title: "Entry saved, but the documents were not attached", description: `${errText(e, "Please try again.")} Use the paperclip in the table to attach them.`, color: "warning" }); }
+          } else addToast({ title: "Entry saved, but the documents were not attached", description: "Use the paperclip in the table to attach them.", color: "warning" });
+        }
+        addToast({ title: (isTarget ? "Target saved" : "Goal saved") + docsNote, description: isTarget ? "The figures refresh in a few seconds." : undefined, color: "success" });
+        onSaved(isTarget);
+      })
       .catch((e) => setErr(errText(e, "Could not save. Please check the fields and try again.")))
       .finally(() => setBusy(false));
   };
 
   return (
-    <Modal isOpen onOpenChange={(o) => { if (!o) onClose(); }} size="lg">
+    <Modal isOpen onOpenChange={(o) => { if (!o) onClose(); }} size={mode === "bulk" ? "3xl" : "lg"} scrollBehavior="inside">
       <ModalContent>
         <ModalHeader className="flex flex-col gap-1">
           <span className="flex items-center gap-2">{isTarget ? <Target size={18} /> : <Flag size={18} />}{isTarget ? "Add target" : "Add goal"}</span>
           <span className="text-xs font-normal text-ink-500">{isTarget ? "Log what you achieved against one of your targets. It counts in your target % like a Daily Activity entry." : "Log a goal result for an employee (Admins only). Adding the same goal for the same person and date replaces the earlier value."}</span>
         </ModalHeader>
         <ModalBody className="gap-3">
+          <Tabs aria-label="How to add" selectedKey={mode} onSelectionChange={(k) => setMode(String(k) as "one" | "bulk")} size="sm">
+            <Tab key="one" title="One entry" />
+            <Tab key="bulk" title="Bulk upload (Excel)" />
+          </Tabs>
           {!opts && !err && <span className="flex items-center gap-2 text-sm text-ink-500"><Spinner size="sm" /> Loading…</span>}
+          {mode === "bulk" && opts && <BulkEntryUpload kind={kind} opts={opts} onDone={() => onSaved(isTarget)} />}
+          {mode === "one" && <>
           {opts && !isTarget && (
             <Autocomplete label="Associate" size="sm" isRequired selectedKey={userId || null} onSelectionChange={(k) => setUserId(k == null ? "" : String(k))} defaultItems={opts.people.map((p) => ({ id: String(p.id), name: p.name }))}>
               {(p: { id: string; name: string }) => <AutocompleteItem key={p.id}>{p.name}</AutocompleteItem>}
@@ -836,11 +878,13 @@ function AddEntryModal({ kind, onClose, onSaved }: { kind: "target" | "goal"; on
           </div>
           {expected !== "" && achieved !== "" && Number(expected) > 0 && <p className="text-xs text-ink-500">% achieved: <b className="text-ink-900 dark:text-white">{((Number(achieved) * 100) / Number(expected)).toFixed(2)}%</b></p>}
           <Textarea label={isTarget ? "Remarks" : "Comment"} size="sm" minRows={2} value={note} onValueChange={setNote} />
+          <AttachField files={files} onChange={setFiles} />
+          </>}
           {err && <p className="text-sm text-rose-600">{err}</p>}
         </ModalBody>
         <ModalFooter>
-          <Button variant="light" onPress={onClose}>Cancel</Button>
-          <Button color="primary" startContent={<Plus size={15} />} isDisabled={!ready} isLoading={busy} onPress={save}>{isTarget ? "Save target" : "Save goal"}</Button>
+          <Button variant="light" onPress={onClose}>{mode === "bulk" ? "Close" : "Cancel"}</Button>
+          {mode === "one" && <Button color="primary" startContent={<Plus size={15} />} isDisabled={!ready} isLoading={busy} onPress={save}>{isTarget ? "Save target" : "Save goal"}</Button>}
         </ModalFooter>
       </ModalContent>
     </Modal>

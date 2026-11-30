@@ -58,6 +58,9 @@ npm run db:migrate         # migrate.ts now lives in src/database/ (the npm scri
 | `038_application_sourced_fields` … `044_backfill_round_statuses` | Talent Acquisition |
 | `045_hrms` | 13 `Hrms*` tables, leave types, HRMS settings, HRMS page access for roles |
 | `047_epa_review_module` | EPA Review page access; drops `EpaQuarter` / `EpaUpload` if they exist |
+| `048_pms_entry_documents` | Target & Goals supporting documents (`PmsEntryDocument`) |
+
+**nginx upload size (needed for Target & Goals documents, up to 50 MB each):** in the nginx server block that proxies the API, set `client_max_body_size 60m;` and run `sudo nginx -t && sudo systemctl reload nginx`. The backend saves the files in `nodejs-backend/uploads/pms-docs`; keep `uploads/` in backups.
 
 - If it stops with **"Move these to src/database/migrations"**, someone added a `.sql` file in the old `src/config/migrations`. Move it, then run again.
 - Everything is MariaDB 10.11 safe (no MySQL-only SQL, exact table-name case).
@@ -107,6 +110,28 @@ cd ../frontend && npm install
 Restart both. Then, only if needed, restore the backup from step 1. HRMS has an undo script: `nodejs-backend/src/database/migrations/down/045_hrms.down.sql`.
 
 ---
+
+## 2026-11-30 — Target & Goals: bulk upload (Excel template) and supporting documents  (branch HRMS-Module-Update)
+Summary: Add target and Add goal now have two tabs: "One entry" (as before, plus attaching documents) and "Bulk upload (Excel)". Bulk upload means: download the template (it lists your targets, or for an Admin the associates and goals, with their IDs), fill one row per entry, upload it, and check the preview. Every row is checked; if any row is wrong, nothing is saved and the wrong rows are shown. Every target and goal entry can carry supporting documents (PDF, Word, Excel / CSV, images, videos; up to 10 files, 50 MB each) through the new "Docs" paperclip column in the entries tables (Target & Goals and PMS Dashboard).
+Who: an employee adds and attaches to their own entries; a leader can attach to their team's entries; goals stay Admin-only. Documents are seen by the entry's owner, their leaders (Hierarchy) and Admins. The uploader or an Admin can remove one.
+
+### Frontend
+- `peoplehub/views/pms/BulkEntryUpload.tsx` (new): template download, Excel reading, row checks, preview, save.
+- `peoplehub/views/pms/EntryDocuments.tsx` (new): attach field, Docs column cell, documents window (download / remove / add).
+- `peoplehub/views/pms/TargetGoals.tsx`: One entry / Bulk upload tabs in the Add window, attachments on save, Docs column on the entries tables.
+### Backend
+- `modules/reports/targetGoals.routes.ts`: `POST /target-goals/target/bulk` and `/goal/bulk` (max 1000 rows, all-or-nothing); `GET/POST /target-goals/documents`, `GET /target-goals/documents/:id/file`, `DELETE /target-goals/documents/:id`; `/report` returns `docs` counts; `/target` and `/goal` return the new entry `id`.
+- `modules/reports/entryDocuments.ts` (new): storage in `nodejs-backend/uploads/pms-docs` (random names, not served publicly; downloads go through the API with access checks).
+### Database
+- `048_pms_entry_documents.sql`: new table `PmsEntryDocument`. Run `npm run db:migrate`.
+### Env / config
+- none
+### Notes
+- Production:
+  1. `cd nodejs-backend && npm run db:migrate` (applies 048), then restart the backend and frontend.
+  2. nginx: allow uploads up to 50 MB on the API, e.g. `client_max_body_size 60m;` in the server block (the default 1 MB blocks most documents).
+  3. `nodejs-backend/uploads/` must be writable by the backend and included in backups (it now also holds `pms-docs`).
+- Checked (local, test user appraisal.emp2): bulk with a wrong row → 400 and nothing saved; future date rejected; goal bulk blocked for non-admins; 2 bulk rows + 1 single entry saved and shown in the report; PDF + PNG attached, `.exe` rejected, list / count / download work; no login → 401; another associate → 403 on list and download; remove works. Test entries and files cleaned up. Goal bulk as an Admin was not run (no Admin test login locally). Frontend builds; backend tsc clean.
 
 ## 2026-11-30 — PMS Dashboard: quarter tabs on My PMS Dashboard  (branch HRMS-Module-Update)
 Summary: on My PMS Dashboard (a user's own view), the filters and the Avg Goal % / Avg Target % / PMS Score cards stay as they were and follow the filters. The All / Goals / Targets tabs above the cards are removed. Below the cards are new quarter tabs: the picked quarters together (e.g. "Q1 + Q2"), then each quarter on its own. Each tab shows "Why your score is what it is" with its quarters named (e.g. "Q1 + Q2 2026"), the Goal / Target / Score charts, and the entries with All / Goals / Targets tabs. Working hours are removed from this view. Team PMS Overview and PMS Overview are unchanged.
