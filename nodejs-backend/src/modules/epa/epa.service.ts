@@ -49,32 +49,43 @@ function quartersOf(year: number): number[] {
   return [1, 2, 3, 4].filter((x) => year < y || x <= q);
 }
 
-/** A person's EPA for a year: one row per quarter, newest first, with what the viewer may change */
-export async function personYear(v: Viewer, userId: number, year: number) {
-  if (!maySee(v, userId)) throw AppError.forbidden('You can see only your own and your team’s EPA reviews');
-  const [[person]] = await pool.query<DbRow[]>('SELECT UserID, UserName FROM Users WHERE UserID = ? LIMIT 1', [userId]);
-  if (!person) throw AppError.notFound('This person was not found');
-  const qs = quartersOf(year);
-  const report = qs.length
-    ? await performanceReport({ from: `${year}-01-01`, to: `${year}-12-31`, grain: 'quarter', userId, excludeZero: false }, null)
-    : null;
-  const fig = new Map((report?.pms.charts ?? []).map((c) => [c.period, c]));
-  const [rows] = await pool.query<DbRow[]>(
+/**
+ * EPA rows for the given quarters of one person, in the order given: the PMS figures and what was written.
+ * Also used by Appraisal and Variable Pay ("Goals and targets by quarter"), which check access themselves.
+ */
+export async function epaRows(userId: number, list: { year: number; quarter: number }[]) {
+  const years = [...new Set(list.map((x) => x.year))];
+  const fig = new Map<string, { goalPct: number | null; targetPct: number | null; score: number | null }>();
+  for (const y of years) {
+    const report = await performanceReport({ from: `${y}-01-01`, to: `${y}-12-31`, grain: 'quarter', userId, excludeZero: false }, null);
+    for (const c of report.pms.charts) fig.set(c.period, c);
+  }
+  const [rows] = years.length ? await pool.query<DbRow[]>(
     `SELECT e.*, m.UserName AS ManagerName, h.UserName AS HrName FROM EpaReview e
      LEFT JOIN Users m ON m.UserID = e.ManagerBy LEFT JOIN Users h ON h.UserID = e.HrBy
-     WHERE e.UserID = ? AND e.PeriodYear = ?`, [userId, year]);
-  const saved = new Map(rows.map((r) => [Number(r['Quarter']), r]));
+     WHERE e.UserID = ? AND e.PeriodYear IN (?)`, [userId, years]) : [[] as DbRow[]];
+  const saved = new Map(rows.map((r) => [`${r['PeriodYear']}-Q${r['Quarter']}`, r]));
   const text = (r: DbRow | undefined, k: string) => (r?.[k] == null ? '' : String(r[k]));
-  const quarters = [...qs].reverse().map((q) => {
-    const f = fig.get(`${year}-Q${q}`), r = saved.get(q);
+  return list.map(({ year, quarter: q }) => {
+    const f = fig.get(`${year}-Q${q}`), r = saved.get(`${year}-Q${q}`);
     return {
-      quarter: q, label: `Q${q} ${year}`,
+      year, quarter: q, label: `Q${q} ${year}`,
       goalPct: f?.goalPct ?? null, targetPct: f?.targetPct ?? null, score: f?.score ?? null,
       selfComments: text(r, 'SelfComments'), biggestAchievement: text(r, 'BiggestAchievement'), biggestFailure: text(r, 'BiggestFailure'), selfUpdatedAt: r?.['SelfUpdatedAt'] ?? null,
       managerFeedback: text(r, 'ManagerFeedback'), managerBy: r?.['ManagerName'] ?? null, managerAt: r?.['ManagerAt'] ?? null,
       hrFeedback: text(r, 'HrFeedback'), hrBy: r?.['HrName'] ?? null, hrAt: r?.['HrAt'] ?? null,
     };
   });
+}
+/** "Q3" / 2026 → { year, quarter } (appraisal and variable pay slots) */
+export const slotQuarter = (s: { quarter: string; year: number }) => ({ year: s.year, quarter: Number(String(s.quarter).replace(/\D/g, '')) });
+
+/** A person's EPA for a year: one row per quarter, newest first, with what the viewer may change */
+export async function personYear(v: Viewer, userId: number, year: number) {
+  if (!maySee(v, userId)) throw AppError.forbidden('You can see only your own and your team’s EPA reviews');
+  const [[person]] = await pool.query<DbRow[]>('SELECT UserID, UserName FROM Users WHERE UserID = ? LIMIT 1', [userId]);
+  if (!person) throw AppError.notFound('This person was not found');
+  const quarters = await epaRows(userId, [...quartersOf(year)].reverse().map((quarter) => ({ year, quarter })));
   return {
     person: { id: userId, name: String(person['UserName']) },
     year, quarters,

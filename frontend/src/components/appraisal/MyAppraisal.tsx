@@ -13,8 +13,7 @@ import { Banner, COLS2, HikeField, MoneyCard, ReadText, SplitTable, WHY_KEY, WHY
 /** The variable pay the person set themselves on a saved hike, back into the form */
 const ownOf = (m: Money | null | undefined): OwnVariable => (m?.override ? { mode: m.override, value: m.override === "PCT" ? m.variablePct : m.variable } : null);
 const sendOwn = (o: OwnVariable): VariableOverride | null => (o && o.value != null ? { mode: o.mode, value: o.value } : null);
-import PmsTable from "./PmsTable";
-import QuarterGrid from "./QuarterGrid";
+import { EpaQuarterTable } from "@/components/pms/EpaQuarterTable";
 
 type TabKey = "goals" | "hike" | "proposed";
 
@@ -306,9 +305,8 @@ export default function MyAppraisal() {
                             <Tabs aria-label="Appraisal sections" selectedKey={tab} onSelectionChange={(k) => setTab(String(k) as TabKey)}>
                                 <Tab key="goals" title="Goals and targets by quarter">
                                     <div className="flex flex-col gap-6 pb-5 pt-3">
-                                        <p className="max-w-[72ch] text-sm text-ink-500 dark:text-ink-400">Everything here comes from your PMS Quarterly Reviews and your Quarter Highlights (PMS menu). There is nothing to fill in here.</p>
-                                        <PmsTable quarters={view.pms ?? []} />
-                                        <QuarterGrid slots={view.slots ?? []} pms={view.pms ?? []} />
+                                        <p className="max-w-[72ch] text-sm text-ink-500 dark:text-ink-400">From EPA Review (PMS menu): each quarter's Goal %, Target % and PMS Score, your comments, biggest achievement and biggest failure, and the manager and HR feedback. To change your comments, use EPA Review.</p>
+                                        <EpaQuarterTable rows={view.epa ?? []} empty="No quarters for this appraisal." />
                                     </div>
                                 </Tab>
                                 <Tab key="hike" title="Hike proposal">

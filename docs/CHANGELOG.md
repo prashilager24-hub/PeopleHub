@@ -112,6 +112,27 @@ Restart both. Then, only if needed, restore the backup from step 1. HRMS has an 
 
 ---
 
+## 2026-11-30 — Appraisal and Variable Pay show the EPA quarter table; People Hub preview bar removed  (branch HRMS-Module-Update)
+Summary:
+- **No ratings.** "Goals and targets by quarter" in My Appraisal, in the assessor's appraisal view and in My Variable Pay now shows the same table as EPA Review: Quarter | Avg % Goals | Avg % Targets | PMS Score | Self comments | Biggest achievement | Biggest failure | Manager feedback | HR feedback. It covers the quarters of that appraisal (the 4 before the cycle) or that half year, and is read-only there (comments are written in EPA Review).
+- The old rating tables (Utilization, Efficiency, System grade, Manager rating, Final rating, and the PMS Quarterly Review comments grid) are removed.
+- **People Hub preview bar removed:** the "People Hub preview: sample data only … View as Admin / Employee" bar is gone. Sample-data People Hub pages now show the Admin view to Admins / Super Admins and the employee view to everyone else.
+
+### Frontend
+- `components/pms/EpaQuarterTable.tsx` (new): the shared EPA quarter table (EPA Review adds an Edit button per quarter).
+- `components/appraisal/MyAppraisal.tsx`, `PersonView.tsx`, `peoplehub/views/variablePay/VariablePay.tsx`: use it. `components/appraisal/PmsTable.tsx` and `QuarterGrid.tsx` deleted.
+- `peoplehub/HubShell.tsx`: preview bar removed. `peoplehub/lib/role.tsx`: the role follows the signed-in user (no "View as" switch, no localStorage).
+### Backend
+- `modules/epa/epa.service.ts`: `epaRows(userId, quarters)` shared by EPA Review, Appraisal and Variable Pay.
+- Appraisal employee and person views, and `GET /variable-pay/me/period/:key`, return `epa` (each keeps its own access rules).
+### Database
+- none
+### Env / config
+- none
+### Notes
+- Checked: My Appraisal returns the 4 appraisal quarters and Variable Pay the half year's quarters with the EPA rows, including saved comments and manager feedback; EPA Review e2e 14/14 after the shared function; backend tsc clean, unit tests 37/37; frontend builds.
+- Production: nothing extra; pull and restart (049 from the EPA Review entry is still needed).
+
 ## 2026-11-30 — EPA Review: real quarter-wise page  (branch HRMS-Module-Update)
 Summary: EPA Review (PMS) is no longer sample data.
 - **My EPA Review:** one row per quarter (newest first, quarters that have started): Quarter | Avg % Goals | Avg % Targets | PMS Score | Self comments | Biggest achievement | Biggest failure | Manager feedback | HR feedback. Goal %, Target % and Score come from Target & Goals, worked out like the PMS Dashboard's quarter figures. "Edit" opens that quarter alone, where the employee writes self comments, biggest achievement and biggest failure.

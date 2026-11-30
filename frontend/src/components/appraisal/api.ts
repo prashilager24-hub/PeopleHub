@@ -1,4 +1,5 @@
 import axios from "axios";
+import type { EpaRow } from "@/components/pms/EpaQuarterTable";
 
 // Appraisal API (/appraisal/*). Responses are { success, response }; errors carry { message }.
 // Flow v2: everyone appeals; the Finance Head sets each department's budget; the EL splits it; each FL allocates their share
@@ -48,6 +49,8 @@ interface ViewBase {
     cycle: CycleInfo; stage: Stage; department: string | null; route: Route; timed: boolean; today: string;
     self: { answers: Record<string, string>; submittedAt: string | null } | null;
     expected: Money | null; target: Money | null; pms: PmsQuarter[]; slots: { n: number; quarter: string; year: number; achievement?: string; failure?: string }[];
+    /** the EPA Review rows of the appraisal's quarters ("Goals and targets by quarter") */
+    epa?: EpaRow[];
     approved: Money | null; requests: ChangeRequest[]; response: Response | null;
 }
 /** My Appraisal */

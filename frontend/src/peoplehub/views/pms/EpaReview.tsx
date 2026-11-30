@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import axios from "axios";
 import { useSearchParams } from "react-router-dom";
-import { ArrowLeft, Pencil, Search } from "lucide-react";
+import { ArrowLeft, Search } from "lucide-react";
 import { addToast, Button, Card, Input, Select, SelectItem, Spinner, Tab, Tabs, Textarea } from "@/components/ui";
-import { FIRST_YEAR, PctChip, pct } from "@/pages/performanceReport";
+import { FIRST_YEAR, pct } from "@/pages/performanceReport";
+import { EpaQuarterTable, type EpaRow } from "@/components/pms/EpaQuarterTable";
 
 /**
  * PMS → EPA Review (server /epa). Quarter-wise only.
@@ -18,18 +19,12 @@ const BASE = "/t2.0/authentificationUtilization/epa";
 const data = <T,>(r: { data?: any }): T => r.data?.response ?? r.data?.data ?? r.data;
 const errText = (e: any, fallback: string) => e?.response?.data?.message ?? fallback;
 
-interface Quarter {
-  quarter: number; label: string; goalPct: number | null; targetPct: number | null; score: number | null;
-  selfComments: string; biggestAchievement: string; biggestFailure: string; selfUpdatedAt: string | null;
-  managerFeedback: string; managerBy: string | null; managerAt: string | null;
-  hrFeedback: string; hrBy: string | null; hrAt: string | null;
-}
+type Quarter = EpaRow;
 interface PersonYear { person: { id: number; name: string }; year: number; quarters: Quarter[]; can: { self: boolean; manager: boolean; hr: boolean } }
 interface Ctx { me: number; isHr: boolean; hasTeam: boolean }
 interface Member { id: number; name: string; subDepartment: string }
 
 const when = (s: string | null) => (s ? new Date(s).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : "");
-const clip = (s: string) => (s ? <span className="line-clamp-2" title={s}>{s}</span> : <span className="text-ink-400">—</span>);
 
 export function EpaReview() {
   const [params, setParams] = useSearchParams();
@@ -96,7 +91,7 @@ export function EpaReview() {
               {years.map((y) => <SelectItem key={String(y)}>{String(y)}</SelectItem>)}
             </Select>
           </div>
-          <QuarterTable py={py} loading={loading} onOpen={(qq) => go({ q: qq })} editLabel={view === "team" ? (ctx.isHr ? "HR feedback" : "Feedback") : "Edit"} />
+          <Card className="p-0"><EpaQuarterTable rows={py?.quarters ?? null} loading={loading} onOpen={(r) => go({ q: r.quarter })} editLabel={view === "team" ? (ctx.isHr ? "HR feedback" : "Feedback") : "Edit"} empty={`No quarters in ${year} yet.`} /></Card>
         </>
       )}
 
@@ -106,42 +101,6 @@ export function EpaReview() {
           : <p className="text-sm text-ink-500">Q{q} {year} has not started yet. <button type="button" className="font-semibold text-brand-600 hover:underline" onClick={() => go({ q: null })}>Back</button></p>
       )}
     </section>
-  );
-}
-
-/** Quarters | Avg % Goals | Avg % Targets | PMS Score | Self comments | Biggest Achievement | Biggest Failure | Manager Feedback | HR Feedback */
-function QuarterTable({ py, loading, onOpen, editLabel }: { py: PersonYear | null; loading: boolean; onOpen: (q: number) => void; editLabel: string }) {
-  const heads = ["Quarter", "Avg % Goals", "Avg % Targets", "PMS Score", "Self comments", "Biggest achievement", "Biggest failure", "Manager feedback", "HR feedback", ""];
-  return (
-    <Card className="p-0">
-      <div className="overflow-x-auto">
-        <table className="w-full min-w-[1100px] text-sm">
-          <thead className="bg-ink-50 dark:bg-ink-800">
-            <tr className="text-left">{heads.map((h, i) => <th key={i} className={`whitespace-nowrap px-3 py-2.5 ${i >= 1 && i <= 3 ? "text-right" : ""}`}>{h}</th>)}</tr>
-          </thead>
-          <tbody>
-            {loading && !py && <tr><td colSpan={heads.length} className="px-3 py-6 text-center text-ink-500"><Spinner size="sm" /></td></tr>}
-            {py && !py.quarters.length && <tr><td colSpan={heads.length} className="px-3 py-6 text-center text-ink-500">No quarters in {py.year} yet.</td></tr>}
-            {py?.quarters.map((x) => (
-              <tr key={x.quarter} className="cursor-pointer border-t border-ink-100 align-top hover:bg-brand-50/40 dark:border-white/5 dark:hover:bg-white/5" onClick={() => onOpen(x.quarter)}>
-                <td className="whitespace-nowrap px-3 py-2.5 font-semibold text-ink-900 dark:text-white">{x.label}</td>
-                <td className="px-3 py-2.5 text-right"><PctChip v={x.goalPct} /></td>
-                <td className="px-3 py-2.5 text-right"><PctChip v={x.targetPct} /></td>
-                <td className="whitespace-nowrap px-3 py-2.5 text-right font-semibold tabular-nums">{pct(x.score)}</td>
-                <td className="max-w-[200px] px-3 py-2.5">{clip(x.selfComments)}</td>
-                <td className="max-w-[200px] px-3 py-2.5">{clip(x.biggestAchievement)}</td>
-                <td className="max-w-[200px] px-3 py-2.5">{clip(x.biggestFailure)}</td>
-                <td className="max-w-[200px] px-3 py-2.5">{clip(x.managerFeedback)}</td>
-                <td className="max-w-[200px] px-3 py-2.5">{clip(x.hrFeedback)}</td>
-                <td className="px-3 py-2.5 text-right">
-                  <Button size="sm" variant="bordered" startContent={<Pencil size={13} />} onPress={() => onOpen(x.quarter)}>{editLabel}</Button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </Card>
   );
 }
 

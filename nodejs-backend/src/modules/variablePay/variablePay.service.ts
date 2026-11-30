@@ -16,6 +16,7 @@ import { hierarchyTeamOf } from '../access/hierarchy';
 import { VARIABLE_PCT, type EmployeeLevel } from '../appraisal/appraisal.calc';
 import { isFinance, isFinanceHead, pmsQuartersBetween } from '../appraisal/appraisal.service';
 import { performanceReport } from '../reports/performanceReport.service';
+import { epaRows, slotQuarter } from '../epa/epa.service';
 import type { ReasonCode } from '../pms/pmsScore';
 
 type Row = mysql.RowDataPacket;
@@ -254,7 +255,9 @@ export async function myPeriod(userId: number, periodKey: string) {
     const note = notes.find((x) => x['Quarter'] === q.quarter && Number(x['QuarterYear']) === q.year);
     return { n: i + 1, quarter: q.quarter, year: q.year, achievement: String(note?.['BiggestAchievement'] ?? ''), failure: String(note?.['BiggestFailure'] ?? '') };
   });
-  return { period, quarters, pms, slots };
+  // the EPA Review rows of these quarters (figures, self comments, manager and HR feedback)
+  const epa = await epaRows(userId, slots.map(slotQuarter));
+  return { period, quarters, pms, slots, epa };
 }
 
 async function financeHeadRef() {

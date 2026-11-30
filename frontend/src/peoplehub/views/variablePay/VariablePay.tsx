@@ -5,9 +5,7 @@ import {
   addToast, Button, Card, Checkbox, Chip, Input, Modal, ModalBody, ModalContent, ModalFooter, ModalHeader, Select, SelectItem, Spinner, Tab, Tabs, Textarea,
 } from "@/components/ui";
 import { hasModuleAccess } from "@/lib/permissions";
-import PmsTable from "@/components/appraisal/PmsTable";
-import QuarterGrid, { type Slot } from "@/components/appraisal/QuarterGrid";
-import type { PmsQuarter } from "@/components/appraisal/api";
+import { EpaQuarterTable, type EpaRow } from "@/components/pms/EpaQuarterTable";
 
 /**
  * People Hub → Variable Pay (server: /variable-pay, see variablePay.service.ts).
@@ -143,7 +141,7 @@ interface Mine {
   requests: Req[];
 }
 interface QuarterCalc { quarter: string; year: number; start: string; end: string; goalPct: number | null; targetPct: number | null; score: number | null; goalEntries: number; targetEntries: number }
-interface Detail { period: Period; quarters: QuarterCalc[]; pms: PmsQuarter[]; slots: Slot[] }
+interface Detail { period: Period; quarters: QuarterCalc[]; epa: EpaRow[] }
 type Calc = { goalPct: number | null; targetPct: number | null; score: number | null; slabPct: number; targetAmount: number | null; computedAmount: number | null };
 
 const shortLabel = (label: string) => label.split(" (")[0]!;
@@ -300,13 +298,8 @@ export function MyVariablePay() {
               <Tabs aria-label="Variable pay sections" selectedKey={tab} onSelectionChange={(k) => setTab(String(k) as VpTab)}>
                 <Tab key="goals" title="Goals and targets by quarter">
                   <div className="flex flex-col gap-6 pb-5 pt-3">
-                    <p className="max-w-[72ch] text-sm text-ink-500 dark:text-ink-400">{p.label}. Everything here comes from your PMS Quarterly Reviews and your Quarter Highlights (PMS menu). There is nothing to fill in here.</p>
-                    {!detail ? <Spinner /> : (
-                      <>
-                        <PmsTable quarters={detail.pms} />
-                        <QuarterGrid slots={detail.slots} pms={detail.pms} />
-                      </>
-                    )}
+                    <p className="max-w-[72ch] text-sm text-ink-500 dark:text-ink-400">{p.label}. From EPA Review (PMS menu): each quarter's Goal %, Target % and PMS Score, your comments, biggest achievement and biggest failure, and the manager and HR feedback. To change your comments, use EPA Review.</p>
+                    {!detail ? <Spinner /> : <EpaQuarterTable rows={detail.epa ?? []} empty="No quarters in this half year." />}
                     <div className="flex justify-end border-t border-ink-200 pt-4 dark:border-white/10">
                       <Button color="primary" onPress={() => setTab("calc")}>Next: Variable pay calculation</Button>
                     </div>
