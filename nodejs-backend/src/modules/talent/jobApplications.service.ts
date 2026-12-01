@@ -212,7 +212,9 @@ export async function updateApplication(id: number, fields: {
   expectedCtc?: string;
   noticePeriod?: string;
   currentLocation?: string;
+  preferredLocation?: string;
   linkedinUrl?: string;
+  githubUrl?: string;
   portfolioUrl?: string;
   coverNote?: string;
   source?: string;
@@ -233,7 +235,8 @@ export async function updateApplication(id: number, fields: {
     roleTitle: 'role_title', fullName: 'full_name', currentCompany: 'current_company',
     currentDesignation: 'current_designation', totalExperience: 'total_experience',
     currentCtc: 'current_ctc', expectedCtc: 'expected_ctc', noticePeriod: 'notice_period',
-    currentLocation: 'current_location', linkedinUrl: 'linkedin_url',
+    currentLocation: 'current_location', preferredLocation: 'preferred_location',
+    linkedinUrl: 'linkedin_url', githubUrl: 'github_url',
     portfolioUrl: 'portfolio_url', coverNote: 'cover_note',
     source: 'source', internalNotes: 'internal_notes',
     sourcedBy: 'sourcedBy', screenedBy: 'screenedBy',
@@ -248,7 +251,7 @@ export async function updateApplication(id: number, fields: {
   for (const [k, v] of Object.entries(fields)) {
     if (v === undefined || !colMap[k]) continue;
     sets.push(`${colMap[k]} = ?`);
-    vals.push(k === 'linkedinUrl' || k === 'portfolioUrl' ? webLink(v as string) : v);
+    vals.push(k === 'linkedinUrl' || k === 'portfolioUrl' || k === 'githubUrl' ? webLink(v as string) : v);
   }
   if (!sets.length) return getById(id);
   vals.push(id);

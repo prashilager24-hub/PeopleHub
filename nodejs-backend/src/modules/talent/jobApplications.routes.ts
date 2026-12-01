@@ -77,7 +77,7 @@ const ApplySchema = z.object({
 
 // ── Public router (no auth, wide CORS) ───────────────────────────────────────
 export const publicApplicationsRouter = Router();
-publicApplicationsRouter.use(cors({ origin: '*', methods: ['POST', 'OPTIONS'] }));
+publicApplicationsRouter.use(cors({ origin: '*', methods: ['GET', 'POST', 'OPTIONS'] }));
 
 publicApplicationsRouter.post('/', handleUpload('resume'), async (req: Request, res: Response) => {
   const body = { ...req.body };
@@ -102,7 +102,7 @@ publicApplicationsRouter.post('/', handleUpload('resume'), async (req: Request, 
       resumePath = saveLocalUpload('resumes', req.file!);
     }
   }
-  const application = await svc.submitApplication({ ...parsed.data, resumePath });
+  const application = await svc.submitApplication({ ...parsed.data, resumePath, source: 'Website' });
   if (application) {
     await addLog(
       'APPLICATION',
@@ -342,7 +342,8 @@ adminApplicationsRouter.post('/parse-resume', handleUpload('resume'), async (req
 // POST upload-applicant — HR manually adds an applicant with parsed/edited details + resume
 adminApplicationsRouter.post('/upload-applicant', handleUpload('resume'), async (req: Request, res: Response) => {
   const { roleTitle, fullName, email, phone, currentCompany, currentDesignation,
-          totalExperience, relevantExperience, noticePeriod, currentCtc, expectedCtc, currentLocation, linkedinUrl,
+          totalExperience, relevantExperience, noticePeriod, currentCtc, expectedCtc,
+          currentLocation, preferredLocation, linkedinUrl, githubUrl,
           source, internalNotes, sourcedBy, referralEmployeeId, openRoleId } = req.body as Record<string, string>;
 
   if (!fullName || !email || !roleTitle) {
@@ -374,7 +375,9 @@ adminApplicationsRouter.post('/upload-applicant', handleUpload('resume'), async 
     currentCtc: currentCtc || undefined,
     expectedCtc: expectedCtc || undefined,
     currentLocation: currentLocation || undefined,
+    preferredLocation: preferredLocation || undefined,
     linkedinUrl: linkedinUrl || undefined,
+    githubUrl: githubUrl || undefined,
     resumePath,
     source: source || 'Database',
     internalNotes: internalNotes || undefined,
@@ -579,7 +582,9 @@ const UpdateSchema = z.object({
   expectedCtc: z.string().optional(),
   noticePeriod: z.string().optional(),
   currentLocation: z.string().optional(),
+  preferredLocation: z.string().optional(),
   linkedinUrl: z.string().optional(),
+  githubUrl: z.string().optional(),
   portfolioUrl: z.string().optional(),
   coverNote: z.string().optional(),
   source: z.string().optional(),

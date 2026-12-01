@@ -79,7 +79,10 @@ export function UploadApplicants() {
   const [currentDesignation, setCurrentDesignation] = useState("");
   const [noticePeriod, setNoticePeriod] = useState("");
   const [currentLocation, setCurrentLocation] = useState("");
+  const [preferredLocation, setPreferredLocation] = useState("");
+  const [relevantExperience, setRelevantExperience] = useState("");
   const [linkedinUrl, setLinkedinUrl] = useState("");
+  const [githubUrl, setGithubUrl] = useState("");
   const [source, setSource] = useState("Database");
   const [internalNotes, setInternalNotes] = useState("");
   const [roleTitle, setRoleTitle] = useState("");
@@ -124,7 +127,8 @@ export function UploadApplicants() {
     setFile(null); setParsed(null);
     setFullName(""); setEmail(""); setPhone(""); setTotalExperience("");
     setCurrentCompany(""); setCurrentDesignation(""); setNoticePeriod("");
-    setCurrentLocation(""); setLinkedinUrl(""); setRoleTitle(""); setOpenRoleId("");
+    setCurrentLocation(""); setPreferredLocation(""); setRelevantExperience("");
+    setLinkedinUrl(""); setGithubUrl(""); setRoleTitle(""); setOpenRoleId("");
     setSource("Database"); setInternalNotes("");
     setSubmitted(false);
   }
@@ -146,7 +150,10 @@ export function UploadApplicants() {
       fd.append("currentDesignation", currentDesignation);
       fd.append("noticePeriod", noticePeriod);
       fd.append("currentLocation", currentLocation);
+      if (preferredLocation) fd.append("preferredLocation", preferredLocation);
+      if (relevantExperience) fd.append("relevantExperience", relevantExperience);
       fd.append("linkedinUrl", linkedinUrl);
+      if (githubUrl) fd.append("githubUrl", githubUrl);
       fd.append("source", source);
       fd.append("internalNotes", internalNotes);
       if (openRoleId) {
@@ -259,11 +266,14 @@ export function UploadApplicants() {
               <Field label="Email *" value={email} onChange={setEmail} placeholder="ravi@example.com" type="email" />
               <Field label="Phone" value={phone} onChange={setPhone} placeholder="+91 98765 43210" />
               <Field label="Total Experience" value={totalExperience} onChange={setTotalExperience} placeholder="4 years" />
+              <Field label="Relevant Experience" value={relevantExperience} onChange={setRelevantExperience} placeholder="2 years" />
               <Field label="Current Company" value={currentCompany} onChange={setCurrentCompany} placeholder="Infosys" />
               <Field label="Current Designation" value={currentDesignation} onChange={setCurrentDesignation} placeholder="Senior Engineer" />
               <Field label="Notice Period (days)" value={noticePeriod} onChange={setNoticePeriod} placeholder="30" />
               <Field label="Location" value={currentLocation} onChange={setCurrentLocation} placeholder="Bengaluru" />
+              <Field label="Preferred Location" value={preferredLocation} onChange={setPreferredLocation} placeholder="Bengaluru" />
               <Field label="LinkedIn URL" value={linkedinUrl} onChange={setLinkedinUrl} placeholder="https://linkedin.com/in/..." />
+              <Field label="GitHub URL" value={githubUrl} onChange={setGithubUrl} placeholder="https://github.com/..." />
             </div>
           </div>
 
