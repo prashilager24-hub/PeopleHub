@@ -28,6 +28,7 @@
     "exceljs": "^4.4.0",
     "framer-motion": "11.18.2",
     "lucide-react": "^1.14.0",
+    "mammoth": "^1.13.0",
     "moment": "^2.30.1",
     "ogl": "^1.0.11",
     "qrcode.react": "^4.2.0",

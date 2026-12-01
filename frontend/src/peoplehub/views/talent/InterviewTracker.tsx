@@ -579,7 +579,7 @@ function InterviewRoundsTab({ appId }: { appId: number }) {
   );
 }
 
-const SOURCE_OPTIONS_TRACKER = ["LinkedIn", "Naukri", "Employee Referral", "Candidate Referral", "Walk-in candidate", "Campus"];
+const SOURCE_OPTIONS_TRACKER = ["LinkedIn", "Naukri", "Employee Referral", "Candidate Referral", "Walk-in candidate", "Campus", "Website"];
 
 function AppDrawer({ app, onClose, onMove, onScheduled, onUpdated }: { app: App | null; onClose: () => void; onMove: (id: number, s: string, note?: string) => Promise<void>; onScheduled?: (id: number) => void; onUpdated?: (updated: App) => void }) {
   const [status, setStatus] = useState("NEW");
@@ -618,7 +618,9 @@ function AppDrawer({ app, onClose, onMove, onScheduled, onUpdated }: { app: App 
         expectedCtc: String(app.expectedCtc ?? ""),
         noticePeriod: String(app.noticePeriod ?? ""),
         currentLocation: String(app.currentLocation ?? ""),
+        preferredLocation: String((app as any).preferredLocation ?? ""),
         linkedinUrl: String(app.linkedinUrl ?? ""),
+        githubUrl: String((app as any).githubUrl ?? ""),
         source: String(app.source ?? ""),
         sourcedBy: String(app.sourcedBy ?? ""),
         referralEmployeeId: String((app as any).referralEmployeeId ?? ""),
@@ -676,17 +678,6 @@ function AppDrawer({ app, onClose, onMove, onScheduled, onUpdated }: { app: App 
               </span>
             </div>
             <div className="flex items-center gap-2 shrink-0">
-              <button
-                onClick={() => setScheduling(s => !s)}
-                className={cn(
-                  "inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded border transition-all",
-                  scheduling
-                    ? "bg-brand-600 border-brand-600 text-white"
-                    : "border-white/20 text-white/70 hover:border-white/50 hover:text-white"
-                )}>
-                <CalendarCheck className="size-3" />
-                Schedule
-              </button>
               <button onClick={onClose} className="size-8 rounded-full bg-white/10 hover:bg-white/25 text-white flex items-center justify-center transition-colors">
                 <X className="size-4" />
               </button>
@@ -694,22 +685,6 @@ function AppDrawer({ app, onClose, onMove, onScheduled, onUpdated }: { app: App 
           </div>
         </div>
 
-        {/* ── SCHEDULE FORM (collapsible but stays mounted to preserve entered values) ── */}
-        <div className={cn("shrink-0 bg-ink-50 dark:bg-ink-800 border-b border-ink-200 dark:border-white/[0.08]", !scheduling && "hidden")}>
-          <div className="px-6 pt-4 pb-1 flex items-center justify-between">
-            <p className="text-[10px] font-bold uppercase tracking-widest text-brand-600 dark:text-brand-400">Schedule Interview</p>
-            <p className="text-[10px] text-ink-400">Status will move to Screening</p>
-          </div>
-          <ScheduleForm
-            app={app}
-            onDone={() => {
-              setStatus("screened");
-              setScheduling(false);
-              setLogRefresh(k => k + 1);
-              onScheduled?.(Number(app.id));
-            }}
-          />
-        </div>
 
         {/* ── TABS ── */}
         <TabBar tabs={DRAWER_TABS} active={tab} onChange={setTab} />
@@ -725,6 +700,7 @@ function AppDrawer({ app, onClose, onMove, onScheduled, onUpdated }: { app: App 
                   <Field icon={Mail} label="Email" value={String(app.email ?? "")} link={`mailto:${app.email}`} />
                   <Field icon={Phone} label="Phone" value={String(app.phone ?? "")} />
                   <Field icon={MapPin} label="Location" value={String(app.currentLocation ?? "")} />
+                  {!!(app as any).preferredLocation && <Field icon={MapPin} label="Preferred Location" value={String((app as any).preferredLocation ?? "")} />}
                 </Section>
 
                 <Section title="Professional">
@@ -736,10 +712,11 @@ function AppDrawer({ app, onClose, onMove, onScheduled, onUpdated }: { app: App 
                   <Field icon={Ticket} label="Expected CTC" value={String(app.expectedCtc ?? "")} />
                 </Section>
 
-                {!!(app.linkedinUrl || app.portfolioUrl) && (
+                {!!(app.linkedinUrl || (app as any).githubUrl || app.portfolioUrl) && (
                   <Section title="Links">
-                    <Field icon={Link2} label="LinkedIn" value={String(app.linkedinUrl ?? "")} link={String(app.linkedinUrl ?? "")} />
-                    <Field icon={Link2} label="Portfolio / GitHub" value={String(app.portfolioUrl ?? "")} link={String(app.portfolioUrl ?? "")} />
+                    {!!app.linkedinUrl && <Field icon={Link2} label="LinkedIn" value={String(app.linkedinUrl ?? "")} link={String(app.linkedinUrl ?? "")} />}
+                    {!!(app as any).githubUrl && <Field icon={Link2} label="GitHub" value={String((app as any).githubUrl ?? "")} link={String((app as any).githubUrl ?? "")} />}
+                    {!!app.portfolioUrl && <Field icon={Link2} label="Portfolio" value={String(app.portfolioUrl ?? "")} link={String(app.portfolioUrl ?? "")} />}
                   </Section>
                 )}
 
@@ -807,7 +784,9 @@ function AppDrawer({ app, onClose, onMove, onScheduled, onUpdated }: { app: App 
                   ["expectedCtc", "Expected CTC", "text"],
                   ["noticePeriod", "Notice Period (days)", "text"],
                   ["currentLocation", "Location", "text"],
+                  ["preferredLocation", "Preferred Location", "text"],
                   ["linkedinUrl", "LinkedIn URL", "text"],
+                  ["githubUrl", "GitHub URL", "text"],
                 ] as const).map(([name, label, type]) => (
                   <div key={name} className="flex flex-col gap-1">
                     <label className="text-[10px] font-semibold uppercase tracking-widest text-ink-400">{label}</label>
@@ -981,9 +960,10 @@ const SOURCE_OPTIONS = [
   { label: "Candidate Referral", value: "Candidate Referral" },
   { label: "Walk-in candidate", value: "Walk-in candidate" },
   { label: "Campus", value: "Campus" },
+  { label: "Website", value: "Website" },
 ];
 
-const ADD_SOURCE_OPTIONS = ["LinkedIn", "Naukri", "Employee Referral", "Candidate Referral", "Walk-in candidate", "Campus"];
+const ADD_SOURCE_OPTIONS = ["LinkedIn", "Naukri", "Employee Referral", "Candidate Referral", "Walk-in candidate", "Campus", "Website"];
 
 type OpenRole = { id: number; title: string; department: string };
 
@@ -1008,9 +988,9 @@ function FormInput({ label, value, onChange, placeholder, type = "text", require
 type BulkStatus = "queued" | "parsing" | "ready" | "submitting" | "done" | "error";
 type BulkFields = {
   fullName: string; email: string; phone: string;
-  totalExperience: string; currentCompany: string; currentDesignation: string;
+  totalExperience: string; relevantExperience: string; currentCompany: string; currentDesignation: string;
   currentCtc: string; expectedCtc: string; noticePeriod: string;
-  currentLocation: string; linkedinUrl: string;
+  currentLocation: string; preferredLocation: string; linkedinUrl: string; githubUrl: string;
 };
 type BulkItem = {
   id: string;
@@ -1022,9 +1002,9 @@ type BulkItem = {
 };
 
 const EMPTY_FIELDS: BulkFields = {
-  fullName: "", email: "", phone: "", totalExperience: "",
+  fullName: "", email: "", phone: "", totalExperience: "", relevantExperience: "",
   currentCompany: "", currentDesignation: "", currentCtc: "",
-  expectedCtc: "", noticePeriod: "", currentLocation: "", linkedinUrl: "",
+  expectedCtc: "", noticePeriod: "", currentLocation: "", preferredLocation: "", linkedinUrl: "", githubUrl: "",
 };
 
 function BulkUploadPanel({ onClose, onAdded }: { onClose: () => void; onAdded: () => void }) {
@@ -1066,13 +1046,16 @@ function BulkUploadPanel({ onClose, onAdded }: { onClose: () => void; onAdded: (
           email: d.email || "",
           phone: d.phone || "",
           totalExperience: d.totalExperience || "",
+          relevantExperience: "",
           currentCompany: d.currentCompany || "",
           currentDesignation: d.currentDesignation || "",
           currentCtc: d.currentCtc || "",
           expectedCtc: d.expectedCtc || "",
           noticePeriod: d.noticePeriod || "",
           currentLocation: d.currentLocation || "",
+          preferredLocation: "",
           linkedinUrl: d.linkedinUrl || "",
+          githubUrl: "",
         },
       });
     } catch {
@@ -1123,13 +1106,16 @@ function BulkUploadPanel({ onClose, onAdded }: { onClose: () => void; onAdded: (
         fd.append("email", f.email.trim());
         fd.append("phone", f.phone);
         if (f.totalExperience) fd.append("totalExperience", f.totalExperience);
+        if (f.relevantExperience) fd.append("relevantExperience", f.relevantExperience);
         if (f.currentCompany) fd.append("currentCompany", f.currentCompany);
         if (f.currentDesignation) fd.append("currentDesignation", f.currentDesignation);
         if (f.currentCtc) fd.append("currentCtc", f.currentCtc);
         if (f.expectedCtc) fd.append("expectedCtc", f.expectedCtc);
         if (f.noticePeriod) fd.append("noticePeriod", f.noticePeriod);
         if (f.currentLocation) fd.append("currentLocation", f.currentLocation);
+        if (f.preferredLocation) fd.append("preferredLocation", f.preferredLocation);
         if (f.linkedinUrl) fd.append("linkedinUrl", f.linkedinUrl);
+        if (f.githubUrl) fd.append("githubUrl", f.githubUrl);
         await axios.post(`${BASE}/upload-applicant`, fd, { headers: { "Content-Type": "multipart/form-data" } });
         updateItem(it.id, { status: "done" });
         done++;
@@ -1324,9 +1310,14 @@ function BulkUploadPanel({ onClose, onAdded }: { onClose: () => void; onAdded: (
                               placeholder="Phone number" className={inp} />
                           </div>
                           <div className="flex flex-col gap-1">
-                            <label className="text-[10px] font-bold uppercase tracking-widest text-ink-400">Experience (yrs)</label>
+                            <label className="text-[10px] font-bold uppercase tracking-widest text-ink-400">Total Exp (yrs)</label>
                             <input value={it.fields.totalExperience} onChange={e => updateField(it.id, "totalExperience", e.target.value)}
                               placeholder="e.g. 4" className={inp} />
+                          </div>
+                          <div className="flex flex-col gap-1">
+                            <label className="text-[10px] font-bold uppercase tracking-widest text-ink-400">Relevant Exp (yrs)</label>
+                            <input value={it.fields.relevantExperience} onChange={e => updateField(it.id, "relevantExperience", e.target.value)}
+                              placeholder="e.g. 2" className={inp} />
                           </div>
                           <div className="flex flex-col gap-1">
                             <label className="text-[10px] font-bold uppercase tracking-widest text-ink-400">Current Company</label>
@@ -1358,10 +1349,20 @@ function BulkUploadPanel({ onClose, onAdded }: { onClose: () => void; onAdded: (
                             <input value={it.fields.currentLocation} onChange={e => updateField(it.id, "currentLocation", e.target.value)}
                               placeholder="City" className={inp} />
                           </div>
+                          <div className="flex flex-col gap-1">
+                            <label className="text-[10px] font-bold uppercase tracking-widest text-ink-400">Preferred Location</label>
+                            <input value={it.fields.preferredLocation} onChange={e => updateField(it.id, "preferredLocation", e.target.value)}
+                              placeholder="City" className={inp} />
+                          </div>
                           <div className="col-span-2 flex flex-col gap-1">
                             <label className="text-[10px] font-bold uppercase tracking-widest text-ink-400">LinkedIn URL</label>
                             <input value={it.fields.linkedinUrl} onChange={e => updateField(it.id, "linkedinUrl", e.target.value)}
                               placeholder="https://linkedin.com/in/..." className={inp} />
+                          </div>
+                          <div className="col-span-2 flex flex-col gap-1">
+                            <label className="text-[10px] font-bold uppercase tracking-widest text-ink-400">GitHub URL</label>
+                            <input value={it.fields.githubUrl} onChange={e => updateField(it.id, "githubUrl", e.target.value)}
+                              placeholder="https://github.com/..." className={inp} />
                           </div>
                         </div>
                       </div>
@@ -1408,6 +1409,7 @@ function BulkUploadPanel({ onClose, onAdded }: { onClose: () => void; onAdded: (
 
 function AddApplicantPanel({ onClose, onAdded }: { onClose: () => void; onAdded: () => void }) {
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const formFileInputRef = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
   const [parsing, setParsing] = useState(false);
   const [step, setStep] = useState<"upload" | "form">("upload");
@@ -1426,7 +1428,10 @@ function AddApplicantPanel({ onClose, onAdded }: { onClose: () => void; onAdded:
   const [currentCtc, setCurrentCtc] = useState("");
   const [expectedCtc, setExpectedCtc] = useState("");
   const [currentLocation, setCurrentLocation] = useState("");
+  const [preferredLocation, setPreferredLocation] = useState("");
+  const [relevantExperience, setRelevantExperience] = useState("");
   const [linkedinUrl, setLinkedinUrl] = useState("");
+  const [githubUrl, setGithubUrl] = useState("");
   const [source, setSource] = useState("LinkedIn");
   const [referralEmployeeId, setReferralEmployeeId] = useState("");
   const [internalNotes, setInternalNotes] = useState("");
@@ -1439,10 +1444,9 @@ function AddApplicantPanel({ onClose, onAdded }: { onClose: () => void; onAdded:
   }, []);
 
   async function handleFile(f: File) {
-    if (!f.name.toLowerCase().endsWith(".pdf")) {
-      toast.error("Only PDF files supported for auto-parsing.");
-      setStep("form");
-      setFile(f);
+    const ext = f.name.toLowerCase().split(".").pop() ?? "";
+    if (!["pdf", "doc", "docx"].includes(ext)) {
+      toast.error("Only PDF, DOC, or DOCX files are accepted.");
       return;
     }
     setFile(f);
@@ -1458,6 +1462,7 @@ function AddApplicantPanel({ onClose, onAdded }: { onClose: () => void; onAdded:
           fullName: string; email: string; phone: string; totalExperience: string;
           linkedinUrl: string; currentLocation: string; currentCompany: string;
           currentDesignation: string; currentCtc: string; expectedCtc: string; noticePeriod: string;
+          relevantExperience?: string; preferredLocation?: string; githubUrl?: string;
         }
       };
       const d = payload.data;
@@ -1472,6 +1477,9 @@ function AddApplicantPanel({ onClose, onAdded }: { onClose: () => void; onAdded:
       if (d.currentCtc) setCurrentCtc(d.currentCtc);
       if (d.expectedCtc) setExpectedCtc(d.expectedCtc);
       if (d.noticePeriod) setNoticePeriod(d.noticePeriod);
+      if (d.relevantExperience) setRelevantExperience(d.relevantExperience);
+      if (d.preferredLocation) setPreferredLocation(d.preferredLocation);
+      if (d.githubUrl) setGithubUrl(d.githubUrl);
 
       const filled = [d.fullName, d.email, d.phone, d.totalExperience].filter(Boolean).length;
       if (payload.parseWarning || filled === 0) {
@@ -1506,7 +1514,10 @@ function AddApplicantPanel({ onClose, onAdded }: { onClose: () => void; onAdded:
       fd.append("currentCtc", currentCtc);
       fd.append("expectedCtc", expectedCtc);
       fd.append("currentLocation", currentLocation);
+      if (preferredLocation) fd.append("preferredLocation", preferredLocation);
+      if (relevantExperience) fd.append("relevantExperience", relevantExperience);
       fd.append("linkedinUrl", linkedinUrl);
+      if (githubUrl) fd.append("githubUrl", githubUrl);
       fd.append("source", source);
       if (source === "Employee Referral" && referralEmployeeId.trim()) fd.append("referralEmployeeId", referralEmployeeId.trim());
       fd.append("internalNotes", internalNotes);
@@ -1542,7 +1553,7 @@ function AddApplicantPanel({ onClose, onAdded }: { onClose: () => void; onAdded:
         <div className="flex-1 overflow-y-auto">
           {step === "upload" && (
             <div className="p-6 space-y-4">
-              <p className="text-sm text-ink-500 dark:text-ink-400">Upload a resume PDF to auto-fill the form, or skip to fill manually.</p>
+              <p className="text-sm text-ink-500 dark:text-ink-400">Upload a resume to auto-fill the form (PDF, DOC, or DOCX), or skip to fill manually.</p>
               <div
                 onDragOver={e => { e.preventDefault(); setDragging(true); }}
                 onDragLeave={() => setDragging(false)}
@@ -1561,7 +1572,7 @@ function AddApplicantPanel({ onClose, onAdded }: { onClose: () => void; onAdded:
                 </div>
                 <div className="text-center">
                   <p className="text-sm font-bold text-ink-900 dark:text-white">Drop resume here</p>
-                  <p className="text-xs text-ink-400 mt-0.5">PDF preferred for auto-parsing · up to 5 MB</p>
+                  <p className="text-xs text-ink-400 mt-0.5">PDF, DOC, or DOCX · up to 5 MB · PDF auto-parses fields</p>
                 </div>
               </div>
               <div className="flex items-center gap-3">
@@ -1605,6 +1616,30 @@ function AddApplicantPanel({ onClose, onAdded }: { onClose: () => void; onAdded:
                 </div>
               </div>
 
+              {/* Resume upload (if not yet uploaded) */}
+              {!file && (
+                <div className="space-y-2">
+                  <p className="text-xs font-bold uppercase tracking-widest text-ink-400 border-b border-ink-100 dark:border-white/[0.06] pb-2">Resume</p>
+                  <div
+                    onDragOver={e => { e.preventDefault(); setDragging(true); }}
+                    onDragLeave={() => setDragging(false)}
+                    onDrop={e => { e.preventDefault(); setDragging(false); const f = e.dataTransfer.files[0]; if (f) handleFile(f); }}
+                    onClick={() => formFileInputRef.current?.click()}
+                    className={cn(
+                      "border-2 border-dashed rounded-lg cursor-pointer transition-all px-6 py-6 flex items-center gap-4 select-none",
+                      dragging ? "border-brand-500 bg-brand-50 dark:bg-brand-500/10" : "border-ink-200 dark:border-white/15 hover:border-ink-400 dark:hover:border-white/30 bg-white dark:bg-ink-800"
+                    )}>
+                    <input ref={formFileInputRef} type="file" accept=".pdf,.doc,.docx" className="hidden"
+                      onChange={e => { const f = e.target.files?.[0]; if (f) handleFile(f); e.target.value = ""; }} />
+                    <Upload className="size-5 text-brand-500 shrink-0" />
+                    <div>
+                      <p className="text-sm font-semibold text-ink-700 dark:text-ink-200">Drop resume to auto-fill</p>
+                      <p className="text-xs text-ink-400">PDF, DOC, or DOCX · up to 5 MB</p>
+                    </div>
+                  </div>
+                </div>
+              )}
+
               {/* Candidate */}
               <div className="space-y-3">
                 <p className="text-xs font-bold uppercase tracking-widest text-ink-400 border-b border-ink-100 dark:border-white/[0.06] pb-2">Candidate</p>
@@ -1613,14 +1648,17 @@ function AddApplicantPanel({ onClose, onAdded }: { onClose: () => void; onAdded:
                   <FormInput label="Email" value={email} onChange={setEmail} type="email" required />
                   <FormInput label="Phone" value={phone} onChange={setPhone} />
                   <FormInput label="Location" value={currentLocation} onChange={setCurrentLocation} />
+                  <FormInput label="Preferred Location" value={preferredLocation} onChange={setPreferredLocation} />
                   <FormInput label="Current Company" value={currentCompany} onChange={setCurrentCompany} />
                   <FormInput label="Designation" value={currentDesignation} onChange={setCurrentDesignation} />
                   <FormInput label="Total Experience" value={totalExperience} onChange={setTotalExperience} />
+                  <FormInput label="Relevant Experience" value={relevantExperience} onChange={setRelevantExperience} />
                   <FormInput label="Notice Period (days)" value={noticePeriod} onChange={setNoticePeriod} />
                   <FormInput label="Current CTC" value={currentCtc} onChange={setCurrentCtc} />
                   <FormInput label="Expected CTC" value={expectedCtc} onChange={setExpectedCtc} />
                 </div>
                 <FormInput label="LinkedIn URL" value={linkedinUrl} onChange={setLinkedinUrl} />
+                <FormInput label="GitHub URL" value={githubUrl} onChange={setGithubUrl} />
               </div>
 
               {/* ATS */}

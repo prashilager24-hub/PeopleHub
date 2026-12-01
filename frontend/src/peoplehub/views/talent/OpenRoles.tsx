@@ -1,9 +1,72 @@
 import { useEffect, useRef, useState } from "react";
 import axios from "axios";
 import { Plus, X, Activity, Briefcase, Users, Clock, User, FileText, Download, ExternalLink } from "lucide-react";
+import { renderAsync } from "docx-preview";
+import mammoth from "mammoth";
 
 // Uploaded files (/uploads/...) are served by the backend through the same site (Vite proxy locally, nginx on the server)
 const FILES_BASE = "";
+
+function DocViewer({ fileUrl, height }: { fileUrl: string; height: number | string }) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const [html, setHtml] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
+  const isDocx = fileUrl.toLowerCase().endsWith(".docx");
+
+  useEffect(() => {
+    setLoading(true);
+    setFailed(false);
+    setHtml(null);
+    if (isDocx) {
+      // containerRef must be in DOM before we can render into it
+      // so we defer until after mount
+      const timer = setTimeout(() => {
+        fetch(fileUrl)
+          .then(r => { if (!r.ok) throw new Error(); return r.arrayBuffer(); })
+          .then(async buf => {
+            const el = containerRef.current;
+            if (!el) return;
+            el.innerHTML = "";
+            await renderAsync(buf, el, undefined, { className: "docx-preview-wrap", inWrapper: true });
+            setLoading(false);
+          })
+          .catch(() => { setFailed(true); setLoading(false); });
+      }, 0);
+      return () => clearTimeout(timer);
+    } else {
+      fetch(fileUrl)
+        .then(r => { if (!r.ok) throw new Error(); return r.arrayBuffer(); })
+        .then(async buf => {
+          const result = await mammoth.convertToHtml({ arrayBuffer: buf });
+          setHtml(result.value);
+          setLoading(false);
+        })
+        .catch(() => { setFailed(true); setLoading(false); });
+    }
+  }, [fileUrl]);
+
+  const minH = typeof height === "number" ? height : 300;
+  return (
+    <div className="relative w-full" style={{ height }}>
+      {loading && (
+        <div className="absolute inset-0 flex items-center justify-center gap-2 text-xs text-ink-400 bg-white dark:bg-ink-900">
+          <FileText className="size-4 animate-pulse" /> Loading preview…
+        </div>
+      )}
+      {failed && (
+        <div className="absolute inset-0 flex items-center justify-center text-xs text-ink-400" style={{ minHeight: minH }}>
+          Preview unavailable — use Download.
+        </div>
+      )}
+      {/* Always mount the docx container so containerRef is available */}
+      {isDocx && <div ref={containerRef} className="w-full h-full overflow-auto bg-white" style={{ display: loading || failed ? "none" : undefined }} />}
+      {!isDocx && html !== null && (
+        <div className="w-full h-full overflow-auto bg-white p-4 prose prose-sm max-w-none" dangerouslySetInnerHTML={{ __html: html }} />
+      )}
+    </div>
+  );
+}
 
 function JdViewer({ jdPath, roleId, onUpdated, fullHeight }: { jdPath?: string | null; roleId?: number; onUpdated?: (newPath: string) => void; fullHeight?: boolean }) {
   const [blobUrl, setBlobUrl] = useState<string | null>(null);
@@ -14,10 +77,7 @@ function JdViewer({ jdPath, roleId, onUpdated, fullHeight }: { jdPath?: string |
 
   const fileUrl = jdPath ? (jdPath.startsWith("http") ? jdPath : `${FILES_BASE}${jdPath}`) : null;
   const isPdf = !!fileUrl && fileUrl.toLowerCase().includes(".pdf");
-  const isDoc = !!fileUrl && !isPdf && (fileUrl.toLowerCase().includes(".doc") || fileUrl.toLowerCase().includes(".docx"));
-  // Microsoft Office Online needs an absolute public URL
-  const absoluteUrl = fileUrl ? (fileUrl.startsWith("http") ? fileUrl : `${window.location.origin}${fileUrl}`) : null;
-  const docViewerSrc = isDoc && absoluteUrl ? `https://view.officeapps.live.com/op/embed.aspx?src=${encodeURIComponent(absoluteUrl)}` : null;
+  const isDoc = !!fileUrl && !isPdf && (fileUrl.toLowerCase().endsWith(".doc") || fileUrl.toLowerCase().endsWith(".docx"));
 
   useEffect(() => {
     setBlobUrl(null);
@@ -95,12 +155,7 @@ function JdViewer({ jdPath, roleId, onUpdated, fullHeight }: { jdPath?: string |
         {fileUrl && isPdf && !loading && failed && (
           <div className="flex h-full items-center justify-center text-xs text-ink-400">Preview unavailable — use Download or Open.</div>
         )}
-        {fileUrl && isDoc && docViewerSrc && (
-          <iframe src={docViewerSrc} className="w-full h-full border-0" title="Document Preview" />
-        )}
-        {fileUrl && isDoc && !docViewerSrc && (
-          <div className="flex h-full items-center justify-center text-xs text-ink-400 gap-1.5"><FileText className="size-3.5" /> DOC/DOCX — use Download to view.</div>
-        )}
+        {fileUrl && isDoc && <DocViewer fileUrl={fileUrl} height="100%" />}
         {!fileUrl && (
           <div className="flex h-full items-center justify-center text-xs text-ink-400">No JD attached.</div>
         )}
@@ -146,13 +201,10 @@ function JdViewer({ jdPath, roleId, onUpdated, fullHeight }: { jdPath?: string |
       {fileUrl && isPdf && !loading && failed && (
         <p className="text-xs text-ink-400">Preview unavailable — use Download or Open above.</p>
       )}
-      {fileUrl && isDoc && docViewerSrc && (
-        <div className="border border-ink-200 dark:border-white/10 rounded overflow-hidden" style={{ height: 500 }}>
-          <iframe src={docViewerSrc} className="w-full h-full border-0" title="Document Preview" />
+      {fileUrl && isDoc && (
+        <div className="border border-ink-200 dark:border-white/10 rounded overflow-hidden">
+          <DocViewer fileUrl={fileUrl} height={500} />
         </div>
-      )}
-      {fileUrl && isDoc && !docViewerSrc && (
-        <p className="text-xs text-ink-400 flex items-center gap-1.5"><FileText className="size-3.5" /> DOC/DOCX — use Download to view.</p>
       )}
       {!fileUrl && !roleId && (
         <p className="text-xs text-ink-400">No JD attached.</p>

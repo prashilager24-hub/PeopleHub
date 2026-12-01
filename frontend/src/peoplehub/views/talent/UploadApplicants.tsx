@@ -33,8 +33,9 @@ function DropZone({ onFile }: { onFile: (f: File) => void }) {
 
   function handle(f: File | null) {
     if (!f) return;
-    if (!f.name.toLowerCase().endsWith(".pdf")) {
-      toast.error("Only PDF files are supported for parsing.");
+    const ext = f.name.toLowerCase().split(".").pop();
+    if (!["pdf", "doc", "docx"].includes(ext ?? "")) {
+      toast.error("Only PDF, DOC, or DOCX files are accepted.");
       return;
     }
     onFile(f);
@@ -52,13 +53,13 @@ function DropZone({ onFile }: { onFile: (f: File) => void }) {
           ? "border-brand-500 bg-brand-50 dark:bg-brand-500/10"
           : "border-ink-200 dark:border-white/15 hover:border-ink-400 dark:hover:border-white/30 bg-ink-50 dark:bg-ink-800"
       )}>
-      <input ref={inputRef} type="file" accept=".pdf" className="hidden" onChange={e => handle(e.target.files?.[0] ?? null)} />
+      <input ref={inputRef} type="file" accept=".pdf,.doc,.docx" className="hidden" onChange={e => handle(e.target.files?.[0] ?? null)} />
       <div className="size-14 rounded-full bg-brand-100 dark:bg-brand-500/20 flex items-center justify-center">
         <Upload className="size-6 text-brand-600 dark:text-brand-400" />
       </div>
       <div className="text-center">
-        <p className="text-sm font-bold text-ink-900 dark:text-white">Drop a resume PDF here</p>
-        <p className="text-xs text-ink-400 mt-1">or click to browse — PDF only, up to 5 MB</p>
+        <p className="text-sm font-bold text-ink-900 dark:text-white">Drop a resume here</p>
+        <p className="text-xs text-ink-400 mt-1">PDF, DOC, or DOCX · up to 5 MB · PDF auto-parses fields</p>
       </div>
     </div>
   );
@@ -78,7 +79,10 @@ export function UploadApplicants() {
   const [currentDesignation, setCurrentDesignation] = useState("");
   const [noticePeriod, setNoticePeriod] = useState("");
   const [currentLocation, setCurrentLocation] = useState("");
+  const [preferredLocation, setPreferredLocation] = useState("");
+  const [relevantExperience, setRelevantExperience] = useState("");
   const [linkedinUrl, setLinkedinUrl] = useState("");
+  const [githubUrl, setGithubUrl] = useState("");
   const [source, setSource] = useState("Database");
   const [internalNotes, setInternalNotes] = useState("");
   const [roleTitle, setRoleTitle] = useState("");
@@ -123,7 +127,8 @@ export function UploadApplicants() {
     setFile(null); setParsed(null);
     setFullName(""); setEmail(""); setPhone(""); setTotalExperience("");
     setCurrentCompany(""); setCurrentDesignation(""); setNoticePeriod("");
-    setCurrentLocation(""); setLinkedinUrl(""); setRoleTitle(""); setOpenRoleId("");
+    setCurrentLocation(""); setPreferredLocation(""); setRelevantExperience("");
+    setLinkedinUrl(""); setGithubUrl(""); setRoleTitle(""); setOpenRoleId("");
     setSource("Database"); setInternalNotes("");
     setSubmitted(false);
   }
@@ -145,7 +150,10 @@ export function UploadApplicants() {
       fd.append("currentDesignation", currentDesignation);
       fd.append("noticePeriod", noticePeriod);
       fd.append("currentLocation", currentLocation);
+      if (preferredLocation) fd.append("preferredLocation", preferredLocation);
+      if (relevantExperience) fd.append("relevantExperience", relevantExperience);
       fd.append("linkedinUrl", linkedinUrl);
+      if (githubUrl) fd.append("githubUrl", githubUrl);
       fd.append("source", source);
       fd.append("internalNotes", internalNotes);
       if (openRoleId) {
@@ -258,11 +266,14 @@ export function UploadApplicants() {
               <Field label="Email *" value={email} onChange={setEmail} placeholder="ravi@example.com" type="email" />
               <Field label="Phone" value={phone} onChange={setPhone} placeholder="+91 98765 43210" />
               <Field label="Total Experience" value={totalExperience} onChange={setTotalExperience} placeholder="4 years" />
+              <Field label="Relevant Experience" value={relevantExperience} onChange={setRelevantExperience} placeholder="2 years" />
               <Field label="Current Company" value={currentCompany} onChange={setCurrentCompany} placeholder="Infosys" />
               <Field label="Current Designation" value={currentDesignation} onChange={setCurrentDesignation} placeholder="Senior Engineer" />
               <Field label="Notice Period (days)" value={noticePeriod} onChange={setNoticePeriod} placeholder="30" />
               <Field label="Location" value={currentLocation} onChange={setCurrentLocation} placeholder="Bengaluru" />
+              <Field label="Preferred Location" value={preferredLocation} onChange={setPreferredLocation} placeholder="Bengaluru" />
               <Field label="LinkedIn URL" value={linkedinUrl} onChange={setLinkedinUrl} placeholder="https://linkedin.com/in/..." />
+              <Field label="GitHub URL" value={githubUrl} onChange={setGithubUrl} placeholder="https://github.com/..." />
             </div>
           </div>
 

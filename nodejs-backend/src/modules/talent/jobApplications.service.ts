@@ -9,6 +9,7 @@ export interface ApplicationRow extends mysql.RowDataPacket {
   email: string;
   phone: string;
   current_location: string | null;
+  preferred_location: string | null;
   current_company: string | null;
   current_designation: string | null;
   total_experience: string | null;
@@ -16,6 +17,7 @@ export interface ApplicationRow extends mysql.RowDataPacket {
   expected_ctc: string | null;
   notice_period: string | null;
   linkedin_url: string | null;
+  github_url: string | null;
   portfolio_url: string | null;
   cover_note: string | null;
   resume_path: string | null;
@@ -51,6 +53,7 @@ function toApplication(row: ApplicationRow) {
     email: row.email,
     phone: row.phone,
     currentLocation: row.current_location,
+    preferredLocation: row.preferred_location ?? null,
     currentCompany: row.current_company,
     currentDesignation: row.current_designation,
     totalExperience: row.total_experience,
@@ -58,6 +61,7 @@ function toApplication(row: ApplicationRow) {
     expectedCtc: row.expected_ctc,
     noticePeriod: row.notice_period,
     linkedinUrl: row.linkedin_url,
+    githubUrl: row.github_url ?? null,
     portfolioUrl: row.portfolio_url,
     coverNote: row.cover_note,
     resumePath: row.resume_path,
@@ -94,6 +98,7 @@ export async function submitApplication(data: {
   email: string;
   phone: string;
   currentLocation?: string;
+  preferredLocation?: string;
   currentCompany?: string;
   currentDesignation?: string;
   totalExperience?: string;
@@ -102,6 +107,7 @@ export async function submitApplication(data: {
   expectedCtc?: string;
   noticePeriod?: string;
   linkedinUrl?: string;
+  githubUrl?: string;
   portfolioUrl?: string;
   coverNote?: string;
   resumePath?: string;
@@ -112,11 +118,11 @@ export async function submitApplication(data: {
 }) {
   const [result] = await pool.query<mysql.ResultSetHeader>(
     `INSERT INTO JobApplications
-      (open_role_id, role_title, full_name, email, phone, current_location,
+      (open_role_id, role_title, full_name, email, phone, current_location, preferred_location,
        current_company, current_designation, total_experience, relevantExperience, current_ctc,
-       expected_ctc, notice_period, linkedin_url, portfolio_url, cover_note, resume_path,
+       expected_ctc, notice_period, linkedin_url, github_url, portfolio_url, cover_note, resume_path,
        source, internal_notes, sourcedBy, referral_employee_id)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       data.openRoleId ?? null,
       data.roleTitle,
@@ -124,6 +130,7 @@ export async function submitApplication(data: {
       data.email,
       data.phone,
       data.currentLocation ?? null,
+      data.preferredLocation ?? null,
       data.currentCompany ?? null,
       data.currentDesignation ?? null,
       data.totalExperience ?? null,
@@ -132,6 +139,7 @@ export async function submitApplication(data: {
       data.expectedCtc ?? null,
       data.noticePeriod ?? null,
       webLink(data.linkedinUrl),
+      webLink(data.githubUrl),
       webLink(data.portfolioUrl),
       data.coverNote ?? null,
       data.resumePath ?? null,
@@ -204,7 +212,9 @@ export async function updateApplication(id: number, fields: {
   expectedCtc?: string;
   noticePeriod?: string;
   currentLocation?: string;
+  preferredLocation?: string;
   linkedinUrl?: string;
+  githubUrl?: string;
   portfolioUrl?: string;
   coverNote?: string;
   source?: string;
@@ -225,7 +235,8 @@ export async function updateApplication(id: number, fields: {
     roleTitle: 'role_title', fullName: 'full_name', currentCompany: 'current_company',
     currentDesignation: 'current_designation', totalExperience: 'total_experience',
     currentCtc: 'current_ctc', expectedCtc: 'expected_ctc', noticePeriod: 'notice_period',
-    currentLocation: 'current_location', linkedinUrl: 'linkedin_url',
+    currentLocation: 'current_location', preferredLocation: 'preferred_location',
+    linkedinUrl: 'linkedin_url', githubUrl: 'github_url',
     portfolioUrl: 'portfolio_url', coverNote: 'cover_note',
     source: 'source', internalNotes: 'internal_notes',
     sourcedBy: 'sourcedBy', screenedBy: 'screenedBy',
@@ -240,7 +251,7 @@ export async function updateApplication(id: number, fields: {
   for (const [k, v] of Object.entries(fields)) {
     if (v === undefined || !colMap[k]) continue;
     sets.push(`${colMap[k]} = ?`);
-    vals.push(k === 'linkedinUrl' || k === 'portfolioUrl' ? webLink(v as string) : v);
+    vals.push(k === 'linkedinUrl' || k === 'portfolioUrl' || k === 'githubUrl' ? webLink(v as string) : v);
   }
   if (!sets.length) return getById(id);
   vals.push(id);

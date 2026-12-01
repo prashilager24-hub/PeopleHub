@@ -12,6 +12,7 @@ import { uploadToCDN, cdnConfigured } from './cdn.service';
 import { saveLocalUpload } from './localUpload';
 import { createMeetEvent, googleConfigured } from './google.service';
 import pdfParse from 'pdf-parse';
+import mammoth from 'mammoth';
 
 const ALLOWED_EXTS = ['.pdf', '.doc', '.docx'];
 const MAX_SIZE_MB = 5;
@@ -52,27 +53,31 @@ function handleUpload(field: string) {
 
 // Public form: every field has a length limit (the columns' sizes) and links must be http(s)
 const webUrl = z.string().trim().max(500).url().refine((u) => /^https?:\/\//i.test(u), 'Must start with http:// or https://');
+const NOTICE_PERIOD_OPTIONS = ['Immediate', '15 days', '30 days', '45 days', '60 days', '90 days'] as const;
 const ApplySchema = z.object({
   openRoleId: z.coerce.number().int().positive().optional(),
   roleTitle: z.string().trim().min(1).max(200),
   fullName: z.string().trim().min(1).max(200),
   email: z.string().trim().max(255).email(),
   phone: z.string().trim().min(1).max(20),
-  currentLocation: z.string().trim().max(100).optional(),
-  currentCompany: z.string().trim().max(200).optional(),
-  currentDesignation: z.string().trim().max(200).optional(),
   totalExperience: z.string().trim().max(20).optional(),
+  relevantExperience: z.string().trim().max(20).optional(),
   currentCtc: z.string().trim().max(50).optional(),
   expectedCtc: z.string().trim().max(50).optional(),
-  noticePeriod: z.string().trim().max(50).optional(),
-  linkedinUrl: webUrl.optional().or(z.literal('')),
+  noticePeriod: z.enum(NOTICE_PERIOD_OPTIONS).optional(),
+  currentCompany: z.string().trim().max(200).optional(),
+  currentDesignation: z.string().trim().max(200).optional(),
+  currentLocation: z.string().trim().max(100).optional(),
+  preferredLocation: z.string().trim().max(100).optional(),
+  linkedinUrl: webUrl,
+  githubUrl: webUrl.optional().or(z.literal('')),
   portfolioUrl: webUrl.optional().or(z.literal('')),
   coverNote: z.string().max(5000).optional(),
 });
 
 // ── Public router (no auth, wide CORS) ───────────────────────────────────────
 export const publicApplicationsRouter = Router();
-publicApplicationsRouter.use(cors({ origin: '*', methods: ['POST', 'OPTIONS'] }));
+publicApplicationsRouter.use(cors({ origin: '*', methods: ['GET', 'POST', 'OPTIONS'] }));
 
 publicApplicationsRouter.post('/', handleUpload('resume'), async (req: Request, res: Response) => {
   const body = { ...req.body };
@@ -97,7 +102,7 @@ publicApplicationsRouter.post('/', handleUpload('resume'), async (req: Request, 
       resumePath = saveLocalUpload('resumes', req.file!);
     }
   }
-  const application = await svc.submitApplication({ ...parsed.data, resumePath });
+  const application = await svc.submitApplication({ ...parsed.data, resumePath, source: 'Website' });
   if (application) {
     await addLog(
       'APPLICATION',
@@ -124,43 +129,61 @@ publicApplicationsRouter.post('/', handleUpload('resume'), async (req: Request, 
   res.status(201).json({ success: true, data: application, message: 'Application submitted successfully.' });
 });
 
+// GET /meta — returns form field options for the public careers site
+publicApplicationsRouter.get('/meta', (_req: Request, res: Response) => {
+  res.json({ success: true, data: { noticePeriodOptions: NOTICE_PERIOD_OPTIONS } });
+});
+
 // ── Admin router (authenticated, used under the BASE path) ───────────────────
 export const adminApplicationsRouter = Router();
 
-// POST parse-resume — extracts text from uploaded PDF and returns parsed fields
+const EMPTY_PARSE = { fullName: '', email: '', phone: '', totalExperience: '', linkedinUrl: '', currentLocation: '', currentCompany: '', currentDesignation: '', currentCtc: '', expectedCtc: '', noticePeriod: '' };
+
+// POST parse-resume — extracts text from uploaded PDF/DOCX/DOC and returns parsed fields
 adminApplicationsRouter.post('/parse-resume', handleUpload('resume'), async (req: Request, res: Response) => {
   if (!req.file) { res.status(400).json({ success: false, message: 'No file uploaded.' }); return; }
   try {
-    const pdfData = await pdfParse(req.file.buffer);
-    const raw = pdfData.text ?? '';
-
-    // Image-based / scanned PDF — fall back to OCR
+    const ext = path.extname(req.file.originalname).toLowerCase();
+    let finalRaw = '';
     let ocrUsed = false;
-    let finalRaw = raw;
-    if (raw.trim().length < 20) {
-      console.log('[parse-resume] no text layer detected — attempting OCR');
+
+    if (ext === '.docx' || ext === '.doc') {
       try {
-        const ocrText = await ocrPdf(req.file.buffer);
-        if (ocrText.trim().length > 20) {
-          finalRaw = ocrText;
-          ocrUsed = true;
-          console.log('[parse-resume] OCR succeeded, extracted', ocrText.length, 'chars');
-        } else {
-          res.json({
-            success: true,
-            parseWarning: 'This PDF could not be read — it may be encrypted or corrupted. Please fill in the fields manually.',
-            data: { fullName: '', email: '', phone: '', totalExperience: '', linkedinUrl: '', currentLocation: '', currentCompany: '', currentDesignation: '', currentCtc: '', expectedCtc: '', noticePeriod: '' },
-          });
+        const result = await mammoth.extractRawText({ buffer: req.file.buffer });
+        finalRaw = result.value ?? '';
+        console.log('[parse-resume] mammoth extracted', finalRaw.length, 'chars from', ext);
+      } catch (e) {
+        console.error('[parse-resume] mammoth failed:', (e as Error).message);
+        res.json({ success: true, parseWarning: 'Could not read this DOC/DOCX file. Please fill in the fields manually.', data: EMPTY_PARSE });
+        return;
+      }
+      if (finalRaw.trim().length < 20) {
+        res.json({ success: true, parseWarning: 'The document appears to be empty. Please fill in the fields manually.', data: EMPTY_PARSE });
+        return;
+      }
+    } else {
+      const pdfData = await pdfParse(req.file.buffer);
+      const raw = pdfData.text ?? '';
+
+      // Image-based / scanned PDF — fall back to OCR
+      finalRaw = raw;
+      if (raw.trim().length < 20) {
+        console.log('[parse-resume] no text layer detected — attempting OCR');
+        try {
+          const ocrText = await ocrPdf(req.file.buffer);
+          if (ocrText.trim().length > 20) {
+            finalRaw = ocrText;
+            ocrUsed = true;
+            console.log('[parse-resume] OCR succeeded, extracted', ocrText.length, 'chars');
+          } else {
+            res.json({ success: true, parseWarning: 'This PDF could not be read — it may be encrypted or corrupted. Please fill in the fields manually.', data: EMPTY_PARSE });
+            return;
+          }
+        } catch (ocrErr) {
+          console.error('[parse-resume] OCR failed:', (ocrErr as Error).message);
+          res.json({ success: true, parseWarning: 'This PDF appears to be a scanned image and OCR extraction failed. Please fill in the fields manually.', data: EMPTY_PARSE });
           return;
         }
-      } catch (ocrErr) {
-        console.error('[parse-resume] OCR failed:', (ocrErr as Error).message);
-        res.json({
-          success: true,
-          parseWarning: 'This PDF appears to be a scanned image and OCR extraction failed. Please fill in the fields manually.',
-          data: { fullName: '', email: '', phone: '', totalExperience: '', linkedinUrl: '', currentLocation: '', currentCompany: '', currentDesignation: '', currentCtc: '', expectedCtc: '', noticePeriod: '' },
-        });
-        return;
       }
     }
     const text = finalRaw.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
@@ -319,7 +342,8 @@ adminApplicationsRouter.post('/parse-resume', handleUpload('resume'), async (req
 // POST upload-applicant — HR manually adds an applicant with parsed/edited details + resume
 adminApplicationsRouter.post('/upload-applicant', handleUpload('resume'), async (req: Request, res: Response) => {
   const { roleTitle, fullName, email, phone, currentCompany, currentDesignation,
-          totalExperience, relevantExperience, noticePeriod, currentCtc, expectedCtc, currentLocation, linkedinUrl,
+          totalExperience, relevantExperience, noticePeriod, currentCtc, expectedCtc,
+          currentLocation, preferredLocation, linkedinUrl, githubUrl,
           source, internalNotes, sourcedBy, referralEmployeeId, openRoleId } = req.body as Record<string, string>;
 
   if (!fullName || !email || !roleTitle) {
@@ -351,7 +375,9 @@ adminApplicationsRouter.post('/upload-applicant', handleUpload('resume'), async 
     currentCtc: currentCtc || undefined,
     expectedCtc: expectedCtc || undefined,
     currentLocation: currentLocation || undefined,
+    preferredLocation: preferredLocation || undefined,
     linkedinUrl: linkedinUrl || undefined,
+    githubUrl: githubUrl || undefined,
     resumePath,
     source: source || 'Database',
     internalNotes: internalNotes || undefined,
@@ -556,7 +582,9 @@ const UpdateSchema = z.object({
   expectedCtc: z.string().optional(),
   noticePeriod: z.string().optional(),
   currentLocation: z.string().optional(),
+  preferredLocation: z.string().optional(),
   linkedinUrl: z.string().optional(),
+  githubUrl: z.string().optional(),
   portfolioUrl: z.string().optional(),
   coverNote: z.string().optional(),
   source: z.string().optional(),
