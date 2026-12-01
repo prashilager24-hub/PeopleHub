@@ -5,7 +5,7 @@ import { Plus, X, Activity, Briefcase, Users, Clock, User, FileText, Download, E
 // Uploaded files (/uploads/...) are served by the backend through the same site (Vite proxy locally, nginx on the server)
 const FILES_BASE = "";
 
-function JdViewer({ jdPath, roleId, onUpdated }: { jdPath?: string | null; roleId?: number; onUpdated?: (newPath: string) => void }) {
+function JdViewer({ jdPath, roleId, onUpdated, fullHeight }: { jdPath?: string | null; roleId?: number; onUpdated?: (newPath: string) => void; fullHeight?: boolean }) {
   const [blobUrl, setBlobUrl] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -49,6 +49,56 @@ function JdViewer({ jdPath, roleId, onUpdated }: { jdPath?: string | null; roleI
     } finally {
       setUploading(false);
     }
+  }
+
+  if (fullHeight) {
+    return (
+      <div className="relative w-full h-full">
+        {/* Floating action bar */}
+        <div className="absolute top-3 right-3 z-10 flex items-center gap-2">
+          {fileUrl && (
+            <>
+              <a href={fileUrl} download
+                className="inline-flex items-center gap-1.5 bg-black/50 hover:bg-black/70 text-white text-xs font-bold px-3 py-1.5 rounded-full backdrop-blur-sm transition-colors">
+                <Download className="size-3.5" /> Download
+              </a>
+              <a href={fileUrl} target="_blank" rel="noreferrer"
+                className="inline-flex items-center gap-1.5 bg-black/50 hover:bg-black/70 text-white text-xs font-bold px-3 py-1.5 rounded-full backdrop-blur-sm transition-colors">
+                <ExternalLink className="size-3" /> Open
+              </a>
+            </>
+          )}
+          {roleId && (
+            <>
+              <input ref={fileRef} type="file" accept=".pdf,.doc,.docx" className="sr-only" onChange={handleReplace} />
+              <button onClick={() => fileRef.current?.click()} disabled={uploading}
+                className="inline-flex items-center gap-1.5 bg-black/50 hover:bg-black/70 text-white text-xs font-bold px-3 py-1.5 rounded-full backdrop-blur-sm transition-colors disabled:opacity-50">
+                <FileText className="size-3.5" /> {uploading ? "Uploading…" : fileUrl ? "Replace" : "Upload JD"}
+              </button>
+            </>
+          )}
+        </div>
+        {fileUrl && isPdf && loading && (
+          <div className="flex h-full items-center justify-center gap-2 text-xs text-ink-400">
+            <FileText className="size-4 animate-pulse" /> Loading…
+          </div>
+        )}
+        {fileUrl && isPdf && !loading && blobUrl && (
+          <object data={blobUrl} type="application/pdf" className="w-full h-full block">
+            <p className="p-4 text-sm text-ink-500">Cannot preview — <a href={blobUrl} target="_blank" rel="noreferrer" className="underline text-brand-600">open file</a></p>
+          </object>
+        )}
+        {fileUrl && isPdf && !loading && failed && (
+          <div className="flex h-full items-center justify-center text-xs text-ink-400">Preview unavailable — use Download or Open.</div>
+        )}
+        {fileUrl && !isPdf && (
+          <div className="flex h-full items-center justify-center text-xs text-ink-400 gap-1.5"><FileText className="size-3.5" /> DOC/DOCX — use Download to view.</div>
+        )}
+        {!fileUrl && (
+          <div className="flex h-full items-center justify-center text-xs text-ink-400">No JD attached.</div>
+        )}
+      </div>
+    );
   }
 
   return (
@@ -108,32 +158,66 @@ import { useRole } from "@/peoplehub/lib/role";
 import type { Column, Row, FormConfig } from "@/peoplehub/modules/types";
 
 type UserOption = { id: number; name: string };
-let _usersCache: UserOption[] | null = null;
+const _usersCache: Record<string, UserOption[]> = {};
 
-function useUsers(): UserOption[] {
-  const [users, setUsers] = useState<UserOption[]>(_usersCache ?? []);
+function useUsers(primaryDept?: string): UserOption[] {
+  const key = primaryDept ?? "__all__";
+  const [users, setUsers] = useState<UserOption[]>(_usersCache[key] ?? []);
   useEffect(() => {
-    if (_usersCache) return;
-    axios.get("/api/users").then(r => {
+    if (_usersCache[key]) return;
+    const url = primaryDept ? `/api/users?primaryDepartment=${encodeURIComponent(primaryDept)}` : "/api/users";
+    axios.get(url).then(r => {
       const raw = (r.data as any)?.response ?? (r.data as any)?.data ?? r.data ?? [];
       const list: UserOption[] = (Array.isArray(raw) ? raw : []).map((u: any) => ({ id: u.UserID ?? u.id, name: u.Name ?? u.name }));
-      _usersCache = list;
+      _usersCache[key] = list;
       setUsers(list);
     }).catch(() => {});
-  }, []);
+  }, [key]);
   return users;
 }
 
-function UserSelect({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
-  const users = useUsers();
+function UserSelect({ label, value, onChange, primaryDept }: { label: string; value: string; onChange: (v: string) => void; primaryDept?: string }) {
+  const users = useUsers(primaryDept);
+  const [query, setQuery] = useState(value);
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => { setQuery(value); }, [value]);
+
+  useEffect(() => {
+    function h(e: MouseEvent) { if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false); }
+    document.addEventListener("mousedown", h);
+    return () => document.removeEventListener("mousedown", h);
+  }, []);
+
+  const filtered = users.filter(u => u.name.toLowerCase().includes(query.toLowerCase()));
+
+  function pick(name: string) { onChange(name); setQuery(name); setOpen(false); }
+
   return (
     <div className="flex flex-col gap-1.5">
       <label className="text-[10px] font-semibold uppercase tracking-widest text-ink-400">{label}</label>
-      <select value={value} onChange={e => onChange(e.target.value)}
-        className="w-full border border-ink-200 dark:border-white/10 bg-white dark:bg-ink-700 text-ink-900 dark:text-white px-3 py-2 text-sm rounded focus:outline-none focus:ring-2 focus:ring-brand-500">
-        <option value="">— select —</option>
-        {users.map(u => <option key={u.id} value={u.name}>{u.name}</option>)}
-      </select>
+      <div ref={ref} className="relative">
+        <div className="flex items-center border border-ink-200 dark:border-white/10 bg-white dark:bg-ink-700 rounded focus-within:ring-2 focus-within:ring-brand-500">
+          <input type="text" value={query} placeholder="Search…" autoComplete="off"
+            className="flex-1 bg-transparent px-3 py-2 text-sm text-ink-900 dark:text-white placeholder:text-ink-400 focus:outline-none"
+            onChange={e => { setQuery(e.target.value); onChange(""); setOpen(true); }}
+            onFocus={() => setOpen(true)} />
+          <svg className={cn("size-4 mr-2 text-ink-400 shrink-0 transition-transform", open && "rotate-180")} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" /></svg>
+        </div>
+        {open && (
+          <div className="absolute z-50 mt-1 w-full max-h-48 overflow-y-auto border border-ink-200 dark:border-white/10 bg-white dark:bg-ink-800 shadow-lg rounded">
+            {filtered.length === 0 ? (
+              <p className="px-3 py-2 text-xs text-ink-400">No matches</p>
+            ) : filtered.map(u => (
+              <button key={u.id} type="button" onMouseDown={() => pick(u.name)}
+                className={cn("w-full text-left px-3 py-2 text-sm transition-colors", u.name === value ? "bg-brand-50 dark:bg-brand-500/20 text-brand-700 dark:text-brand-300 font-semibold" : "text-ink-900 dark:text-white hover:bg-ink-50 dark:hover:bg-white/5")}>
+                {u.name}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
     </div>
   );
 }
@@ -145,6 +229,7 @@ const STATUS_PILL: Record<string, string> = {
   OPEN:    "bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300",
   ON_HOLD: "bg-amber-100 text-amber-700 dark:bg-amber-500/20 dark:text-amber-300",
   CLOSED:  "bg-rose-100 text-rose-700 dark:bg-rose-500/20 dark:text-rose-300",
+  REVOKED: "bg-purple-100 text-purple-700 dark:bg-purple-500/20 dark:text-purple-300",
 };
 
 function TabBar({ tabs, active, onChange }: { tabs: { key: string; label: string }[]; active: string; onChange: (k: string) => void }) {
@@ -254,14 +339,14 @@ const STATUS_OPTIONS = [
   { value: "OPEN",    label: "Open",    ring: "ring-emerald-400" },
   { value: "ON_HOLD", label: "On Hold", ring: "ring-amber-400" },
   { value: "CLOSED",  label: "Closed",  ring: "ring-rose-400" },
+  { value: "REVOKED", label: "Revoked", ring: "ring-purple-400" },
 ];
 
-function RoleDrawer({ roleData, onClose, onStatusChange, onJdUpdated, onRoleUpdated }: { roleData: RoleData | null; onClose: () => void; onStatusChange: (id: number, status: string) => Promise<void>; onJdUpdated?: (id: number, path: string) => void; onRoleUpdated?: (updated: RoleData) => void }) {
+function RoleDrawer({ roleData, onClose, onStatusChange, onDeleted, onJdUpdated, onRoleUpdated }: { roleData: RoleData | null; onClose: () => void; onStatusChange: (id: number, status: string) => Promise<void>; onDeleted?: (id: number) => void; onJdUpdated?: (id: number, path: string) => void; onRoleUpdated?: (updated: RoleData) => void }) {
   const [logs, setLogs] = useState<LogEntry[]>([]);
   const [tab, setTab] = useState("details");
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState("");
-  // edit form state
   const [editTitle, setEditTitle] = useState("");
   const [editLocation, setEditLocation] = useState("");
   const [editExp, setEditExp] = useState("");
@@ -270,11 +355,16 @@ function RoleDrawer({ roleData, onClose, onStatusChange, onJdUpdated, onRoleUpda
   const [editHm, setEditHm] = useState("");
   const [editRecruiter, setEditRecruiter] = useState("");
   const [saving, setSaving] = useState(false);
+  const [confirmRevoke, setConfirmRevoke] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   useEffect(() => {
     if (!roleData) return;
     setTab("details");
     setLogs([]);
+    setConfirmRevoke(false);
+    setConfirmDelete(false);
     setStatus(String(roleData.status ?? "OPEN"));
     setEditTitle(String(roleData.title ?? ""));
     setEditLocation(String(roleData.location ?? ""));
@@ -312,12 +402,26 @@ function RoleDrawer({ roleData, onClose, onStatusChange, onJdUpdated, onRoleUpda
     }
   }
 
+  async function handleSoftDelete() {
+    if (!roleData) return;
+    setDeleting(true);
+    try {
+      await axios.delete(`/t2.0/authentificationUtilization/open-roles/${roleData.id}`)
+      toast.success("Role deleted.")
+      onDeleted?.(Number(roleData.id))
+      onClose()
+    } catch {
+      toast.error("Failed to delete role.")
+    } finally {
+      setDeleting(false)
+    }
+  }
+
   async function changeStatus(next: string) {
     if (!roleData || busy || next === status) return;
     setBusy(next);
     await onStatusChange(Number(roleData.id), next);
     setStatus(next);
-    // refresh logs
     axios.get(`/t2.0/authentificationUtilization/open-roles/${roleData.id}/logs`)
       .then(r => setLogs((r.data as { data: LogEntry[] }).data ?? []))
       .catch(() => {});
@@ -326,107 +430,114 @@ function RoleDrawer({ roleData, onClose, onStatusChange, onJdUpdated, onRoleUpda
 
   if (!roleData) return null;
 
+  const jdPath = roleData.description ? String(roleData.description) : null;
+
   return (
     <div className="fixed inset-0 z-50 flex justify-end" onClick={(e) => e.target === e.currentTarget && onClose()}>
       <div className="absolute inset-0 bg-black/40 backdrop-blur-sm" onClick={onClose} />
-      <div className="relative z-10 flex h-full w-full max-w-lg flex-col bg-ink-50 dark:bg-ink-900 shadow-2xl overflow-hidden">
+      <div className="relative z-10 flex h-full w-full max-w-[92vw] flex-col bg-ink-50 dark:bg-ink-900 shadow-2xl overflow-hidden">
 
         {/* Header */}
-        <div className="shrink-0 bg-ink-900 dark:bg-ink-950 px-6 pt-6 pb-5">
-          <div className="flex items-start justify-between mb-4">
+        <div className="shrink-0 bg-ink-900 dark:bg-ink-950 px-6 pt-5 pb-4">
+          <div className="flex items-start justify-between mb-3">
             <span className="text-xs font-bold tracking-widest text-white/40 uppercase">{String(roleData.roleId ?? "")}</span>
-            <button onClick={onClose} className="text-white/40 hover:text-white transition-colors">
-              <X className="size-5" />
+            <button onClick={onClose} className="size-8 rounded-full bg-white/10 hover:bg-white/25 text-white flex items-center justify-center transition-colors">
+              <X className="size-4" />
             </button>
           </div>
           <h2 className="text-xl font-black text-white leading-tight">{String(roleData.title ?? "")}</h2>
-          <p className="text-sm text-white/50 mt-1 mb-4">{String(roleData.department ?? "")} · {String(roleData.location ?? "")}</p>
-          <span className={cn("inline-flex items-center px-3 py-1 text-xs font-bold rounded-full", STATUS_PILL[status] ?? STATUS_PILL.OPEN)}>
+          <p className="text-sm text-white/50 mt-1">{String(roleData.department ?? "")} · {String(roleData.location ?? "")}</p>
+          <span className={cn("inline-flex items-center mt-3 px-3 py-1 text-xs font-bold rounded-full", STATUS_PILL[status] ?? STATUS_PILL.OPEN)}>
             {status.replace("_", " ")}
           </span>
-        </div>
-
-        {/* Status changer */}
-        <div className="shrink-0 bg-white dark:bg-ink-800 border-b border-ink-200 dark:border-white/[0.08] px-6 py-3">
-          <p className="text-[10px] font-bold uppercase tracking-widest text-ink-400 mb-2">Change Status</p>
-          <div className="flex gap-2">
-            {STATUS_OPTIONS.map(s => (
-              <button key={s.value} onClick={() => changeStatus(s.value)}
-                disabled={s.value === status || !!busy}
-                className={cn(
-                  "px-3 py-1 text-xs font-bold rounded-full border transition-all",
-                  s.value === status
-                    ? cn(STATUS_PILL[s.value], "ring-2", s.ring)
-                    : "border-ink-200 dark:border-white/10 text-ink-500 hover:border-ink-400 dark:hover:border-white/30 disabled:opacity-40"
-                )}>
-                {busy === s.value ? "…" : s.label}
-              </button>
-            ))}
-          </div>
         </div>
 
         {/* Tabs */}
         <TabBar tabs={ROLE_DRAWER_TABS} active={tab} onChange={setTab} />
 
         {/* Body */}
-        <div className="flex-1 overflow-y-auto">
+        <div className={cn("flex-1 min-h-0", tab === "details" ? "overflow-hidden flex flex-col" : "overflow-y-auto")}>
 
+          {/* ── DETAILS: two-column ── */}
           {tab === "details" && (
-            <div className="space-y-4 px-6 py-5">
-              <div className="bg-white dark:bg-ink-800 border border-ink-200 dark:border-white/[0.08] divide-y divide-ink-100 dark:divide-white/[0.06]">
-                {!!roleData.openings && (
-                  <div className="flex items-center gap-3 px-4 py-3">
-                    <Users className="size-4 text-ink-400 shrink-0" />
-                    <span className="text-xs text-ink-400 w-28 uppercase tracking-widest font-semibold">Openings</span>
-                    <span className="text-sm font-semibold text-ink-900 dark:text-white">{String(roleData.openings)}</span>
-                  </div>
-                )}
-                {!!roleData.experience && (
-                  <div className="flex items-center gap-3 px-4 py-3">
-                    <Clock className="size-4 text-ink-400 shrink-0" />
-                    <span className="text-xs text-ink-400 w-28 uppercase tracking-widest font-semibold">Experience</span>
-                    <span className="text-sm font-semibold text-ink-900 dark:text-white">{String(roleData.experience)}</span>
-                  </div>
-                )}
-                {!!roleData.employmentType && (
-                  <div className="flex items-center gap-3 px-4 py-3">
-                    <Briefcase className="size-4 text-ink-400 shrink-0" />
-                    <span className="text-xs text-ink-400 w-28 uppercase tracking-widest font-semibold">Type</span>
-                    <span className="text-sm font-semibold text-ink-900 dark:text-white">{String(roleData.employmentType)}</span>
-                  </div>
-                )}
-                {!!roleData.hiringManager && (
-                  <div className="flex items-center gap-3 px-4 py-3">
-                    <User className="size-4 text-ink-400 shrink-0" />
-                    <span className="text-xs text-ink-400 w-28 uppercase tracking-widest font-semibold">Hiring Manager</span>
-                    <span className="text-sm font-semibold text-ink-900 dark:text-white">{String(roleData.hiringManager)}</span>
-                  </div>
-                )}
-                {!!(roleData as any).recruiter && (
-                  <div className="flex items-center gap-3 px-4 py-3">
-                    <User className="size-4 text-ink-400 shrink-0" />
-                    <span className="text-xs text-ink-400 w-28 uppercase tracking-widest font-semibold">Recruiter</span>
-                    <span className="text-sm font-semibold text-ink-900 dark:text-white">{String((roleData as any).recruiter)}</span>
-                  </div>
-                )}
+            <div className="flex flex-1 min-h-0 overflow-hidden">
+              {/* Left: role info */}
+              <div className="w-80 shrink-0 overflow-y-auto border-r border-ink-200 dark:border-white/[0.08] px-5 py-5 space-y-4">
+                <div className="bg-white dark:bg-ink-800 border border-ink-200 dark:border-white/[0.08] divide-y divide-ink-100 dark:divide-white/[0.06]">
+                  {!!roleData.openings && (
+                    <div className="flex items-center gap-3 px-4 py-3">
+                      <Users className="size-4 text-ink-400 shrink-0" />
+                      <span className="text-xs text-ink-400 w-28 uppercase tracking-widest font-semibold">Openings</span>
+                      <span className="text-sm font-semibold text-ink-900 dark:text-white">{String(roleData.openings)}</span>
+                    </div>
+                  )}
+                  {!!roleData.experience && (
+                    <div className="flex items-center gap-3 px-4 py-3">
+                      <Clock className="size-4 text-ink-400 shrink-0" />
+                      <span className="text-xs text-ink-400 w-28 uppercase tracking-widest font-semibold">Experience</span>
+                      <span className="text-sm font-semibold text-ink-900 dark:text-white">{String(roleData.experience)}</span>
+                    </div>
+                  )}
+                  {!!roleData.employmentType && (
+                    <div className="flex items-center gap-3 px-4 py-3">
+                      <Briefcase className="size-4 text-ink-400 shrink-0" />
+                      <span className="text-xs text-ink-400 w-28 uppercase tracking-widest font-semibold">Type</span>
+                      <span className="text-sm font-semibold text-ink-900 dark:text-white">{String(roleData.employmentType)}</span>
+                    </div>
+                  )}
+                  {!!roleData.hiringManager && (
+                    <div className="flex items-center gap-3 px-4 py-3">
+                      <User className="size-4 text-ink-400 shrink-0" />
+                      <span className="text-xs text-ink-400 w-28 uppercase tracking-widest font-semibold">Hiring Manager</span>
+                      <span className="text-sm font-semibold text-ink-900 dark:text-white">{String(roleData.hiringManager)}</span>
+                    </div>
+                  )}
+                  {!!(roleData as any).recruiter && (
+                    <div className="flex items-center gap-3 px-4 py-3">
+                      <User className="size-4 text-ink-400 shrink-0" />
+                      <span className="text-xs text-ink-400 w-28 uppercase tracking-widest font-semibold">Recruiter</span>
+                      <span className="text-sm font-semibold text-ink-900 dark:text-white">{String((roleData as any).recruiter)}</span>
+                    </div>
+                  )}
+                </div>
               </div>
 
-              {/* JD attachment */}
-              <div>
-                <p className="text-[10px] font-bold uppercase tracking-widest text-ink-400 mb-2 px-1">Job Description</p>
-                <div className="bg-white dark:bg-ink-800 border border-ink-200 dark:border-white/[0.08] px-4 py-4">
-                  <JdViewer
-                    jdPath={roleData.description ? String(roleData.description) : null}
-                    roleId={Number(roleData.id)}
-                    onUpdated={path => onJdUpdated?.(Number(roleData.id), path)}
-                  />
-                </div>
+              {/* Right: JD viewer full height */}
+              <div className="flex-1 relative overflow-hidden">
+                <JdViewer
+                  jdPath={jdPath}
+                  roleId={Number(roleData.id)}
+                  onUpdated={path => onJdUpdated?.(Number(roleData.id), path)}
+                  fullHeight
+                />
               </div>
             </div>
           )}
 
+          {/* ── EDIT ── */}
           {tab === "edit" && (
-            <div className="px-6 py-5 space-y-4">
+            <div className="px-6 py-5 space-y-5">
+              {/* Status change */}
+              <div>
+                <p className="text-[10px] font-bold uppercase tracking-widest text-ink-400 mb-2">Change Status</p>
+                <div className="flex gap-2">
+                  {STATUS_OPTIONS.map(s => (
+                    <button key={s.value} onClick={() => changeStatus(s.value)}
+                      disabled={s.value === status || !!busy}
+                      className={cn(
+                        "px-3 py-1 text-xs font-bold rounded-full border transition-all",
+                        s.value === status
+                          ? cn(STATUS_PILL[s.value], "ring-2", s.ring)
+                          : "border-ink-200 dark:border-white/10 text-ink-500 hover:border-ink-400 dark:hover:border-white/30 disabled:opacity-40"
+                      )}>
+                      {busy === s.value ? "…" : s.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="border-t border-ink-100 dark:border-white/[0.06]" />
+
               <div className="grid grid-cols-1 gap-4">
                 <div className="flex flex-col gap-1.5">
                   <label className="text-[10px] font-semibold uppercase tracking-widest text-ink-400">Role Title *</label>
@@ -466,7 +577,7 @@ function RoleDrawer({ roleData, onClose, onStatusChange, onJdUpdated, onRoleUpda
                   </div>
                 </div>
                 <UserSelect label="Hiring Manager" value={editHm} onChange={setEditHm} />
-                <UserSelect label="Recruiter" value={editRecruiter} onChange={setEditRecruiter} />
+                <UserSelect label="Recruiter" value={editRecruiter} onChange={setEditRecruiter} primaryDept="Talent Acquisition" />
               </div>
               <div className="flex gap-3 pt-2">
                 <button onClick={saveEdit} disabled={saving || !editTitle}
@@ -477,6 +588,54 @@ function RoleDrawer({ roleData, onClose, onStatusChange, onJdUpdated, onRoleUpda
                   className="text-sm font-semibold text-ink-500 hover:text-ink-900 dark:hover:text-white transition-colors">
                   Cancel
                 </button>
+              </div>
+
+              {/* ── Danger Zone ── */}
+              <div className="border-t border-rose-200 dark:border-rose-500/20 pt-5 mt-2 space-y-3">
+                <p className="text-[10px] font-bold uppercase tracking-widest text-rose-500">Danger Zone</p>
+
+                {/* Revoke */}
+                {status !== "REVOKED" && (
+                  <div className="flex flex-wrap items-center gap-3">
+                    {!confirmRevoke ? (
+                      <button onClick={() => setConfirmRevoke(true)}
+                        className="text-xs font-bold px-4 py-2 border border-purple-400 text-purple-600 dark:text-purple-400 rounded hover:bg-purple-50 dark:hover:bg-purple-500/10 transition-colors">
+                        Revoke Role
+                      </button>
+                    ) : (
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs text-ink-600 dark:text-ink-300">Revoke &ldquo;{String(roleData?.title ?? "")}&rdquo;?</span>
+                        <button onClick={() => { changeStatus("REVOKED"); setConfirmRevoke(false); }}
+                          disabled={!!busy}
+                          className="text-xs font-bold px-3 py-1.5 bg-purple-600 text-white rounded hover:bg-purple-700 disabled:opacity-50 transition-colors">
+                          {busy === "REVOKED" ? "…" : "Yes, Revoke"}
+                        </button>
+                        <button onClick={() => setConfirmRevoke(false)} className="text-xs text-ink-400 hover:text-ink-700 dark:hover:text-ink-200">Cancel</button>
+                      </div>
+                    )}
+                    {!confirmRevoke && <p className="text-xs text-ink-400">Withdraws the role posting. Can be re-opened anytime.</p>}
+                  </div>
+                )}
+
+                {/* Delete */}
+                <div className="flex flex-wrap items-center gap-3">
+                  {!confirmDelete ? (
+                    <button onClick={() => setConfirmDelete(true)}
+                      className="text-xs font-bold px-4 py-2 border border-rose-400 text-rose-600 dark:text-rose-400 rounded hover:bg-rose-50 dark:hover:bg-rose-500/10 transition-colors">
+                      Delete Role
+                    </button>
+                  ) : (
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs text-ink-600 dark:text-ink-300">Delete &ldquo;{String(roleData?.title ?? "")}&rdquo;?</span>
+                      <button onClick={handleSoftDelete} disabled={deleting}
+                        className="text-xs font-bold px-3 py-1.5 bg-rose-600 text-white rounded hover:bg-rose-700 disabled:opacity-50 transition-colors">
+                        {deleting ? "Deleting…" : "Yes, Delete"}
+                      </button>
+                      <button onClick={() => setConfirmDelete(false)} className="text-xs text-ink-400 hover:text-ink-700 dark:hover:text-ink-200">Cancel</button>
+                    </div>
+                  )}
+                  {!confirmDelete && <p className="text-xs text-ink-400">Soft-deletes — can be restored by an admin.</p>}
+                </div>
               </div>
             </div>
           )}
@@ -516,8 +675,8 @@ const CREATE_FORM: FormConfig = {
     { name: "openings", label: "Number of Openings", type: "number", required: true, placeholder: "1" },
     { name: "experience", label: "Experience", type: "select", options: ["0–1 years", "1–3 years", "3–5 years", "5–8 years", "8+ years"] },
     { name: "employmentType", label: "Employment Type", type: "select", options: ["Full Time", "Part Time", "Contract", "Internship"] },
-    { name: "hiringManager", label: "Hiring Manager", type: "select", fetchOptions: "users" },
-    { name: "recruiter", label: "Recruiter", type: "select", fetchOptions: "users" },
+    { name: "hiringManager", label: "Hiring Manager", type: "searchable-select", fetchOptions: "users", placeholder: "Search manager…" },
+    { name: "recruiter", label: "Recruiter", type: "select", fetchOptions: "talent-users" },
     { name: "description", label: "Job Description", type: "file", full: true, hint: "PDF, DOC or DOCX · max 10 MB", accept: ".pdf,.doc,.docx" },
   ],
 };
@@ -545,11 +704,12 @@ export function OpenRoles() {
   const [createOpen, setCreateOpen] = useState(false);
   const [selectedRole, setSelectedRole] = useState<RoleData | null>(null);
   const [pageView, setPageView] = useState("roles");
+  const [showDeleted, setShowDeleted] = useState(false);
 
-  async function load() {
+  async function load(includeDeleted = false) {
     try {
-      const endpoint = isAdmin ? `${BASE}` : BASE;
-      const res = await axios.get(endpoint);
+      const url = includeDeleted ? `${BASE}?includeDeleted=true` : BASE;
+      const res = await axios.get(url);
       const data = (res.data as { data: RoleData[] }).data ?? [];
       setAllRoleData(data);
       setRows(data.map(toRow));
@@ -558,7 +718,7 @@ export function OpenRoles() {
     }
   }
 
-  useEffect(() => { load(); }, [isAdmin]);
+  useEffect(() => { load(showDeleted); }, [showDeleted]);
 
   async function handleStatusChange(id: number, status: string) {
     try {
@@ -568,6 +728,16 @@ export function OpenRoles() {
       setAllRoleData(prev => prev.map(d => String(d.id) === String(id) ? { ...d, status } : d));
     } catch {
       toast.error("Failed to update status.");
+    }
+  }
+
+  async function handleRestore(id: number) {
+    try {
+      await axios.post(`${BASE}/${id}/restore`)
+      toast.success("Role restored.")
+      load(showDeleted)
+    } catch {
+      toast.error("Failed to restore role.")
     }
   }
 
@@ -592,10 +762,12 @@ export function OpenRoles() {
     }
   }
 
+  const deletedIds = new Set(allRoleData.filter(d => d.deletedAt).map(d => String(d.id)))
+  const activeRows = rows.filter(r => !deletedIds.has(String(r.id)))
   const stats = [
-    { label: "Open Roles", value: String(rows.filter((r) => r.status === "OPEN").length) },
-    { label: "On Hold", value: String(rows.filter((r) => r.status === "ON_HOLD").length) },
-    { label: "Total Posted", value: String(rows.length) },
+    { label: "Open Roles", value: String(activeRows.filter((r) => r.status === "OPEN").length) },
+    { label: "On Hold", value: String(activeRows.filter((r) => r.status === "ON_HOLD").length) },
+    { label: "Total Posted", value: String(activeRows.length) },
   ];
 
   return (
@@ -627,15 +799,61 @@ export function OpenRoles() {
           <DataTable
             title="Roles"
             columns={COLUMNS}
-            rows={rows}
+            rows={activeRows}
             tabsOn="status"
             onRowClick={r => setSelectedRole(allRoleData.find(d => String(d.id) === String(r.id)) ?? null)}
             rowButton={{ label: "View", onClick: r => setSelectedRole(allRoleData.find(d => String(d.id) === String(r.id)) ?? null) }}
           />
+
+          {/* ── Deleted Roles (admin only) ── */}
+          {isAdmin && (
+            <div className="space-y-3">
+              <button
+                onClick={() => setShowDeleted(v => !v)}
+                className="text-xs font-semibold text-ink-400 hover:text-rose-500 dark:hover:text-rose-400 transition-colors flex items-center gap-1.5">
+                <span className={cn("size-2 rounded-full inline-block", showDeleted ? "bg-rose-500" : "bg-ink-300")} />
+                {showDeleted ? "Hide deleted roles" : "Show deleted roles"}
+              </button>
+
+              {showDeleted && (() => {
+                const deleted = allRoleData.filter(d => d.deletedAt)
+                if (!deleted.length) return (
+                  <p className="text-xs text-ink-400 pl-4">No deleted roles.</p>
+                )
+                return (
+                  <div className="border border-rose-200 dark:border-rose-500/20 rounded-lg overflow-hidden">
+                    <div className="bg-rose-50 dark:bg-rose-500/10 px-4 py-2 border-b border-rose-200 dark:border-rose-500/20">
+                      <span className="text-xs font-bold uppercase tracking-widest text-rose-600 dark:text-rose-400">Deleted Roles</span>
+                    </div>
+                    <div className="divide-y divide-rose-100 dark:divide-rose-500/10">
+                      {deleted.map(d => (
+                        <div key={String(d.id)} className="flex items-center justify-between px-4 py-3">
+                          <div>
+                            <p className="text-sm font-semibold text-ink-900 dark:text-white line-through opacity-60">{String(d.title ?? "")}</p>
+                            <p className="text-xs text-ink-400">{String(d.department ?? "")} · {String(d.location ?? "")}</p>
+                          </div>
+                          <button
+                            onClick={() => handleRestore(Number(d.id))}
+                            className="text-xs font-bold px-3 py-1.5 border border-brand-400 text-brand-600 dark:text-brand-400 rounded hover:bg-brand-50 dark:hover:bg-brand-500/10 transition-colors shrink-0">
+                            Restore
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )
+              })()}
+            </div>
+          )}
+
           <RoleDrawer
             roleData={selectedRole}
             onClose={() => setSelectedRole(null)}
             onStatusChange={handleStatusChange}
+            onDeleted={(id) => {
+              setAllRoleData(prev => prev.filter(d => String(d.id) !== String(id)))
+              setRows(prev => prev.filter(r => String(r.id) !== String(id)))
+            }}
             onJdUpdated={(id, path) => {
               setAllRoleData(prev => prev.map(d => String(d.id) === String(id) ? { ...d, description: path } : d));
               setSelectedRole(prev => prev && String(prev.id) === String(id) ? { ...prev, description: path } : prev);

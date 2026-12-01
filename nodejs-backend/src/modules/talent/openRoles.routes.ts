@@ -71,7 +71,7 @@ const CreateSchema = z.object({
 });
 
 const UpdateSchema = CreateSchema.partial().extend({
-  status: z.enum(['OPEN', 'ON_HOLD', 'CLOSED']).optional(),
+  status: z.enum(['OPEN', 'ON_HOLD', 'CLOSED', 'REVOKED']).optional(),
 });
 
 function actor(req: Request) {
@@ -86,9 +86,10 @@ router.get('/:id/logs', async (req: Request, res: Response) => {
   res.json({ success: true, data: logs });
 });
 
-// GET all roles (admin: all statuses)
-router.get('/', async (_req: Request, res: Response) => {
-  const data = await svc.listAll();
+// GET all roles (admin: all statuses, optionally including soft-deleted)
+router.get('/', async (req: Request, res: Response) => {
+  const includeDeleted = req.query.includeDeleted === 'true';
+  const data = includeDeleted ? await svc.listAllIncludingDeleted() : await svc.listAll();
   res.json({ success: true, data, total: data.length });
 });
 
@@ -111,6 +112,7 @@ router.post('/', handleUpload('description'), async (req: Request, res: Response
   if (role) {
     await addLog('OPEN_ROLE', role.id, 'Role created', `${role.title} · ${role.department} · ${role.location}`, actor(req));
   }
+  invalidateOpenRolesCache();
   res.status(201).json({ success: true, data: role });
 });
 
@@ -127,6 +129,7 @@ router.put('/:id', handleUpload('description'), async (req: Request, res: Respon
   const before = await svc.getById(id);
   const role = await svc.update(id, parsed.data);
   if (!role) { res.status(404).json({ success: false, message: 'Not found' }); return; }
+  invalidateOpenRolesCache();
 
   if (parsed.data.status && before?.status !== parsed.data.status) {
     await addLog('OPEN_ROLE', id, 'Status changed', `${before?.status} → ${parsed.data.status}`, actor(req));
@@ -159,16 +162,65 @@ router.put('/:id', handleUpload('description'), async (req: Request, res: Respon
 router.delete('/:id', async (req: Request, res: Response) => {
   const id = Number(req.params.id);
   const before = await svc.getById(id);
-  await svc.remove(id);
+  await svc.softDelete(id);
   await addLog('OPEN_ROLE', id, 'Role deleted', before?.title ?? null, actor(req));
+  invalidateOpenRolesCache();
   res.json({ success: true });
 });
+
+router.post('/:id/restore', async (req: Request, res: Response) => {
+  const id = Number(req.params.id);
+  await svc.restore(id);
+  const role = await svc.getById(id);
+  await addLog('OPEN_ROLE', id, 'Role restored', role?.title ?? null, actor(req));
+  invalidateOpenRolesCache();
+  res.json({ success: true, data: role });
+});
+
+// ── In-memory cache for public open roles (5-minute TTL) ─────────────────────
+let rolesCache: { data: ReturnType<typeof svc.listPublic> extends Promise<infer T> ? T : never; expiresAt: number } | null = null;
+const ROLES_CACHE_TTL_MS = 5 * 60 * 1000;
+
+export function invalidateOpenRolesCache() {
+  rolesCache = null;
+}
+
+// ── Rate limiter: 3 requests per IP per 15 minutes ────────────────────────────
+const RATE_LIMIT = 3;
+const RATE_WINDOW_MS = 15 * 60 * 1000;
+const ipHits = new Map<string, { count: number; windowStart: number }>();
+
+function publicRateLimit(req: Request, res: Response, next: () => void) {
+  const ip = (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() || req.socket.remoteAddress || 'unknown';
+  const now = Date.now();
+  const entry = ipHits.get(ip);
+  if (!entry || now - entry.windowStart >= RATE_WINDOW_MS) {
+    ipHits.set(ip, { count: 1, windowStart: now });
+    return next();
+  }
+  if (entry.count >= RATE_LIMIT) {
+    const retryAfter = Math.ceil((RATE_WINDOW_MS - (now - entry.windowStart)) / 1000);
+    res.set('Retry-After', String(retryAfter));
+    res.status(429).json({ success: false, message: 'Too many requests. Please try again later.' });
+    return;
+  }
+  entry.count += 1;
+  next();
+}
 
 // Public router: wide-open CORS, only OPEN roles
 export const publicOpenRolesRouter = Router();
 publicOpenRolesRouter.use(cors({ origin: '*', methods: ['GET', 'OPTIONS'] }));
-publicOpenRolesRouter.get('/', async (_req: Request, res: Response) => {
+publicOpenRolesRouter.get('/', publicRateLimit, async (_req: Request, res: Response) => {
+  const now = Date.now();
+  if (rolesCache && now < rolesCache.expiresAt) {
+    res.set('X-Cache', 'HIT');
+    res.json({ success: true, data: rolesCache.data, total: rolesCache.data.length });
+    return;
+  }
   const data = await svc.listPublic();
+  rolesCache = { data, expiresAt: now + ROLES_CACHE_TTL_MS };
+  res.set('X-Cache', 'MISS');
   res.json({ success: true, data, total: data.length });
 });
 

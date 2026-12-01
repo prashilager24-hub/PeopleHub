@@ -1,28 +1,130 @@
-import { useState } from "react"
-import { Download, Send } from "lucide-react"
+import { useState, useEffect, useRef, useCallback } from "react"
+import axios from "axios"
+import { Download, Send, Loader2 } from "lucide-react"
 import { NativeSelect, PageHeader, Panel } from "@/peoplehub/blocks/page"
-import { inr } from "@/peoplehub/lib/format"
-import { DEPARTMENTS } from "@/peoplehub/mocks/people"
-import { Button, Label, TextInput as Input, Logo, toast } from "@/peoplehub/ui"
+import { Button, Label, TextInput as Input, toast } from "@/peoplehub/ui"
+
+const BASE = "/t2.0/authentificationUtilization"
 
 const TEMPLATES = ["Full-time (Standard)", "Full-time (Senior)", "Internship", "Contract"]
+const RELATIONS = ["D/O", "S/O", "W/O", "H/O"]
+
+function getQueryParam(key: string): string {
+  return new URLSearchParams(window.location.search).get(key) ?? ""
+}
+
+function fmt(n: number) { return n.toLocaleString("en-IN") }
+
+function useDebounce<T>(value: T, delay: number): T {
+  const [debounced, setDebounced] = useState(value)
+  useEffect(() => {
+    const t = setTimeout(() => setDebounced(value), delay)
+    return () => clearTimeout(t)
+  }, [value, delay])
+  return debounced
+}
 
 export function OfferLetter() {
+  const fromAts = {
+    name: getQueryParam("name"),
+    role: getQueryParam("role"),
+    location: getQueryParam("location"),
+    ctc: getQueryParam("ctc"),
+  }
   const [f, setF] = useState({
-    name: "Ritika Agarwal",
-    role: "Senior Backend Engineer",
-    department: "Engineering",
-    location: "Bengaluru",
-    ctc: "2400000",
-    joining: "2026-12-01",
-    manager: "Rohan Mehta",
     template: TEMPLATES[0],
-    probation: "6",
+    offerDate: new Date().toISOString().slice(0, 10),
+    name: fromAts.name || "",
+    relation: RELATIONS[0],
+    guardianName: "",
+    addressLine1: "",
+    addressLine2: "",
+    city: "",
+    state: "",
+    pincode: "",
+    role: fromAts.role || "",
+    location: fromAts.location || "Bengaluru",
+    annualCtc: fromAts.ctc || "",
+    variablePay: "",
+    joining: "",
+    probation: "120",
+    manager: "",
   })
-  const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF((s) => ({ ...s, [k]: e.target.value }))
-  const ctc = Number(f.ctc) || 0
-  const joining = f.joining ? new Date(f.joining + "T00:00:00").toLocaleDateString("en-IN", { day: "2-digit", month: "long", year: "numeric" }) : "—"
-  const first = f.name.split(" ")[0] || "Candidate"
+  const [downloading, setDownloading] = useState(false)
+  const [previewing, setPreviewing] = useState(false)
+  const [previewError, setPreviewError] = useState(false)
+  const [pdfUrl, setPdfUrl] = useState<string>("")
+  const prevUrlRef = useRef<string>("")
+  const debouncedF = useDebounce(f, 900)
+
+  const ctc = Number(f.annualCtc) || 0
+  const variable = Number(f.variablePay) || 0
+  const fixed = ctc - variable
+
+  const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
+    setF(s => ({ ...s, [k]: e.target.value }))
+
+  const buildPayload = useCallback((form: typeof f) => ({
+    offerDate: form.offerDate,
+    candidateName: form.name,
+    relation: form.relation,
+    guardianName: form.guardianName,
+    addressLine1: form.addressLine1,
+    addressLine2: form.addressLine2,
+    city: form.city,
+    state: form.state,
+    pincode: form.pincode,
+    designation: form.role,
+    location: form.location,
+    annualCtc: form.annualCtc,
+    variablePay: form.variablePay,
+    joining: form.joining,
+    probation: form.probation,
+  }), [])
+
+  // Auto-preview: call backend, get PDF blob, show in iframe
+  useEffect(() => {
+    let cancelled = false
+    setPreviewing(true)
+    setPreviewError(false)
+    axios.post(`${BASE}/offer-letter/generate`, buildPayload(debouncedF), { responseType: "blob" })
+      .then(res => {
+        if (cancelled) return
+        const blob = new Blob([res.data], { type: "application/pdf" })
+        const url = URL.createObjectURL(blob)
+        setPdfUrl(url)
+        // revoke previous blob URL
+        if (prevUrlRef.current) URL.revokeObjectURL(prevUrlRef.current)
+        prevUrlRef.current = url
+      })
+      .catch(() => { if (!cancelled) setPreviewError(true) })
+      .finally(() => { if (!cancelled) setPreviewing(false) })
+    return () => { cancelled = true }
+  }, [debouncedF, buildPayload])
+
+  // Cleanup blob URL on unmount
+  useEffect(() => () => { if (prevUrlRef.current) URL.revokeObjectURL(prevUrlRef.current) }, [])
+
+  async function downloadPdf() {
+    if (!f.name.trim()) { toast.error("Please enter the candidate name."); return }
+    if (!f.annualCtc) { toast.error("Please enter the Annual CTC."); return }
+    if (!f.joining) { toast.error("Please select the date of joining."); return }
+    setDownloading(true)
+    try {
+      const res = await axios.post(`${BASE}/offer-letter/generate`, buildPayload(f), { responseType: "blob" })
+      const url = URL.createObjectURL(new Blob([res.data], { type: "application/pdf" }))
+      const a = document.createElement("a")
+      a.href = url
+      a.download = `${(f.name || "Offer").replace(/\s+/g, "_")}_Offer_Letter_TapMind.pdf`
+      a.click()
+      URL.revokeObjectURL(url)
+      toast.success("Offer letter downloaded.")
+    } catch {
+      toast.error("Failed to generate offer letter.")
+    } finally {
+      setDownloading(false)
+    }
+  }
 
   const field = (k: keyof typeof f, label: string, type = "text") => (
     <div className="space-y-1.5">
@@ -33,115 +135,108 @@ export function OfferLetter() {
 
   return (
     <div className="space-y-6">
-      <div className="no-print">
-        <PageHeader
-          eyebrow="Talent Acquisition"
-          title="Offer Letter Generation"
-          description="Fill in the details to generate a branded offer letter instantly, then download it or send it for e-signature."
-          actions={
-            <>
-              <Button variant="outline" onClick={() => window.print()}>
-                <Download /> Download PDF
-              </Button>
-              <Button onClick={() => toast.success(`Offer letter sent to ${f.name} for e-signature`, { description: "New hire notification will trigger once it's signed." })}>
-                <Send /> Send for e-sign
-              </Button>
-            </>
-          }
-        />
-      </div>
+      <PageHeader
+        eyebrow="Talent Acquisition"
+        title="Offer Letter Generation"
+        description="Fill in the details — the preview updates automatically. Download when ready."
+        actions={
+          <>
+            <Button onClick={downloadPdf} disabled={downloading}>
+              <Download /> {downloading ? "Generating…" : "Download PDF"}
+            </Button>
+            <Button variant="outline" onClick={() => toast.success(`Offer letter sent to ${f.name} for e-signature`)}>
+              <Send /> Send for e-sign
+            </Button>
+          </>
+        }
+      />
 
       <div className="grid gap-6 xl:grid-cols-[380px_1fr]">
-        <Panel title="Offer details" className="no-print h-fit">
-          <div className="grid gap-4">
-            <div className="space-y-1.5">
-              <Label htmlFor="o-template">Template</Label>
-              <NativeSelect id="o-template" value={f.template} onChange={set("template")}>
-                {TEMPLATES.map((t) => (
-                  <option key={t}>{t}</option>
-                ))}
-              </NativeSelect>
-            </div>
-            {field("name", "Candidate name")}
-            {field("role", "Designation")}
-            <div className="grid grid-cols-2 gap-4">
+        {/* ── Form ── */}
+        <div className="space-y-4">
+          <Panel title="Letter Details">
+            <div className="grid gap-4">
               <div className="space-y-1.5">
-                <Label htmlFor="o-department">Department</Label>
-                <NativeSelect id="o-department" value={f.department} onChange={set("department")}>
-                  {DEPARTMENTS.map((d) => (
-                    <option key={d}>{d}</option>
-                  ))}
+                <Label htmlFor="o-template">Template</Label>
+                <NativeSelect id="o-template" value={f.template} onChange={set("template")}>
+                  {TEMPLATES.map(t => <option key={t}>{t}</option>)}
                 </NativeSelect>
               </div>
-              {field("location", "Location")}
+              {field("offerDate", "Offer Letter Date", "date")}
             </div>
-            <div className="grid grid-cols-2 gap-4">
-              {field("ctc", "Annual CTC (₹)", "number")}
-              {field("probation", "Probation (months)", "number")}
+          </Panel>
+
+          <Panel title="Candidate">
+            <div className="grid gap-4">
+              {field("name", "Full Name")}
+              <div className="grid grid-cols-[90px_1fr] gap-2">
+                <div className="space-y-1.5">
+                  <Label>Relation</Label>
+                  <NativeSelect value={f.relation} onChange={set("relation")}>
+                    {RELATIONS.map(r => <option key={r}>{r}</option>)}
+                  </NativeSelect>
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="o-guardianName">Father / Guardian Name</Label>
+                  <Input id="o-guardianName" value={f.guardianName} onChange={set("guardianName")} placeholder="e.g. Ravi Kumar" />
+                </div>
+              </div>
+              {field("addressLine1", "Address Line 1")}
+              {field("addressLine2", "Address Line 2 (optional)")}
+              <div className="grid grid-cols-2 gap-2">
+                {field("city", "City")}
+                {field("state", "State")}
+              </div>
+              {field("pincode", "Pincode")}
             </div>
-            <div className="grid grid-cols-2 gap-4">
-              {field("joining", "Joining date", "date")}
-              {field("manager", "Reporting manager")}
+          </Panel>
+
+          <Panel title="Role">
+            <div className="grid gap-4">
+              {field("role", "Designation")}
+              {field("location", "Work Location")}
+              {field("manager", "Reporting Manager")}
             </div>
-          </div>
-        </Panel>
+          </Panel>
 
-        <div className="rounded-xl border border-ink-200 dark:border-white/10 bg-ink-50 dark:bg-white/[0.03] p-3 sm:p-6 print:border-0 print:bg-transparent print:p-0">
-          <article className="mx-auto max-w-3xl rounded-lg bg-white p-8 text-[13px] leading-relaxed text-slate-700 shadow-sm sm:p-12 print:shadow-none">
-            <header className="flex items-start justify-between border-b border-ink-200 dark:border-white/10 border-slate-200 pb-6">
-              <div>
-                <Logo variant="dark" className="h-7" />
-                <p className="mt-2 text-xs text-slate-500">Outer Ring Road, Bengaluru 560103</p>
-              </div>
-              <div className="text-right text-xs text-slate-500">
-                <p>Ref: PH/OL/2026/1187</p>
-                <p>24 November 2026</p>
-              </div>
-            </header>
+          <Panel title="Compensation">
+            <div className="grid gap-4">
+              {field("annualCtc", "Annual CTC (₹)", "number")}
+              {field("variablePay", "Variable Pay (₹)", "number")}
+              {ctc > 0 && (
+                <p className="text-xs text-ink-400">Fixed: <span className="font-semibold text-ink-900 dark:text-white">₹{fmt(fixed)}</span> · Variable: <span className="font-semibold text-ink-900 dark:text-white">₹{fmt(variable)}</span></p>
+              )}
+            </div>
+          </Panel>
 
-            <h2 className="mt-8 text-center text-sm font-semibold tracking-[0.2em] text-slate-900 uppercase">Letter of Offer</h2>
+          <Panel title="Joining">
+            <div className="grid gap-4">
+              {field("joining", "Date of Joining", "date")}
+              {field("probation", "Probation (days)", "number")}
+            </div>
+          </Panel>
+        </div>
 
-            <p className="mt-8">Dear {first},</p>
-            <p className="mt-4">
-              We are delighted to offer you the position of <strong className="text-slate-900">{f.role || "—"}</strong> in our <strong className="text-slate-900">{f.department}</strong> team, based in{" "}
-              <strong className="text-slate-900">{f.location || "—"}</strong>. You will report to <strong className="text-slate-900">{f.manager || "—"}</strong>.
-            </p>
-            <p className="mt-4">The key terms of this offer are:</p>
-
-            <table className="mt-4 w-full border-collapse text-left">
-              <tbody>
-                {[
-                  ["Annual CTC", inr(ctc)],
-                  ["Fixed component (85%)", inr(Math.round(ctc * 0.85))],
-                  ["Variable pay (15%, quarterly)", inr(Math.round(ctc * 0.15))],
-                  ["Date of joining", joining],
-                  ["Probation period", `${f.probation || 0} months`],
-                  ["Employment type", f.template.split(" (")[0]],
-                ].map(([k, v]) => (
-                  <tr key={k} className="border-b border-ink-200 dark:border-white/10 border-slate-100">
-                    <td className="py-2.5 pr-4 text-slate-500">{k}</td>
-                    <td className="py-2.5 font-medium text-slate-900">{v}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-
-            <p className="mt-6">
-              At TapMind we believe in being <em>fair and transparent</em>, in <em>recognising great work</em>, and in helping every person <em>grow as a leader</em>. We are excited to have you join us on this journey.
-            </p>
-            <p className="mt-4">Please sign and return this letter by 01 December 2026 to confirm your acceptance.</p>
-
-            <footer className="mt-12 grid grid-cols-2 gap-8">
-              <div>
-                <p className="font-serif text-xl text-slate-900 italic">Priya Nair</p>
-                <p className="mt-1 border-t border-ink-200 dark:border-white/10 border-slate-200 pt-2 text-xs text-slate-500">Priya Nair, HR Business Partner</p>
-              </div>
-              <div>
-                <p className="text-xl">&nbsp;</p>
-                <p className="mt-1 border-t border-ink-200 dark:border-white/10 border-slate-200 pt-2 text-xs text-slate-500">{f.name || "Candidate"}, Accepted on</p>
-              </div>
-            </footer>
-          </article>
+        {/* ── PDF Preview ── */}
+        <div className="relative rounded-xl border border-ink-200 dark:border-white/10 overflow-hidden" style={{ minHeight: "80vh" }}>
+          {previewing && (
+            <div className="absolute inset-0 flex items-center justify-center bg-white/60 dark:bg-black/50 z-10">
+              <Loader2 className="size-6 animate-spin text-brand-500" />
+            </div>
+          )}
+          {previewError && !previewing && !pdfUrl && (
+            <div className="absolute inset-0 flex items-center justify-center text-ink-400 text-sm">
+              Preview unavailable — check server logs
+            </div>
+          )}
+          {pdfUrl && (
+            <iframe
+              src={`${pdfUrl}#toolbar=0`}
+              className="w-full h-full border-0"
+              style={{ minHeight: "80vh" }}
+              title="Offer Letter Preview"
+            />
+          )}
         </div>
       </div>
     </div>

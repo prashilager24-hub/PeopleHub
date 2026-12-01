@@ -24,6 +24,7 @@ export interface ApplicationRow extends mysql.RowDataPacket {
   internal_notes: string | null;
   sourcedBy: string | null;
   screenedBy: string | null;
+  referral_employee_id: string | null;
   screening_notes: string | null;
   rejection_reason: string | null;
   rejected_at_stage: string | null;
@@ -65,6 +66,7 @@ function toApplication(row: ApplicationRow) {
     internalNotes: row.internal_notes ?? null,
     sourcedBy: row.sourcedBy ?? null,
     screenedBy: row.screenedBy ?? null,
+    referralEmployeeId: row.referral_employee_id ?? null,
     screeningNotes: row.screening_notes ?? null,
     rejectionReason: row.rejection_reason ?? null,
     rejectedAtStage: row.rejected_at_stage ?? null,
@@ -106,14 +108,15 @@ export async function submitApplication(data: {
   source?: string;
   internalNotes?: string;
   sourcedBy?: string;
+  referralEmployeeId?: string;
 }) {
   const [result] = await pool.query<mysql.ResultSetHeader>(
     `INSERT INTO JobApplications
       (open_role_id, role_title, full_name, email, phone, current_location,
        current_company, current_designation, total_experience, relevantExperience, current_ctc,
        expected_ctc, notice_period, linkedin_url, portfolio_url, cover_note, resume_path,
-       source, internal_notes, sourcedBy)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       source, internal_notes, sourcedBy, referral_employee_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       data.openRoleId ?? null,
       data.roleTitle,
@@ -135,6 +138,7 @@ export async function submitApplication(data: {
       data.source ?? null,
       data.internalNotes ?? null,
       data.sourcedBy ?? null,
+      data.referralEmployeeId ?? null,
     ]
   );
   const [rows] = await pool.query<ApplicationRow[]>(
@@ -208,6 +212,7 @@ export async function updateApplication(id: number, fields: {
   status?: ApplicationRow['status'];
   sourcedBy?: string;
   screenedBy?: string;
+  referralEmployeeId?: string;
   screeningNotes?: string;
   rejectionReason?: string;
   rejectedAtStage?: string;
@@ -224,6 +229,7 @@ export async function updateApplication(id: number, fields: {
     portfolioUrl: 'portfolio_url', coverNote: 'cover_note',
     source: 'source', internalNotes: 'internal_notes',
     sourcedBy: 'sourcedBy', screenedBy: 'screenedBy',
+    referralEmployeeId: 'referral_employee_id',
     screeningNotes: 'screening_notes',
     rejectionReason: 'rejection_reason', rejectedAtStage: 'rejected_at_stage',
     finalStatus: 'final_status', offeredCtc: 'offered_ctc', expectedDoj: 'expected_doj',

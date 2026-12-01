@@ -22,6 +22,7 @@ import { FinanceVariablePay, MyVariablePay, TeamVariablePay, VariablePayEligibil
 import { OpenRoles } from "@/peoplehub/views/talent/OpenRoles";
 import { InterviewTracker } from "@/peoplehub/views/talent/InterviewTracker";
 import { UploadApplicants } from "@/peoplehub/views/talent/UploadApplicants";
+import { ApplicantsDatabase } from "@/peoplehub/views/talent/ApplicantsDatabase";
 
 /** Hand-built People Hub screens; every other /hub page is drawn from its config in modules/registry (sample data) */
 const CUSTOM: Record<string, React.ReactNode> = {
@@ -50,6 +51,7 @@ const CUSTOM: Record<string, React.ReactNode> = {
   "talent/open-roles": <OpenRoles />,
   "talent/interview-tracker": <InterviewTracker />,
   "talent/upload-applicants": <UploadApplicants />,
+  "talent/employee-database": <ApplicantsDatabase />,
   "assets/id-card": <IdCard />,
 };
 

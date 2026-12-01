@@ -276,6 +276,7 @@ export interface ScheduleMailData {
   interviewDate: string;   // e.g. "27 Nov 2026"
   interviewTime: string;   // e.g. "11:00 AM"
   interviewType: string;   // "Video Call" | "Phone Call" | "In-Person"
+  interviewerName?: string;
   meetingLink?: string;
   notes?: string;
   scheduledBy: string;

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, useCallback } from "react"
 import axios from "axios"
-import { CalendarDays, X, Activity, Mail, Phone, MapPin, Briefcase, Clock, Link2, FileText, Loader2, Users, ExternalLink, MessageSquare, AlertCircle } from "lucide-react"
+import { CalendarDays, X, Activity, Mail, Phone, MapPin, Briefcase, Clock, Link2, FileText, Loader2, Users, ExternalLink, MessageSquare, AlertCircle, Send } from "lucide-react"
 import { NativeSelect, PageHeader, StatGrid } from "@/peoplehub/blocks/page"
 import { PersonAvatar } from "@/peoplehub/blocks/person-cell"
 import { cn, toast } from "@/peoplehub/ui"
@@ -21,6 +21,8 @@ function useCurrentUserName(): string {
 
 type UserOption = { id: number; name: string }
 let _usersCache: UserOption[] | null = null
+let _elCache: UserOption[] | null = null
+let _taCache: UserOption[] | null = null
 
 function useUsers(): UserOption[] {
   const [users, setUsers] = useState<UserOption[]>(_usersCache ?? [])
@@ -36,6 +38,42 @@ function useUsers(): UserOption[] {
   return users
 }
 
+function useTalentUsers(): UserOption[] {
+  const [users, setUsers] = useState<UserOption[]>(_taCache ?? [])
+  useEffect(() => {
+    if (_taCache) return
+    axios.get("/api/users?primaryDepartment=Talent+Acquisition").then(r => {
+      const raw = (r.data as any)?.response ?? (r.data as any)?.data ?? r.data ?? []
+      const list: UserOption[] = (Array.isArray(raw) ? raw : []).map((u: any) => ({ id: u.UserID ?? u.id, name: u.Name ?? u.name }))
+      _taCache = list
+      setUsers(list)
+    }).catch(() => {})
+  }, [])
+  return users
+}
+
+function useElManagers(): UserOption[] {
+  const [els, setEls] = useState<UserOption[]>(_elCache ?? [])
+  useEffect(() => {
+    if (_elCache) return
+    axios.get("/api/users").then(r => {
+      const raw = (r.data as any)?.response ?? (r.data as any)?.data ?? r.data ?? []
+      const arr: any[] = Array.isArray(raw) ? raw : []
+      const seen = new Set<number>()
+      const list: UserOption[] = []
+      for (const u of arr) {
+        const id = u.ElManagerId
+        const name = u.ElManagerName
+        if (id && name && !seen.has(id)) { seen.add(id); list.push({ id, name }) }
+      }
+      list.sort((a, b) => a.name.localeCompare(b.name))
+      _elCache = list
+      setEls(list)
+    }).catch(() => {})
+  }, [])
+  return els
+}
+
 type LogEntry = { id: number; entityType: string; entityId: number; action: string; details: string | null; actor: string; createdAt: string }
 
 type App = {
@@ -47,6 +85,7 @@ type App = {
   currentCtc: string | null; expectedCtc: string | null; noticePeriod: string | null;
   source: string | null; internalNotes: string | null;
   sourcedBy: string | null; screenedBy: string | null; screeningNotes: string | null;
+  referralEmployeeId: string | null;
   rejectionReason: string | null; rejectedAtStage: string | null;
   finalStatus: string | null; offeredCtc: string | null; expectedDoj: string | null;
   currentRoundDate: string | null; currentRoundInterviewer: string | null; currentRoundStatus: string | null;
@@ -66,8 +105,9 @@ const STAGES = [
   { key: "l2",       label: "Interview 2",  hint: "2nd Interview",     color: "bg-violet-500" },
   { key: "l3",       label: "Interview 3",  hint: "3rd Interview",     color: "bg-emerald-500" },
   { key: "offer",    label: "Offer",        hint: "Final / Offer",     color: "bg-brand-500" },
+  { key: "rejected", label: "Rejected",     hint: "Not moving forward", color: "bg-rose-500" },
 ] as const
-type StageKey = (typeof STAGES)[number]["key"] | "rejected"
+type StageKey = (typeof STAGES)[number]["key"]
 
 const ROUND_STATUSES = ["Scheduled", "Selected", "Rejected", "On Hold", "No-Show", "Rescheduled"]
 const EXP_OPTIONS = [
@@ -146,10 +186,15 @@ function RoundCard({ appId, round, onSaved }: { appId: number; round: Round; onS
         <div className="px-4 py-3 space-y-1.5">
           {isEmpty ? <p className="text-xs text-ink-400 italic">No details yet.</p> : (
             <>
-              {round.interviewDate && <div className="flex items-center gap-2 text-xs text-ink-600 dark:text-ink-300"><CalendarDays className="size-3 text-ink-400" />{round.interviewDate}</div>}
+              {round.interviewDate && <div className="flex items-center gap-2 text-xs text-ink-600 dark:text-ink-300"><CalendarDays className="size-3 text-ink-400" />{round.interviewDate.replace("T", " · ")}</div>}
               {round.interviewerName && <div className="flex items-center gap-2 text-xs text-ink-600 dark:text-ink-300"><Users className="size-3 text-ink-400" />{round.interviewerName}</div>}
               {round.interviewLink && <div className="flex items-center gap-2 text-xs"><Link2 className="size-3 text-ink-400" /><a href={round.interviewLink} target="_blank" rel="noreferrer" className="text-brand-600 dark:text-brand-400 hover:underline truncate">{round.interviewLink}</a></div>}
-              {round.feedback && <p className="text-xs text-ink-500 dark:text-ink-400 border-t border-ink-100 dark:border-white/[0.06] mt-2 pt-2 leading-relaxed whitespace-pre-wrap">{round.feedback}</p>}
+              {(round.feedback || round.managerFeedback) && (
+                <div className="border-t border-ink-100 dark:border-white/[0.06] mt-2 pt-2 space-y-1.5">
+                  {round.feedback && <p className="text-xs text-ink-500 dark:text-ink-400 leading-relaxed whitespace-pre-wrap"><span className="font-semibold text-ink-400">EL:</span> {round.feedback}</p>}
+                  {round.managerFeedback && <p className="text-xs text-ink-500 dark:text-ink-400 leading-relaxed whitespace-pre-wrap"><span className="font-semibold text-ink-400">Raja:</span> {round.managerFeedback}</p>}
+                </div>
+              )}
             </>
           )}
         </div>
@@ -218,7 +263,7 @@ type TransitionData = {
   note?: string
   // screened
   sourcedBy?: string; screenedBy?: string; screeningNotes?: string
-  expectedCtc?: string; noticePeriod?: string
+  expectedCtc?: string; noticePeriod?: string; referralEmployeeId?: string
   // rejection
   rejectionReason?: string
   // offer
@@ -241,6 +286,23 @@ function TF({ label, value, onChange, placeholder, type = "text" }: { label: str
     </div>
   )
 }
+function DateTimePicker({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
+  const datePart = value?.split("T")[0] ?? ""
+  const timePart = value?.split("T")[1]?.slice(0, 5) ?? ""
+  function update(d: string, t: string) { onChange(d && t ? `${d}T${t}` : d ? `${d}T` : "") }
+  return (
+    <div className="flex flex-col gap-1">
+      <label className="text-[10px] font-bold uppercase tracking-widest text-ink-400">{label}</label>
+      <div className="flex gap-1.5">
+        <input type="date" value={datePart} onChange={e => update(e.target.value, timePart)}
+          className="flex-1 min-w-0 border border-ink-200 dark:border-white/10 bg-white dark:bg-ink-700 text-ink-900 dark:text-white px-2.5 py-1.5 text-xs rounded focus:outline-none focus:ring-2 focus:ring-brand-500" />
+        <input type="time" value={timePart} onChange={e => update(datePart, e.target.value)}
+          className="w-28 border border-ink-200 dark:border-white/10 bg-white dark:bg-ink-700 text-ink-900 dark:text-white px-2 py-1.5 text-xs rounded focus:outline-none focus:ring-2 focus:ring-brand-500" />
+      </div>
+    </div>
+  )
+}
+
 function TA({ label, value, onChange, placeholder }: { label: string; value: string; onChange: (v: string) => void; placeholder?: string }) {
   return (
     <div className="flex flex-col gap-1">
@@ -265,18 +327,20 @@ function Select({ label, value, onChange, options }: { label: string; value: str
 function ModeField({ mode, venue, onMode, onVenue }: { mode: string; venue: string; onMode: (v: string) => void; onVenue: (v: string) => void }) {
   return (
     <div className="space-y-2">
-      <div className="flex gap-3">
-        {["online", "in_person"].map(m => (
-          <label key={m} className="flex items-center gap-1.5 text-xs font-semibold text-ink-600 dark:text-ink-300 cursor-pointer">
-            <input type="radio" name="mode" value={m} checked={mode === m} onChange={() => onMode(m)} className="accent-brand-600" />
-            {m === "online" ? "Online" : "In Person"}
-          </label>
+      <div className="flex gap-1.5">
+        {[["video_call", "Video Call"], ["phone_call", "Phone Call"], ["in_person", "In Person"]].map(([val, label]) => (
+          <button key={val} type="button" onClick={() => onMode(val)}
+            className={cn("px-2.5 py-1 text-xs font-bold rounded border transition-all",
+              mode === val ? "bg-brand-600 text-white border-brand-600" : "border-ink-200 dark:border-white/10 text-ink-500 dark:text-ink-400 hover:border-ink-400")}>
+            {label}
+          </button>
         ))}
       </div>
-      {mode === "online"
-        ? <TF label="Meeting Link" value={venue} onChange={onVenue} placeholder="https://meet.google.com/…" />
-        : <TF label="Venue / Location" value={venue} onChange={onVenue} placeholder="e.g. Office, Room 2A" />
-      }
+      {mode !== "phone_call" && (
+        mode === "video_call"
+          ? <TF label="Meeting Link" value={venue} onChange={onVenue} placeholder="https://meet.google.com/…" />
+          : <TF label="Venue / Location" value={venue} onChange={onVenue} placeholder="e.g. Office, Room 2A" />
+      )}
     </div>
   )
 }
@@ -285,30 +349,62 @@ function StageTransitionForm({ target, data, onChange, currentUser }: {
   target: StageKey; data: TransitionData; onChange: (d: TransitionData) => void; currentUser?: string
 }) {
   const set = useCallback((patch: Partial<TransitionData>) => onChange({ ...data, ...patch }), [data, onChange])
-  const users = useUsers()
+  const talentUsers = useTalentUsers()
+  const elManagers = useElManagers()
 
   if (target === "screened") return (
     <div className="space-y-3">
       <p className="text-[10px] font-bold uppercase tracking-widest text-teal-600 dark:text-teal-400">Screening Info</p>
       <div className="grid grid-cols-2 gap-2">
-        <TF label="Sourced By" value={data.sourcedBy ?? ""} onChange={v => set({ sourcedBy: v })} placeholder="e.g. LinkedIn / Referral" />
         <div className="flex flex-col gap-1">
-          <label className="text-[10px] font-bold uppercase tracking-widest text-ink-500 dark:text-ink-400">Screened By</label>
+          <label className="text-[10px] font-bold uppercase tracking-widest text-ink-500 dark:text-ink-400">Sourced From</label>
+          <select
+            value={data.sourcedBy || ""}
+            onChange={e => set({ sourcedBy: e.target.value })}
+            className="h-9 w-full rounded border border-ink-200 dark:border-white/10 bg-white dark:bg-ink-900 px-2.5 text-sm text-ink-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-brand-500"
+          >
+            <option value="">— select —</option>
+            {["LinkedIn", "Naukri", "Employee Referral", "Candidate Referral", "Walk-in candidate", "Campus"].map(p => (
+              <option key={p} value={p}>{p}</option>
+            ))}
+          </select>
+        </div>
+        <div className="flex flex-col gap-1">
+          <label className="text-[10px] font-bold uppercase tracking-widest text-ink-500 dark:text-ink-400">Screening By</label>
           <select
             value={data.screenedBy || currentUser || ""}
             onChange={e => set({ screenedBy: e.target.value })}
             className="h-9 w-full rounded border border-ink-200 dark:border-white/10 bg-white dark:bg-ink-900 px-2.5 text-sm text-ink-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-brand-500"
           >
             <option value="">— select —</option>
-            {users.map(u => <option key={u.id} value={u.name}>{u.name}</option>)}
+            {talentUsers.map(u => <option key={u.id} value={u.name}>{u.name}</option>)}
           </select>
         </div>
       </div>
+      {data.sourcedBy === "Employee Referral" && (
+        <div className="flex flex-col gap-1">
+          <label className="text-[10px] font-bold uppercase tracking-widest text-ink-500 dark:text-ink-400">
+            Employee ID <span className="text-rose-500">*</span>
+          </label>
+          <input
+            type="text"
+            value={data.referralEmployeeId ?? ""}
+            onChange={e => set({ referralEmployeeId: e.target.value })}
+            placeholder="e.g. EMP-1042"
+            className="h-9 w-full rounded border border-ink-200 dark:border-white/10 bg-white dark:bg-ink-900 px-2.5 text-sm text-ink-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-brand-500"
+          />
+        </div>
+      )}
       <div className="grid grid-cols-2 gap-2">
-        <TF label="Expected CTC (edit if changed)" value={data.expectedCtc ?? ""} onChange={v => set({ expectedCtc: v })} placeholder="e.g. 18 LPA" />
-        <TF label="Notice Period (edit if changed)" value={data.noticePeriod ?? ""} onChange={v => set({ noticePeriod: v })} placeholder="e.g. 30 days" />
+        <TF label="Expected CTC" value={data.expectedCtc ?? ""} onChange={v => set({ expectedCtc: v })} placeholder="e.g. 18 LPA" />
+        <TF label="Notice Period (days)" value={data.noticePeriod ?? ""} onChange={v => set({ noticePeriod: v })} placeholder="e.g. 30" />
       </div>
-      <TA label="Screening Notes" value={data.screeningNotes ?? ""} onChange={v => set({ screeningNotes: v })} placeholder="Observations, candidate summary…" />
+      <div className="flex flex-col gap-1">
+        <label className="text-[10px] font-bold uppercase tracking-widest text-ink-400">Screening Notes</label>
+        <textarea value={data.screeningNotes ?? ""} onChange={e => set({ screeningNotes: e.target.value })} rows={5}
+          placeholder="Observations, candidate summary, strengths, concerns…"
+          className="w-full border border-ink-200 dark:border-white/10 bg-white dark:bg-ink-700 text-ink-900 dark:text-white px-3 py-2.5 text-sm rounded resize-y focus:outline-none focus:ring-2 focus:ring-brand-500 leading-relaxed" />
+      </div>
       <TA label="Additional Note (optional)" value={data.note ?? ""} onChange={v => set({ note: v })} placeholder="Any other notes…" />
     </div>
   )
@@ -317,10 +413,17 @@ function StageTransitionForm({ target, data, onChange, currentUser }: {
     <div className="space-y-3">
       <p className="text-[10px] font-bold uppercase tracking-widest text-amber-600 dark:text-amber-400">Schedule Interview 1</p>
       <div className="grid grid-cols-2 gap-2">
-        <TF label="Date & Time" value={data.r1Date ?? ""} onChange={v => set({ r1Date: v })} type="datetime-local" />
-        <TF label="Interviewer (EL)" value={data.r1Interviewer ?? ""} onChange={v => set({ r1Interviewer: v })} placeholder="Interviewer name" />
+        <DateTimePicker label="Date & Time" value={data.r1Date ?? ""} onChange={v => set({ r1Date: v })} />
+        <div className="flex flex-col gap-1">
+          <label className="text-[10px] font-bold uppercase tracking-widest text-ink-400">Interviewer (EL)</label>
+          <select value={data.r1Interviewer ?? ""} onChange={e => set({ r1Interviewer: e.target.value })}
+            className="w-full border border-ink-200 dark:border-white/10 bg-white dark:bg-ink-700 text-ink-900 dark:text-white px-2.5 py-1.5 text-xs rounded focus:outline-none focus:ring-2 focus:ring-brand-500">
+            <option value="">— select EL —</option>
+            {elManagers.map(u => <option key={u.id} value={u.name}>{u.name}</option>)}
+          </select>
+        </div>
       </div>
-      <ModeField mode={data.r1Mode ?? "online"} venue={data.r1Link ?? ""} onMode={v => set({ r1Mode: v })} onVenue={v => set({ r1Link: v })} />
+      <ModeField mode={data.r1Mode ?? "video_call"} venue={data.r1Link ?? ""} onMode={v => set({ r1Mode: v })} onVenue={v => set({ r1Link: v })} />
       <TA label="Note (optional)" value={data.note ?? ""} onChange={v => set({ note: v })} placeholder="Any notes…" />
     </div>
   )
@@ -329,10 +432,17 @@ function StageTransitionForm({ target, data, onChange, currentUser }: {
     <div className="space-y-3">
       <p className="text-[10px] font-bold uppercase tracking-widest text-violet-600 dark:text-violet-400">Schedule Interview 2</p>
       <div className="grid grid-cols-2 gap-2">
-        <TF label="Date & Time" value={data.r2Date ?? ""} onChange={v => set({ r2Date: v })} type="datetime-local" />
-        <TF label="Interviewer 2" value={data.r2Interviewer ?? "Naveen"} onChange={v => set({ r2Interviewer: v })} placeholder="Naveen" />
+        <DateTimePicker label="Date & Time" value={data.r2Date ?? ""} onChange={v => set({ r2Date: v })} />
+        <div className="flex flex-col gap-1">
+          <label className="text-[10px] font-bold uppercase tracking-widest text-ink-400">Interviewer (EL)</label>
+          <select value={data.r2Interviewer ?? ""} onChange={e => set({ r2Interviewer: e.target.value })}
+            className="w-full border border-ink-200 dark:border-white/10 bg-white dark:bg-ink-700 text-ink-900 dark:text-white px-2.5 py-1.5 text-xs rounded focus:outline-none focus:ring-2 focus:ring-brand-500">
+            <option value="">— select EL —</option>
+            {elManagers.map(u => <option key={u.id} value={u.name}>{u.name}</option>)}
+          </select>
+        </div>
       </div>
-      <ModeField mode={data.r2Mode ?? "online"} venue={data.r2Link ?? ""} onMode={v => set({ r2Mode: v })} onVenue={v => set({ r2Link: v })} />
+      <ModeField mode={data.r2Mode ?? "video_call"} venue={data.r2Link ?? ""} onMode={v => set({ r2Mode: v })} onVenue={v => set({ r2Link: v })} />
       <TA label="Note (optional)" value={data.note ?? ""} onChange={v => set({ note: v })} placeholder="Any notes…" />
     </div>
   )
@@ -341,10 +451,17 @@ function StageTransitionForm({ target, data, onChange, currentUser }: {
     <div className="space-y-3">
       <p className="text-[10px] font-bold uppercase tracking-widest text-emerald-600 dark:text-emerald-400">Schedule Interview 3</p>
       <div className="grid grid-cols-2 gap-2">
-        <TF label="Date & Time" value={data.r3Date ?? ""} onChange={v => set({ r3Date: v })} type="datetime-local" />
-        <TF label="Interviewer 3" value={data.r3Interviewer ?? "Raja"} onChange={v => set({ r3Interviewer: v })} placeholder="Raja" />
+        <DateTimePicker label="Date & Time" value={data.r3Date ?? ""} onChange={v => set({ r3Date: v })} />
+        <div className="flex flex-col gap-1">
+          <label className="text-[10px] font-bold uppercase tracking-widest text-ink-400">Interviewer (EL)</label>
+          <select value={data.r3Interviewer ?? ""} onChange={e => set({ r3Interviewer: e.target.value })}
+            className="w-full border border-ink-200 dark:border-white/10 bg-white dark:bg-ink-700 text-ink-900 dark:text-white px-2.5 py-1.5 text-xs rounded focus:outline-none focus:ring-2 focus:ring-brand-500">
+            <option value="">— select EL —</option>
+            {elManagers.map(u => <option key={u.id} value={u.name}>{u.name}</option>)}
+          </select>
+        </div>
       </div>
-      <ModeField mode={data.r3Mode ?? "online"} venue={data.r3Link ?? ""} onMode={v => set({ r3Mode: v })} onVenue={v => set({ r3Link: v })} />
+      <ModeField mode={data.r3Mode ?? "video_call"} venue={data.r3Link ?? ""} onMode={v => set({ r3Mode: v })} onVenue={v => set({ r3Link: v })} />
       <TA label="Note (optional)" value={data.note ?? ""} onChange={v => set({ note: v })} placeholder="Any notes…" />
     </div>
   )
@@ -380,31 +497,69 @@ function StageTransitionForm({ target, data, onChange, currentUser }: {
 const ROUND_INTERVIEWER_LABEL: Record<number, string> = { 1: "Interviewer 1 (EL) Feedback", 2: "Naveen's Feedback", 3: "Raja's Feedback (Final)" }
 const ROUND_MANAGER_LABEL: Record<number, string> = { 1: "Raja's Review (after Round 1)" }
 
+const ROUND_SCHED_COLOR: Record<number, string> = {
+  1: "text-amber-600 dark:text-amber-400",
+  2: "text-violet-600 dark:text-violet-400",
+  3: "text-emerald-600 dark:text-emerald-400",
+}
+
 function FeedbackModal({ app, roundNo, onClose, onSaved }: {
   app: App; roundNo: number; onClose: () => void
   onSaved: (rounds: Round[], updatedApp?: App) => void
 }) {
   const currentUser = useCurrentUserName()
+  const elManagers = useElManagers()
   const [loading, setLoading] = useState(true)
+  const [step, setStep] = useState<1 | 2>(1)
   const [status, setStatus] = useState("Scheduled")
   const [feedback, setFeedback] = useState("")
   const [managerFeedback, setManagerFeedback] = useState("")
+  // step 2 — reschedule schedule fields
+  const [reschedDateTime, setReschedDateTime] = useState("")
+  const [reschedInterviewer, setReschedInterviewer] = useState("")
+  const [reschedMode, setReschedMode] = useState("video_call")
+  const [reschedVenue, setReschedVenue] = useState("")
+  const [reschedNote, setReschedNote] = useState("")
   const [saving, setSaving] = useState(false)
 
   useEffect(() => {
     axios.get(`${BASE}/${app.id}/rounds`).then(r => {
       const rounds = (r.data as { data: Round[] }).data ?? []
       const existing = rounds.find(r => r.roundNumber === roundNo)
-      if (existing) { setStatus(existing.status || "Scheduled"); setFeedback(existing.feedback || ""); setManagerFeedback(existing.managerFeedback || "") }
+      if (existing) {
+        setStatus(existing.status || "Scheduled")
+        setFeedback(existing.feedback || "")
+        setManagerFeedback(existing.managerFeedback || "")
+        setReschedInterviewer(existing.interviewerName || "")
+      }
     }).catch(() => {}).finally(() => setLoading(false))
   }, [app.id, roundNo])
 
+  function goNext() {
+    if (status === "Rescheduled") { setStep(2); return }
+    save()
+  }
+
   async function save() {
+    if (status === "Rescheduled" && !reschedDateTime) { toast.error("Please pick a new date for the rescheduled interview."); return }
     setSaving(true)
+    let newDate: string | undefined
+    if (status === "Rescheduled" && reschedDateTime) {
+      const [datePart, timePart] = reschedDateTime.split("T")
+      const d = new Date(datePart)
+      newDate = `${d.toLocaleDateString("en-IN", { day: "2-digit", month: "long", year: "numeric" })}${timePart ? " · " + timePart : ""}`
+    }
     try {
       const res = await axios.put(`${BASE}/${app.id}/rounds/${roundNo}`, {
         status, feedback: feedback || undefined, managerFeedback: managerFeedback || undefined,
         submittedBy: currentUser,
+        ...(newDate ? { interviewDate: newDate } : {}),
+        ...(status === "Rescheduled" ? {
+          interviewerName: reschedInterviewer || undefined,
+          mode: reschedMode,
+          interviewLink: reschedMode === "video_call" ? (reschedVenue || undefined) : undefined,
+          venue: reschedMode === "in_person" ? (reschedVenue || undefined) : undefined,
+        } : {}),
       })
       const rounds = (res.data as { data: Round[]; app?: App }).data ?? []
       const updatedApp = (res.data as any).app
@@ -420,26 +575,44 @@ function FeedbackModal({ app, roundNo, onClose, onSaved }: {
     <div className="fixed inset-0 z-[70] flex items-center justify-center p-4" onClick={e => e.target === e.currentTarget && onClose()}>
       <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={onClose} />
       <div className="relative z-10 bg-white dark:bg-ink-800 rounded-xl shadow-2xl w-full max-w-md border border-ink-200 dark:border-white/10 overflow-hidden">
+        {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-ink-200 dark:border-white/10 bg-ink-50 dark:bg-ink-900/60">
           <div>
-            <p className="text-xs font-bold uppercase tracking-widest text-ink-400">Submit Feedback</p>
+            <p className="text-xs font-bold uppercase tracking-widest text-ink-400">
+              {status === "Rescheduled" ? `Reschedule · Step ${step} of 2` : "Submit Feedback"}
+            </p>
             <h3 className="text-sm font-black text-ink-900 dark:text-white mt-0.5">Round {roundNo} · {app.fullName}</h3>
           </div>
           <button onClick={onClose} className="text-ink-400 hover:text-ink-700 dark:hover:text-white p-1"><X className="size-4" /></button>
         </div>
+
+        {/* Step indicator */}
+        {status === "Rescheduled" && (
+          <div className="flex border-b border-ink-200 dark:border-white/10">
+            {["Feedback", "New Schedule"].map((label, i) => (
+              <div key={i} className={`flex-1 px-4 py-2 text-center text-xs font-bold uppercase tracking-widest transition-colors
+                ${step === i + 1 ? "text-brand-600 border-b-2 border-brand-600" : "text-ink-400"}`}>
+                <span className={`inline-flex items-center justify-center size-4 rounded-full text-[10px] mr-1.5
+                  ${step === i + 1 ? "bg-brand-600 text-white" : "bg-ink-200 dark:bg-white/10 text-ink-500"}`}>{i + 1}</span>
+                {label}
+              </div>
+            ))}
+          </div>
+        )}
+
         {loading ? (
           <div className="flex items-center justify-center py-10"><Loader2 className="size-5 animate-spin text-ink-400" /></div>
-        ) : (
+        ) : step === 1 ? (
           <div className="px-6 py-5 space-y-4">
-            <Select label="Interview Status *" value={status} onChange={setStatus} options={ROUND_STATUSES_OPTS} />
-            {status === "Rescheduled" && (
-              <p className="text-xs text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-500/10 px-3 py-2 rounded">
-                Save this, then use the drawer to reschedule the round date.
-              </p>
-            )}
+            <Select label="Interview Status *" value={status} onChange={v => { setStatus(v); setStep(1) }} options={ROUND_STATUSES_OPTS} />
             {status === "Rejected" && (
               <p className="text-xs text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-500/10 px-3 py-2 rounded flex items-center gap-2">
                 <AlertCircle className="size-3.5 shrink-0" /> This will auto-reject the candidate.
+              </p>
+            )}
+            {status === "Rescheduled" && (
+              <p className="text-xs text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-500/10 px-3 py-2 rounded flex items-center gap-2">
+                <AlertCircle className="size-3.5 shrink-0" /> Next step: set the new interview schedule.
               </p>
             )}
             <TA label={ROUND_INTERVIEWER_LABEL[roundNo] ?? "Interviewer Feedback"} value={feedback} onChange={setFeedback} placeholder="Interviewer's assessment of this round…" />
@@ -447,70 +620,71 @@ function FeedbackModal({ app, roundNo, onClose, onSaved }: {
               <TA label={ROUND_MANAGER_LABEL[roundNo]} value={managerFeedback} onChange={setManagerFeedback} placeholder="Manager's overall assessment after round 1…" />
             )}
           </div>
+        ) : (
+          <div className="px-6 py-5 space-y-3">
+            <p className={`text-[10px] font-bold uppercase tracking-widest ${ROUND_SCHED_COLOR[roundNo] ?? "text-brand-600 dark:text-brand-400"}`}>
+              Schedule Interview {roundNo}
+            </p>
+            <div className="grid grid-cols-2 gap-2">
+              <DateTimePicker label="Date & Time" value={reschedDateTime} onChange={setReschedDateTime} />
+              <div className="flex flex-col gap-1">
+                <label className="text-[10px] font-bold uppercase tracking-widest text-ink-400">Interviewer (EL)</label>
+                <select value={reschedInterviewer} onChange={e => setReschedInterviewer(e.target.value)}
+                  className="w-full border border-ink-200 dark:border-white/10 bg-white dark:bg-ink-700 text-ink-900 dark:text-white px-2.5 py-1.5 text-xs rounded focus:outline-none focus:ring-2 focus:ring-brand-500">
+                  <option value="">— select EL —</option>
+                  {elManagers.map(u => <option key={u.id} value={u.name}>{u.name}</option>)}
+                </select>
+              </div>
+            </div>
+            <ModeField mode={reschedMode} venue={reschedVenue} onMode={setReschedMode} onVenue={setReschedVenue} />
+            <TA label="Note (optional)" value={reschedNote} onChange={setReschedNote} placeholder="Any notes…" />
+          </div>
         )}
+
         <div className="flex items-center gap-3 px-6 py-4 border-t border-ink-200 dark:border-white/10 bg-ink-50 dark:bg-ink-900/40">
-          <button onClick={save} disabled={saving || loading}
+          {step === 2 && (
+            <button onClick={() => setStep(1)} className="px-4 py-2 text-xs font-semibold text-ink-500 hover:text-ink-900 dark:hover:text-white transition-colors border border-ink-200 dark:border-white/10 rounded">
+              ← Back
+            </button>
+          )}
+          <button onClick={step === 1 ? goNext : save} disabled={saving || loading}
             className="inline-flex items-center gap-2 px-5 py-2 text-sm font-bold bg-brand-600 text-white rounded hover:bg-brand-700 disabled:opacity-50 transition-colors">
             {saving && <Loader2 className="size-4 animate-spin" />}
-            {saving ? "Saving…" : "Save Feedback"}
+            {saving ? "Saving…" : step === 1 && status === "Rescheduled" ? "Next →" : "Save Feedback"}
           </button>
-          <button onClick={onClose} className="px-5 py-2 text-sm font-semibold text-ink-500 hover:text-ink-900 dark:hover:text-white transition-colors">Cancel</button>
+          {step === 1 && (
+            <button onClick={onClose} className="px-5 py-2 text-sm font-semibold text-ink-500 hover:text-ink-900 dark:hover:text-white transition-colors">Cancel</button>
+          )}
         </div>
       </div>
     </div>
   )
 }
 
-function CandidateDrawer({ app, onClose, onMoved, onAppUpdated, initialMoveTarget }: {
+function CandidateDrawer({ app, onClose, onMoved, onAppUpdated, initialMoveTarget, roundsRefreshKey }: {
   app: App | null; onClose: () => void
   onMoved: (id: number, stage: StageKey) => void
   onAppUpdated: (updated: App) => void
   initialMoveTarget?: StageKey
+  roundsRefreshKey?: number
 }) {
-  const currentUser = useCurrentUserName()
-  const [tab, setTab] = useState("info")
   const [rounds, setRounds] = useState<Round[]>([])
-  const [moveTarget, setMoveTarget] = useState<StageKey | null>(initialMoveTarget ?? null)
-  const [transData, setTransData] = useState<TransitionData>({})
-  const [moving, setMoving] = useState(false)
   const [offerStatus, setOfferStatus] = useState("")
   const [savingOffer, setSavingOffer] = useState(false)
 
   useEffect(() => {
     if (!app) return
-    setTab("info"); setMoveTarget(initialMoveTarget ?? null)
-    // Pre-populate form with existing candidate data
-    setTransData({
-      sourcedBy: app.sourcedBy ?? "",
-      screenedBy: app.screenedBy ?? "",
-      screeningNotes: app.screeningNotes ?? "",
-      expectedCtc: app.expectedCtc ?? "",
-      noticePeriod: app.noticePeriod ?? "",
-      offeredCtc: app.offeredCtc ?? "",
-      expectedDoj: app.expectedDoj ?? "",
-    })
     setOfferStatus(app.finalStatus ?? "")
     axios.get(`${BASE}/${app.id}/rounds`)
       .then(r => setRounds((r.data as { data: Round[] }).data ?? []))
       .catch(() => {})
-  }, [app?.id, initialMoveTarget])
+  }, [app?.id, initialMoveTarget, roundsRefreshKey])
 
   if (!app) return null
 
   const stageIdx = STAGES.findIndex(s => s.key === app.interviewStage)
-  const nextStage = STAGES[stageIdx + 1]
-  const prevStage = stageIdx > 0 ? STAGES[stageIdx - 1] : null
-
-  // Determine which round number the current stage maps to for gating
-  const currentRoundNo: Record<string, number> = { l1: 1, l2: 2, l3: 3 }
-  const roundForStage = currentRoundNo[app.interviewStage]
-  const currentRound = roundForStage ? rounds.find(r => r.roundNumber === roundForStage) : undefined
-  const roundSelected = currentRound?.status === "Selected"
-
-  const filledRounds: Round[] = [1, 2, 3].map(n => {
-    const e = rounds.find(r => r.roundNumber === n)
-    return e ?? { roundNumber: n, interviewDate: "", interviewerName: "", interviewLink: "", status: "Scheduled", feedback: "" }
-  })
+  const nextStage = app.interviewStage === "rejected" ? undefined : STAGES[stageIdx + 1]
+  const prevStage = (stageIdx > 0 && app.interviewStage !== "rejected") ? STAGES[stageIdx - 1] : null
 
   async function saveOfferStatus() {
     if (!offerStatus) return
@@ -523,57 +697,6 @@ function CandidateDrawer({ app, onClose, onMoved, onAppUpdated, initialMoveTarge
     finally { setSavingOffer(false) }
   }
 
-  async function confirmMove() {
-    if (!moveTarget || !app) return
-
-    // Validate rejection reason
-    if (moveTarget === "rejected" && !transData.rejectionReason?.trim()) {
-      toast.error("Please enter a reason for rejection.")
-      return
-    }
-
-    setMoving(true)
-    try {
-      const d = transData
-      // Save schedule data as round record when moving into an interview stage
-      if (moveTarget === "l1" && (d.r1Date || d.r1Interviewer || d.r1Link)) {
-        await axios.put(`${BASE}/${app.id}/rounds/1`, {
-          interviewDate: d.r1Date, interviewerName: d.r1Interviewer,
-          interviewLink: d.r1Link, mode: d.r1Mode || "online", status: "Scheduled",
-        })
-      }
-      if (moveTarget === "l2" && (d.r2Date || d.r2Interviewer || d.r2Link)) {
-        await axios.put(`${BASE}/${app.id}/rounds/2`, {
-          interviewDate: d.r2Date, interviewerName: d.r2Interviewer || "Naveen",
-          interviewLink: d.r2Link, mode: d.r2Mode || "online", status: "Scheduled",
-        })
-      }
-      if (moveTarget === "l3" && (d.r3Date || d.r3Interviewer || d.r3Link)) {
-        await axios.put(`${BASE}/${app.id}/rounds/3`, {
-          interviewDate: d.r3Date, interviewerName: d.r3Interviewer || "Raja",
-          interviewLink: d.r3Link, mode: d.r3Mode || "online", status: "Scheduled",
-        })
-      }
-      // Change stage — backend handles gating, rejection fields, offer fields
-      await axios.patch(`${BASE}/${app.id}/interview-stage`, {
-        stage: moveTarget,
-        note: d.note?.trim() || undefined,
-        sourcedBy: d.sourcedBy?.trim() || undefined,
-        screenedBy: d.screenedBy?.trim() || (moveTarget === "screened" ? currentUser : undefined),
-        screeningNotes: d.screeningNotes?.trim() || undefined,
-        expectedCtc: d.expectedCtc?.trim() || undefined,
-        noticePeriod: d.noticePeriod?.trim() || undefined,
-        rejectionReason: d.rejectionReason?.trim() || undefined,
-        offeredCtc: d.offeredCtc?.trim() || undefined,
-        expectedDoj: d.expectedDoj?.trim() || undefined,
-      })
-      onMoved(app.id, moveTarget)
-      toast.success(`${app.fullName} → ${moveTarget === "rejected" ? "Rejected" : STAGES.find(s => s.key === moveTarget)?.label}`)
-      onClose()
-    } catch (e: any) {
-      toast.error(e?.response?.data?.message ?? "Failed to move stage.")
-    } finally { setMoving(false) }
-  }
 
   const F_BASE = "" // same site: /uploads/... goes through the Vite proxy / nginx
   const fileUrl = app.resumePath ? (app.resumePath.startsWith("http") ? app.resumePath : `${F_BASE}${app.resumePath}`) : null
@@ -581,151 +704,44 @@ function CandidateDrawer({ app, onClose, onMoved, onAppUpdated, initialMoveTarge
   return (
     <div className="fixed inset-0 z-50 flex justify-end" onClick={e => e.target === e.currentTarget && onClose()}>
       <div className="absolute inset-0 bg-black/40 backdrop-blur-sm" onClick={onClose} />
-      <div className="relative z-10 flex h-full w-full max-w-lg flex-col bg-ink-50 dark:bg-ink-900 shadow-2xl overflow-hidden">
+      <div className="relative z-10 flex h-full w-full max-w-[92vw] flex-col bg-ink-50 dark:bg-ink-900 shadow-2xl overflow-hidden">
 
         {/* Header */}
-        <div className={cn("shrink-0 px-5 pt-5 pb-4", "bg-ink-900 dark:bg-ink-950")}>
-          <div className="flex items-start justify-between mb-3">
-            <div className="flex items-center gap-3">
-              <div className="flex size-11 shrink-0 items-center justify-center rounded-full bg-ink-700 ring-2 ring-white/10 font-black text-white text-base">
+        <div className="shrink-0 bg-ink-900 dark:bg-ink-950 px-6 pt-5 pb-4">
+          <div className="flex items-center justify-between gap-4">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="flex size-10 shrink-0 items-center justify-center rounded-full bg-ink-700 ring-2 ring-white/10 font-black text-white text-sm">
                 {app.fullName.trim().split(" ").slice(0, 2).map(w => w[0]?.toUpperCase()).join("")}
               </div>
-              <div>
-                <h2 className="text-base font-black text-white leading-tight">{app.fullName}</h2>
-                <p className="text-xs text-white/50 mt-0.5">{app.roleTitle}</p>
+              <div className="min-w-0">
+                <h2 className="text-base font-black text-white leading-tight truncate">{app.fullName}</h2>
+                <p className="text-xs text-white/50 mt-0.5 truncate">{app.roleTitle}</p>
               </div>
+              {(() => {
+                const s = STAGES.find(st => st.key === app.interviewStage)
+                return s ? (
+                  <span className={cn("shrink-0 px-2.5 py-0.5 text-[10px] font-bold rounded-full text-white", s.color)}>{s.label}</span>
+                ) : null
+              })()}
             </div>
-            <button onClick={onClose} className="text-white/40 hover:text-white transition-colors"><X className="size-5" /></button>
-          </div>
-          <div className="flex items-center gap-2 mt-2 flex-wrap">
-            {STAGES.map(s => (
-              <span key={s.key} className={cn(
-                "px-2.5 py-0.5 text-[10px] font-bold rounded-full border transition-all",
-                app.interviewStage === s.key ? `${s.color} border-transparent text-white` : "border-white/15 text-white/35"
-              )}>{s.label}</span>
-            ))}
-          </div>
-        </div>
-
-        {/* Stage mover — compact button strip; forward gated for interview stages */}
-        <div className="shrink-0 bg-white dark:bg-ink-800 border-b border-ink-200 dark:border-white/[0.08] px-5 py-3 flex flex-wrap gap-2 items-center">
-          {prevStage && (
-            <button onClick={() => { setMoveTarget(prevStage.key as StageKey); setTransData({}) }}
-              className="px-3 py-1 text-xs font-bold border border-ink-200 dark:border-white/10 text-ink-500 rounded-full hover:border-ink-400 transition-colors">
-              ← {prevStage.label}
+            <button onClick={onClose} className="shrink-0 size-8 rounded-full bg-white/10 hover:bg-white/25 text-white flex items-center justify-center transition-colors">
+              <X className="size-4" />
             </button>
-          )}
-          {nextStage && (() => {
-            const needsGate = ["l1", "l2", "l3"].includes(app.interviewStage)
-            const disabled = needsGate && !roundSelected
-            return (
-              <button onClick={() => { if (!disabled) { setMoveTarget(nextStage.key as StageKey); setTransData({}) } }}
-                title={disabled ? `Mark Round ${roundForStage} as "Selected" first` : undefined}
-                className={cn("px-3 py-1 text-xs font-bold rounded-full transition-colors",
-                  disabled ? "bg-brand-200 dark:bg-brand-900/30 text-white/60 cursor-not-allowed" : "bg-brand-600 text-white hover:bg-brand-700")}>
-                {nextStage.label} →
-              </button>
-            )
-          })()}
-          <button onClick={() => { setMoveTarget("rejected" as StageKey); setTransData({}) }}
-            className="px-3 py-1 text-xs font-bold border border-rose-200 dark:border-rose-500/30 text-rose-600 dark:text-rose-400 rounded-full hover:bg-rose-50 dark:hover:bg-rose-500/10 transition-colors">
-            Reject
-          </button>
-          {roundForStage && !roundSelected && currentRound && (
-            <span className="ml-auto text-[10px] text-amber-600 dark:text-amber-400 flex items-center gap-1">
-              <AlertCircle className="size-3" /> Submit feedback first
-            </span>
-          )}
+          </div>
         </div>
 
-        {/* Jira-style transition modal */}
-        {moveTarget && (
-          <div className="fixed inset-0 z-[60] flex items-center justify-center p-4" onClick={e => e.target === e.currentTarget && (setMoveTarget(null), setTransData({}))}>
-            <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={() => { setMoveTarget(null); setTransData({}) }} />
-            <div className="relative z-10 bg-white dark:bg-ink-800 rounded-xl shadow-2xl w-full max-w-lg max-h-[85vh] flex flex-col overflow-hidden border border-ink-200 dark:border-white/10">
-              <div className="flex items-center justify-between px-6 py-4 border-b border-ink-200 dark:border-white/10 bg-ink-50 dark:bg-ink-900/60">
-                <div>
-                  <p className="text-xs font-bold uppercase tracking-widest text-ink-400">Move to stage</p>
-                  <h3 className="text-sm font-black text-ink-900 dark:text-white mt-0.5">
-                    {moveTarget === "rejected" ? "Reject Candidate" : `→ ${STAGES.find(s => s.key === moveTarget)?.label}`}
-                  </h3>
-                  <p className="text-[10px] text-ink-400 mt-0.5">{app.fullName} · {app.roleTitle}</p>
-                </div>
-                <button onClick={() => { setMoveTarget(null); setTransData({}) }} className="text-ink-400 hover:text-ink-700 dark:hover:text-white transition-colors p-1">
-                  <X className="size-4" />
-                </button>
-              </div>
-              <div className="flex-1 overflow-y-auto px-6 py-5">
-                <StageTransitionForm target={moveTarget} data={transData} onChange={setTransData} currentUser={currentUser} />
-              </div>
-              <div className="flex items-center gap-3 px-6 py-4 border-t border-ink-200 dark:border-white/10 bg-ink-50 dark:bg-ink-900/40">
-                <button onClick={confirmMove} disabled={moving}
-                  className="inline-flex items-center gap-2 px-5 py-2 text-sm font-bold bg-brand-600 text-white rounded hover:bg-brand-700 disabled:opacity-50 transition-colors">
-                  {moving && <Loader2 className="size-4 animate-spin" />}
-                  {moving ? "Moving…" : moveTarget === "rejected" ? "Confirm Rejection" : "Confirm & Move"}
-                </button>
-                <button onClick={() => { setMoveTarget(null); setTransData({}) }}
-                  className="px-5 py-2 text-sm font-semibold text-ink-500 hover:text-ink-900 dark:hover:text-white transition-colors">
-                  Cancel
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
+        {/* Two-column body */}
+        <div className="flex flex-1 min-h-0 overflow-hidden">
 
-        <TabBar tabs={[{ key: "info", label: "Info" }, { key: "rounds", label: "Interview Rounds" }]} active={tab} onChange={setTab} />
-
-        <div className="flex-1 overflow-y-auto">
-          {tab === "info" && (
+          {/* Left column — info */}
+          <div className="w-80 shrink-0 overflow-y-auto border-r border-ink-200 dark:border-white/[0.08] bg-ink-50 dark:bg-ink-900">
             <div className="px-5 py-4 space-y-4">
-              <div>
-                <p className="text-[10px] font-bold uppercase tracking-widest text-ink-400 mb-1.5">Contact</p>
-                <div className="bg-white dark:bg-ink-800 border border-ink-200 dark:border-white/[0.08] px-4">
-                  <InfoRow icon={Mail} label="Email" value={app.email} link={`mailto:${app.email}`} />
-                  <InfoRow icon={Phone} label="Phone" value={app.phone} />
-                  <InfoRow icon={MapPin} label="Location" value={app.currentLocation} />
-                </div>
-              </div>
-              <div>
-                <p className="text-[10px] font-bold uppercase tracking-widest text-ink-400 mb-1.5">Professional</p>
-                <div className="bg-white dark:bg-ink-800 border border-ink-200 dark:border-white/[0.08] px-4">
-                  <InfoRow icon={Briefcase} label="Current Company" value={app.currentCompany} />
-                  <InfoRow icon={Briefcase} label="Designation" value={app.currentDesignation} />
-                  <InfoRow icon={Clock} label="Total Experience" value={app.totalExperience} />
-                  <InfoRow icon={Clock} label="Relevant Experience" value={app.relevantExperience} />
-                  <InfoRow icon={Clock} label="Notice Period" value={app.noticePeriod} />
-                  <InfoRow icon={FileText} label="Current CTC" value={app.currentCtc} />
-                  <InfoRow icon={FileText} label="Expected CTC" value={app.expectedCtc} />
-                  <InfoRow icon={Link2} label="LinkedIn" value={app.linkedinUrl} link={app.linkedinUrl ?? undefined} />
-                </div>
-              </div>
-              <div>
-                <p className="text-[10px] font-bold uppercase tracking-widest text-ink-400 mb-1.5">ATS Info</p>
-                <div className="bg-white dark:bg-ink-800 border border-ink-200 dark:border-white/[0.08] px-4">
-                  <InfoRow icon={Users} label="Source" value={app.source} />
-                  <InfoRow icon={Users} label="Sourced By" value={app.sourcedBy} />
-                  <InfoRow icon={Users} label="Screened By" value={app.screenedBy} />
-                  <InfoRow icon={FileText} label="Screening Notes" value={app.screeningNotes} />
-                  {app.rejectionReason && (
-                    <div className="py-2.5 border-b border-ink-100 dark:border-white/[0.06] last:border-0">
-                      <p className="text-[10px] font-semibold uppercase tracking-widest text-rose-500 mb-1">Rejection Reason</p>
-                      <p className="text-xs text-rose-700 dark:text-rose-300 leading-relaxed">{app.rejectionReason}</p>
-                    </div>
-                  )}
-                  {app.internalNotes && (
-                    <div className="py-2.5 border-b border-ink-100 dark:border-white/[0.06] last:border-0">
-                      <p className="text-[10px] font-semibold uppercase tracking-widest text-ink-400 mb-1">Internal Notes</p>
-                      <p className="text-xs text-ink-700 dark:text-ink-300 leading-relaxed">{app.internalNotes}</p>
-                    </div>
-                  )}
-                </div>
-              </div>
-              {/* Offer stage: final status panel */}
+              {/* Offer stage: final status panel — shown first */}
               {app.interviewStage === "offer" && (
                 <div>
                   <p className="text-[10px] font-bold uppercase tracking-widest text-ink-400 mb-1.5">Offer Status</p>
                   <div className="bg-white dark:bg-ink-800 border border-ink-200 dark:border-white/[0.08] p-4 space-y-3">
-                    <InfoRow icon={FileText} label="Current Final Status" value={app.finalStatus} />
+                    <InfoRow icon={FileText} label="Current Status" value={app.finalStatus} />
                     {app.offeredCtc && <InfoRow icon={FileText} label="Offered CTC" value={app.offeredCtc} />}
                     {app.expectedDoj && <InfoRow icon={CalendarDays} label="Expected DOJ" value={app.expectedDoj} />}
                     <div className="flex gap-2 items-end">
@@ -745,25 +761,80 @@ function CandidateDrawer({ app, onClose, onMoved, onAppUpdated, initialMoveTarge
                   </div>
                 </div>
               )}
-              {fileUrl && (
-                <div>
-                  <p className="text-[10px] font-bold uppercase tracking-widest text-ink-400 mb-1.5">Resume</p>
-                  <div className="flex gap-2">
-                    <a href={fileUrl} download className="inline-flex items-center gap-1.5 bg-ink-900 dark:bg-white text-white dark:text-ink-900 px-3 py-1.5 text-xs font-bold hover:opacity-80 transition-opacity">Download</a>
-                    <a href={fileUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 border border-ink-200 dark:border-white/15 px-3 py-1.5 text-xs font-bold text-ink-700 dark:text-ink-200 hover:bg-ink-50 dark:hover:bg-white/5 transition-colors">
-                      <ExternalLink className="size-3" /> Open
-                    </a>
-                  </div>
+              <div>
+                <p className="text-[10px] font-bold uppercase tracking-widest text-ink-400 mb-1.5">Contact</p>
+                <div className="bg-white dark:bg-ink-800 border border-ink-200 dark:border-white/[0.08] px-4">
+                  <InfoRow icon={Mail} label="Email" value={app.email} link={`mailto:${app.email}`} />
+                  <InfoRow icon={Phone} label="Phone" value={app.phone} />
+                  <InfoRow icon={MapPin} label="Location" value={app.currentLocation} />
                 </div>
-              )}
+              </div>
+              <div>
+                <p className="text-[10px] font-bold uppercase tracking-widest text-ink-400 mb-1.5">Professional</p>
+                <div className="bg-white dark:bg-ink-800 border border-ink-200 dark:border-white/[0.08] px-4">
+                  <InfoRow icon={Briefcase} label="Current Company" value={app.currentCompany} />
+                  <InfoRow icon={Briefcase} label="Designation" value={app.currentDesignation} />
+                  <InfoRow icon={Clock} label="Total Experience" value={app.totalExperience} />
+                  <InfoRow icon={Clock} label="Relevant Experience" value={app.relevantExperience} />
+                  <InfoRow icon={Clock} label="Notice Period (days)" value={app.noticePeriod} />
+                  <InfoRow icon={FileText} label="Current CTC" value={app.currentCtc} />
+                  <InfoRow icon={FileText} label="Expected CTC" value={app.expectedCtc} />
+                  <InfoRow icon={Link2} label="LinkedIn" value={app.linkedinUrl} link={app.linkedinUrl ?? undefined} />
+                </div>
+              </div>
+              <div>
+                <p className="text-[10px] font-bold uppercase tracking-widest text-ink-400 mb-1.5">ATS Info</p>
+                <div className="bg-white dark:bg-ink-800 border border-ink-200 dark:border-white/[0.08] px-4">
+                  <InfoRow icon={Users} label="Source" value={app.source} />
+                  <InfoRow icon={Users} label="Screened By" value={app.screenedBy} />
+                  <InfoRow icon={FileText} label="Screening Notes" value={app.screeningNotes} />
+                  {app.rejectionReason && (
+                    <div className="py-2.5 border-b border-ink-100 dark:border-white/[0.06] last:border-0">
+                      <p className="text-[10px] font-semibold uppercase tracking-widest text-rose-500 mb-1">Rejection Reason</p>
+                      <p className="text-xs text-rose-700 dark:text-rose-300 leading-relaxed">{app.rejectionReason}</p>
+                    </div>
+                  )}
+                  {app.internalNotes && (
+                    <div className="py-2.5 border-b border-ink-100 dark:border-white/[0.06] last:border-0">
+                      <p className="text-[10px] font-semibold uppercase tracking-widest text-ink-400 mb-1">Internal Notes</p>
+                      <p className="text-xs text-ink-700 dark:text-ink-300 leading-relaxed">{app.internalNotes}</p>
+                    </div>
+                  )}
+                </div>
+              </div>
             </div>
-          )}
+          </div>
 
-          {tab === "rounds" && (
-            <div className="px-5 py-4 space-y-3">
-              {filledRounds.map(r => <RoundCard key={r.roundNumber} appId={app.id} round={r} onSaved={setRounds} />)}
-            </div>
-          )}
+          {/* Right column — resume viewer */}
+          <div className="flex-1 relative overflow-hidden bg-ink-100 dark:bg-ink-950">
+            {fileUrl ? (
+              <>
+                <div className="absolute top-3 right-3 z-10 flex gap-2">
+                  <a href={fileUrl} download
+                    className="inline-flex items-center gap-1.5 bg-ink-900/80 backdrop-blur text-white px-3 py-1.5 text-xs font-bold rounded hover:bg-ink-900 transition-colors">
+                    Download
+                  </a>
+                  <a href={fileUrl} target="_blank" rel="noreferrer"
+                    className="inline-flex items-center gap-1.5 bg-ink-900/80 backdrop-blur text-white px-3 py-1.5 text-xs font-bold rounded hover:bg-ink-900 transition-colors">
+                    <ExternalLink className="size-3" /> Open
+                  </a>
+                </div>
+                <object data={fileUrl} type="application/pdf" className="w-full h-full block">
+                  <div className="flex flex-col items-center justify-center h-full gap-3 text-ink-400">
+                    <FileText className="size-10 opacity-30" />
+                    <p className="text-sm">PDF preview not available</p>
+                    <a href={fileUrl} target="_blank" rel="noreferrer" className="text-xs font-bold text-brand-600 hover:underline">Open in new tab</a>
+                  </div>
+                </object>
+              </>
+            ) : (
+              <div className="flex flex-col items-center justify-center h-full gap-3 text-ink-400">
+                <FileText className="size-12 opacity-20" />
+                <p className="text-sm font-medium">No resume uploaded</p>
+              </div>
+            )}
+          </div>
+
         </div>
       </div>
     </div>
@@ -798,76 +869,40 @@ function KanbanCard({ app, stageIdx, onSelect, onOpenWithMove, onFeedback }: {
           </div>
         </div>
 
-        {/* Key fields */}
-        <div className="mt-2.5 ml-7 space-y-1">
+        {/* Key fields — role & experience only */}
+        <div className="mt-2 ml-7 space-y-1">
           {(app.totalExperience || app.relevantExperience) && (
             <div className="flex items-center gap-1 text-xs text-ink-500 dark:text-ink-400">
               <Clock className="size-3 shrink-0" />
-              <span>{[app.totalExperience, app.relevantExperience && `Rel: ${app.relevantExperience}`].filter(Boolean).join(" · ")}</span>
+              <span>{app.totalExperience ? `${app.totalExperience} yrs` : ""}{app.relevantExperience ? ` · ${app.relevantExperience} rel.` : ""}</span>
             </div>
           )}
-          {app.currentCompany && (
-            <div className="flex items-center gap-1 text-xs text-ink-500 dark:text-ink-400">
-              <Briefcase className="size-3 shrink-0" />
-              <span className="truncate">{app.currentCompany}{app.currentDesignation ? ` · ${app.currentDesignation}` : ""}</span>
-            </div>
+          {feedbackPending && (
+            <span className="inline-flex px-2 py-0.5 text-[10px] font-bold rounded-full bg-amber-100 dark:bg-amber-500/20 text-amber-700 dark:text-amber-300">Feedback Pending</span>
           )}
-          {app.currentLocation && (
-            <div className="flex items-center gap-1 text-xs text-ink-500 dark:text-ink-400">
-              <MapPin className="size-3 shrink-0" /><span>{app.currentLocation}</span>
-            </div>
-          )}
-          {(app.currentCtc || app.expectedCtc) && (
-            <div className="flex items-center gap-1 text-xs text-ink-500 dark:text-ink-400">
-              <FileText className="size-3 shrink-0" />
-              <span>{[app.currentCtc && `CTC: ${app.currentCtc}`, app.expectedCtc && `Exp: ${app.expectedCtc}`].filter(Boolean).join(" | ")}</span>
-            </div>
-          )}
-          {app.noticePeriod && (
-            <div className="flex items-center gap-1 text-xs text-ink-500 dark:text-ink-400">
-              <CalendarDays className="size-3 shrink-0" /><span>NP: {app.noticePeriod}</span>
-            </div>
-          )}
-          {(app.sourcedBy || app.screenedBy) && (
-            <div className="flex items-center gap-1 text-xs text-ink-400 dark:text-ink-500">
-              <Users className="size-3 shrink-0" />
-              <span>{[app.sourcedBy && `Src: ${app.sourcedBy}`, app.screenedBy && `Scr: ${app.screenedBy}`].filter(Boolean).join(" · ")}</span>
-            </div>
-          )}
-          {/* Current round info for interview stages */}
-          {isInterviewStage && app.currentRoundDate && (
-            <div className={cn("flex items-center gap-1 text-xs mt-0.5", feedbackPending ? "text-amber-600 dark:text-amber-400" : "text-ink-500 dark:text-ink-400")}>
-              <CalendarDays className="size-3 shrink-0" />
-              <span className="truncate">{new Date(app.currentRoundDate).toLocaleDateString()}{app.currentRoundInterviewer ? ` · ${app.currentRoundInterviewer}` : ""}</span>
-            </div>
-          )}
-          <div className="flex items-center gap-2 mt-1 flex-wrap">
-            {app.source && <span className="px-2 py-0.5 text-[10px] font-bold rounded-full bg-ink-100 dark:bg-white/[0.08] text-ink-500 dark:text-ink-400">{app.source}</span>}
-            {feedbackPending && <span className="px-2 py-0.5 text-[10px] font-bold rounded-full bg-amber-100 dark:bg-amber-500/20 text-amber-700 dark:text-amber-300">Feedback Pending</span>}
-            {isInterviewStage && app.currentRoundStatus && <RoundStatusPill status={app.currentRoundStatus} />}
-          </div>
         </div>
       </div>
 
       {/* Action buttons */}
       <div className="flex gap-2 border-t border-ink-200 dark:border-white/10 px-3.5 py-2.5" onClick={e => e.stopPropagation()}>
-        <button onClick={() => onOpenWithMove("rejected" as StageKey)}
-          className="inline-flex items-center gap-1 text-xs font-semibold text-ink-400 hover:text-rose-600 transition-colors">
-          <X className="size-3" /> Reject
-        </button>
         {isInterviewStage ? (
-          <>
-            <button onClick={onFeedback}
-              className="ml-auto inline-flex items-center gap-1 text-xs font-bold bg-brand-600 text-white px-2.5 py-1 rounded hover:bg-brand-700 transition-colors">
-              <MessageSquare className="size-3" /> Feedback
-            </button>
+          <div className="flex w-full flex-col items-end gap-1.5">
             {nextStage && roundSelected && (
               <button onClick={() => onOpenWithMove(nextStage.key as StageKey)}
-                className="inline-flex items-center gap-1 text-xs font-bold border border-brand-600 text-brand-600 dark:text-brand-400 px-2.5 py-1 rounded hover:bg-brand-50 dark:hover:bg-brand-500/10 transition-colors">
+                className="w-full inline-flex items-center justify-center gap-1 text-xs font-bold border border-brand-600 text-brand-600 dark:text-brand-400 px-2.5 py-1 rounded hover:bg-brand-50 dark:hover:bg-brand-500/10 transition-colors">
                 {nextStage.label} →
               </button>
             )}
-          </>
+            <button onClick={onFeedback}
+              className="w-full inline-flex items-center justify-center gap-1 text-xs font-bold bg-brand-600 text-white px-2.5 py-1 rounded hover:bg-brand-700 transition-colors">
+              <MessageSquare className="size-3" /> {roundSelected ? "Edit Feedback" : "Feedback"}
+            </button>
+          </div>
+        ) : app.interviewStage === "offer" ? (
+          <a href={`/hub/talent/offer-letter?applicantId=${app.id}&name=${encodeURIComponent(app.fullName)}&role=${encodeURIComponent(app.roleTitle)}&location=${encodeURIComponent(app.currentLocation ?? "")}&ctc=${encodeURIComponent(app.offeredCtc ?? app.expectedCtc ?? "")}`}
+            className="ml-auto inline-flex items-center gap-1.5 text-xs font-bold bg-brand-600 text-white px-3 py-1.5 rounded hover:bg-brand-700 transition-colors">
+            <Send className="size-3" /> Send Offer →
+          </a>
         ) : nextStage ? (
           <button onClick={() => onOpenWithMove(nextStage.key as StageKey)}
             className="ml-auto inline-flex items-center gap-1 text-xs font-bold bg-brand-600 text-white px-2.5 py-1 rounded hover:bg-brand-700 transition-colors">
@@ -879,13 +914,63 @@ function KanbanCard({ app, stageIdx, onSelect, onOpenWithMove, onFeedback }: {
   )
 }
 
+/* ── Standalone stage-move modal (kanban card quick-move, no drawer) ─────────── */
+
+function StageMoveModal({ app, target, data, onChange, moving, onMove, onClose }: {
+  app: App; target: StageKey
+  data: TransitionData; onChange: (d: TransitionData) => void
+  moving: boolean; onMove: () => void; onClose: () => void
+}) {
+  const currentUser = useCurrentUserName()
+  return (
+    <div className="fixed inset-0 z-[70] flex items-center justify-center p-4"
+      onClick={e => e.target === e.currentTarget && onClose()}>
+      <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={onClose} />
+      <div className="relative z-10 bg-white dark:bg-ink-800 rounded-xl shadow-2xl w-full max-w-lg flex flex-col overflow-hidden border border-ink-200 dark:border-white/10">
+        <div className="flex items-center justify-between px-6 py-4 border-b border-ink-200 dark:border-white/10">
+          <div>
+            <p className="text-[10px] font-bold uppercase tracking-widest text-ink-400">Move to stage</p>
+            <h3 className={cn("text-sm font-black mt-0.5", target === "rejected" ? "text-rose-600 dark:text-rose-400" : "text-ink-900 dark:text-white")}>
+              {target === "rejected" ? "Reject Candidate" : `→ ${STAGES.find(s => s.key === target)?.label}`}
+            </h3>
+            <p className="text-[10px] text-ink-400 mt-0.5">{app.fullName} · {app.roleTitle}</p>
+          </div>
+          <button onClick={onClose}
+            className="size-7 rounded-full bg-ink-100 dark:bg-white/10 hover:bg-ink-200 dark:hover:bg-white/20 flex items-center justify-center text-ink-500 dark:text-ink-300 transition-colors">
+            <X className="size-3.5" />
+          </button>
+        </div>
+        <div className="overflow-y-auto max-h-[60vh] px-6 py-5">
+          <StageTransitionForm target={target} data={data} onChange={onChange} currentUser={currentUser} />
+        </div>
+        <div className="flex items-center gap-3 px-6 py-4 border-t border-ink-200 dark:border-white/10">
+          <button onClick={onMove} disabled={moving}
+            className={cn("inline-flex items-center gap-2 px-5 py-2 text-sm font-bold rounded transition-colors disabled:opacity-50",
+              target === "rejected" ? "bg-rose-600 hover:bg-rose-700 text-white" : "bg-brand-600 hover:bg-brand-700 text-white")}>
+            {moving && <Loader2 className="size-4 animate-spin" />}
+            {moving ? "Moving…" : target === "rejected" ? "Confirm Rejection" : "Confirm & Move"}
+          </button>
+          <button onClick={onClose}
+            className="px-4 py-2 text-sm font-semibold text-ink-500 hover:text-ink-900 dark:hover:text-white transition-colors">
+            Cancel
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 /* ── Main page ───────────────────────────────────────────────────────────────── */
 
 export function InterviewStages() {
   const [apps, setApps] = useState<App[]>([])
   const [selected, setSelected] = useState<App | null>(null)
   const [drawerMoveTarget, setDrawerMoveTarget] = useState<StageKey | undefined>(undefined)
+  const [moveModal, setMoveModal] = useState<{ app: App; target: StageKey } | null>(null)
+  const [moveModalMoving, setMoveModalMoving] = useState(false)
+  const [moveModalData, setMoveModalData] = useState<TransitionData>({})
   const [feedbackTarget, setFeedbackTarget] = useState<{ app: App; roundNo: number } | null>(null)
+  const [roundsRefreshKey, setRoundsRefreshKey] = useState(0)
   const [filterRole, setFilterRole] = useState("")
   const [filterStage, setFilterStage] = useState("")
   const [filterExp, setFilterExp] = useState("")
@@ -912,7 +997,7 @@ export function InterviewStages() {
     const seen = new Set<string>(); apps.forEach(a => { if (a.roleTitle) seen.add(a.roleTitle) }); return [...seen].sort()
   }, [apps])
 
-  const pipelineApps = useMemo(() => apps.filter(a => a.interviewStage !== "rejected"), [apps])
+  const pipelineApps = useMemo(() => apps, [apps])
 
   const visible = useMemo(() => pipelineApps.filter(a => {
     if (filterRole && a.roleTitle !== filterRole) return false
@@ -934,12 +1019,11 @@ export function InterviewStages() {
   }
 
   function handleFeedbackSaved(_rounds: Round[], updatedApp?: App) {
+    setRoundsRefreshKey(k => k + 1)
     if (updatedApp) {
       handleAppUpdated(updatedApp)
-      // If candidate was auto-rejected, close drawer
       if (updatedApp.interviewStage === "rejected") setSelected(null)
     } else {
-      // Reload apps to pick up new currentRoundStatus from the JOIN
       load()
     }
   }
@@ -959,10 +1043,10 @@ export function InterviewStages() {
 
 
   const stats = [
-    { label: "Active candidates", value: String(pipelineApps.length) },
-    { label: "Screened", value: String(pipelineApps.filter(a => a.interviewStage === "screened").length) },
-    { label: "In Interviews", value: String(pipelineApps.filter(a => ["l1","l2","l3"].includes(a.interviewStage)).length) },
-    { label: "At Offer", value: String(pipelineApps.filter(a => a.interviewStage === "offer").length) },
+    { label: "Active candidates", value: String(apps.filter(a => a.interviewStage !== "rejected").length) },
+    { label: "Screened", value: String(apps.filter(a => ["screened","l1","l2","l3","offer"].includes(a.interviewStage)).length) },
+    { label: "In Interviews", value: String(apps.filter(a => ["l1","l2","l3"].includes(a.interviewStage)).length) },
+    { label: "At Offer", value: String(apps.filter(a => a.interviewStage === "offer").length) },
   ]
 
   return (
@@ -1012,8 +1096,8 @@ export function InterviewStages() {
             </div>
           ) : (
             <div className="-mx-4 overflow-x-auto px-4 pb-2 sm:mx-0 sm:px-0">
-              <div className="grid min-w-[1300px] grid-cols-6 gap-4">
-                {STAGES.map((s, si) => {
+              <div className="grid min-w-[1200px] grid-cols-6 gap-4">
+                {STAGES.filter(s => s.key !== "rejected").map((s, si) => {
                   const list = visible.filter(a => a.interviewStage === s.key)
                   return (
                     <section key={s.key}
@@ -1035,7 +1119,16 @@ export function InterviewStages() {
                         {list.map(a => (
                           <KanbanCard key={a.id} app={a} stageIdx={si}
                             onSelect={() => { setDrawerMoveTarget(undefined); setSelected(a) }}
-                            onOpenWithMove={(stage) => { setDrawerMoveTarget(stage); setSelected(a) }}
+                            onOpenWithMove={(stage) => {
+                              setMoveModalData({
+                                sourcedBy: a.source ?? "",
+                                screenedBy: a.screenedBy ?? "",
+                                expectedCtc: a.expectedCtc ?? "",
+                                noticePeriod: a.noticePeriod ?? "",
+                                referralEmployeeId: a.referralEmployeeId ?? "",
+                              })
+                              setMoveModal({ app: a, target: stage })
+                            }}
                             onFeedback={() => {
                               const roundNo = { l1: 1, l2: 2, l3: 3 }[a.interviewStage as string] ?? 1
                               setFeedbackTarget({ app: a, roundNo })
@@ -1074,6 +1167,50 @@ export function InterviewStages() {
         </div>
       )}
 
+      {/* Stage move modal — opened from kanban card buttons, never opens the drawer */}
+      {moveModal && (
+        <StageMoveModal
+          app={moveModal.app}
+          target={moveModal.target}
+          data={moveModalData}
+          onChange={setMoveModalData}
+          moving={moveModalMoving}
+          onMove={async () => {
+            const { app: mApp, target } = moveModal
+            if (target === "rejected" && !moveModalData.rejectionReason?.trim()) {
+              toast.error("Please enter a reason for rejection."); return
+            }
+            if (target === "screened") {
+              if (!moveModalData.sourcedBy?.trim()) { toast.error("Please select a source platform."); return }
+              if (moveModalData.sourcedBy === "Employee Referral" && !moveModalData.referralEmployeeId?.trim()) { toast.error("Please enter the referring employee's ID."); return }
+              if (!moveModalData.screenedBy?.trim()) { toast.error("Please select who is screening."); return }
+            }
+            setMoveModalMoving(true)
+            try {
+              await axios.patch(`${BASE}/${mApp.id}/interview-stage`, {
+                stage: target,
+                note: moveModalData.note?.trim() || undefined,
+                sourcedBy: moveModalData.sourcedBy?.trim() || undefined,
+                referralEmployeeId: moveModalData.referralEmployeeId?.trim() || undefined,
+                screenedBy: moveModalData.screenedBy?.trim() || undefined,
+                screeningNotes: moveModalData.screeningNotes?.trim() || undefined,
+                expectedCtc: moveModalData.expectedCtc?.trim() || undefined,
+                noticePeriod: moveModalData.noticePeriod?.trim() || undefined,
+                rejectionReason: moveModalData.rejectionReason?.trim() || undefined,
+                offeredCtc: moveModalData.offeredCtc?.trim() || undefined,
+                expectedDoj: moveModalData.expectedDoj?.trim() || undefined,
+              })
+              handleMoved(mApp.id, target)
+              toast.success(`${mApp.fullName} → ${target === "rejected" ? "Rejected" : STAGES.find(s => s.key === target)?.label}`)
+              setMoveModal(null)
+            } catch (e: any) {
+              toast.error(e?.response?.data?.message ?? "Failed to move stage.")
+            } finally { setMoveModalMoving(false) }
+          }}
+          onClose={() => setMoveModal(null)}
+        />
+      )}
+
       {selected && (
         <CandidateDrawer
           app={selected}
@@ -1081,6 +1218,7 @@ export function InterviewStages() {
           onClose={() => { setSelected(null); setDrawerMoveTarget(undefined) }}
           onMoved={(id, stage) => { handleMoved(id, stage); setSelected(null); setDrawerMoveTarget(undefined) }}
           onAppUpdated={handleAppUpdated}
+          roundsRefreshKey={roundsRefreshKey}
         />
       )}
 

@@ -175,7 +175,12 @@ adminApplicationsRouter.post('/parse-resume', handleUpload('resume'), async (req
     );
 
     // ── LinkedIn ─────────────────────────────────────────────────────────────
+    // Try full URL first (linkedin.com/in/profile-id)
     const linkedinMatch = text.match(/linkedin\.com\/in\/([a-zA-Z0-9_\-]+)/i);
+    // Fallback: profile ID appearing inline after "linkedin" label (many PDFs strip the domain from hyperlinks)
+    const linkedinLabelMatch = !linkedinMatch
+      ? text.match(/(?:linkedin|li)\s*[:\|\/]?\s*((?:[a-zA-Z][a-zA-Z0-9\-]{3,50}))/i)
+      : null;
 
     // ── Name: first short title-cased line ───────────────────────────────────
     const SKIP_NAME = /^(email|phone|mobile|address|linkedin|summary|experience|education|skill|work|project|certification|profile|objective|contact|reference|total|current|expected|notice|preferred|reason|source|gender|dob|date|senior|junior|lead|software|full|frontend|backend)/i;
@@ -281,7 +286,9 @@ adminApplicationsRouter.post('/parse-resume', handleUpload('resume'), async (req
       email:             emailMatch?.[0] ?? '',
       phone:             phoneMatch?.[0] ?? '',
       totalExperience:   totalExpNum ? `${totalExpNum[1]}+ years` : '',
-      linkedinUrl:       linkedinMatch ? `https://linkedin.com/in/${linkedinMatch[1]}` : '',
+      linkedinUrl:       linkedinMatch
+        ? `https://linkedin.com/in/${linkedinMatch[1]}`
+        : linkedinLabelMatch?.[1] ? `https://linkedin.com/in/${linkedinLabelMatch[1]}` : '',
       currentLocation:   (Array.isArray(locationLine) ? locationLine[1] : locationLine)?.trim() ?? '',
       currentCompany,
       currentDesignation,
@@ -313,7 +320,7 @@ adminApplicationsRouter.post('/parse-resume', handleUpload('resume'), async (req
 adminApplicationsRouter.post('/upload-applicant', handleUpload('resume'), async (req: Request, res: Response) => {
   const { roleTitle, fullName, email, phone, currentCompany, currentDesignation,
           totalExperience, relevantExperience, noticePeriod, currentCtc, expectedCtc, currentLocation, linkedinUrl,
-          source, internalNotes, sourcedBy, openRoleId } = req.body as Record<string, string>;
+          source, internalNotes, sourcedBy, referralEmployeeId, openRoleId } = req.body as Record<string, string>;
 
   if (!fullName || !email || !roleTitle) {
     res.status(400).json({ success: false, message: 'fullName, email, and roleTitle are required.' });
@@ -349,6 +356,7 @@ adminApplicationsRouter.post('/upload-applicant', handleUpload('resume'), async 
     source: source || 'Database',
     internalNotes: internalNotes || undefined,
     sourcedBy: sourcedBy || undefined,
+    referralEmployeeId: referralEmployeeId || undefined,
   });
 
   const actor = (req as any).user?.username ?? 'Admin';
@@ -399,7 +407,7 @@ adminApplicationsRouter.get('/', async (_req: Request, res: Response) => {
 adminApplicationsRouter.patch('/:id/interview-stage', async (req: Request, res: Response) => {
   const {
     stage, note,
-    sourcedBy, screenedBy, screeningNotes,
+    sourcedBy, screenedBy, screeningNotes, referralEmployeeId,
     rejectionReason,
     offeredCtc, expectedDoj,
     expectedCtc, noticePeriod,
@@ -438,6 +446,7 @@ adminApplicationsRouter.patch('/:id/interview-stage', async (req: Request, res: 
   if (stage === 'screened') {
     if (sourcedBy) updates.sourcedBy = sourcedBy;
     if (screenedBy) updates.screenedBy = screenedBy;
+    if (referralEmployeeId) updates.referralEmployeeId = referralEmployeeId;
     if (screeningNotes) updates.screeningNotes = screeningNotes;
     if (expectedCtc) updates.expectedCtc = expectedCtc;
     if (noticePeriod) updates.noticePeriod = noticePeriod;
@@ -499,7 +508,7 @@ adminApplicationsRouter.get('/role/:roleId', async (req: Request, res: Response)
 // POST schedule interview — sends candidate email, moves to SCREENING, logs it
 adminApplicationsRouter.post('/:id/schedule-interview', async (req: Request, res: Response) => {
   const id = Number(req.params.id);
-  const { interviewDate, interviewTime, interviewType, meetingLink, notes } = req.body;
+  const { interviewDate, interviewTime, interviewType, interviewerName, meetingLink, notes } = req.body;
 
   if (!interviewDate || !interviewTime || !interviewType) {
     res.status(400).json({ success: false, message: 'interviewDate, interviewTime and interviewType are required' });
@@ -514,7 +523,7 @@ adminApplicationsRouter.post('/:id/schedule-interview', async (req: Request, res
   // Move to SCREENING
   await svc.updateStatus(id, 'SCREENING');
   await addLog('APPLICATION', id, 'Interview scheduled',
-    `${interviewDate} · ${interviewTime} · ${interviewType}${meetingLink ? ' · ' + meetingLink : ''}`,
+    `${interviewDate} · ${interviewTime} · ${interviewType}${interviewerName ? ' · ' + interviewerName : ''}${meetingLink ? ' · ' + meetingLink : ''}`,
     actor,
   );
 
@@ -526,6 +535,7 @@ adminApplicationsRouter.post('/:id/schedule-interview', async (req: Request, res
     interviewDate,
     interviewTime,
     interviewType,
+    interviewerName: interviewerName || undefined,
     meetingLink: meetingLink || undefined,
     notes: notes || undefined,
     scheduledBy: actor,
@@ -553,6 +563,7 @@ const UpdateSchema = z.object({
   internalNotes: z.string().optional(),
   sourcedBy: z.string().optional(),
   screenedBy: z.string().optional(),
+  referralEmployeeId: z.string().optional(),
   relevantExperience: z.string().optional(),
   status: z.enum(['NEW', 'SCREENING', 'SHORTLISTED', 'REJECTED', 'HIRED']).optional(),
 });
@@ -605,63 +616,82 @@ adminApplicationsRouter.get('/:id/rounds', async (req: Request, res: Response) =
 });
 
 // PUT upsert a single round
-adminApplicationsRouter.put('/:id/rounds/:round', async (req: Request, res: Response) => {
-  const appId = Number(req.params.id);
-  const roundNumber = Number(req.params.round);
-  const {
-    interviewDate, interviewerName, interviewLink, mode, venue,
-    status: rStatus, feedback, managerFeedback, submittedBy,
-  } = req.body as Record<string, string>;
+adminApplicationsRouter.put('/:id/rounds/:round', async (req: Request, res: Response, next) => {
+  try {
+    const appId = Number(req.params.id);
+    const roundNumber = Number(req.params.round);
+    const {
+      interviewDate, interviewerName, interviewLink, mode, venue,
+      status: rStatus, feedback, managerFeedback, submittedBy,
+    } = req.body as Record<string, string>;
 
-  const { pool } = await import('../../config/db');
-  await pool.query(
-    `INSERT INTO InterviewRounds
-       (applicationId, roundNumber, interviewDate, interviewerName, interviewLink, mode, venue, status, feedback, managerFeedback, submitted_by, submitted_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-     ON DUPLICATE KEY UPDATE
-       interviewDate    = COALESCE(VALUES(interviewDate), interviewDate),
-       interviewerName  = COALESCE(VALUES(interviewerName), interviewerName),
-       interviewLink    = COALESCE(VALUES(interviewLink), interviewLink),
-       mode             = COALESCE(VALUES(mode), mode),
-       venue            = COALESCE(VALUES(venue), venue),
-       status           = VALUES(status),
-       feedback         = COALESCE(VALUES(feedback), feedback),
-       managerFeedback  = COALESCE(VALUES(managerFeedback), managerFeedback),
-       submitted_by     = COALESCE(VALUES(submitted_by), submitted_by),
-       submitted_at     = COALESCE(VALUES(submitted_at), submitted_at),
-       updatedAt        = CURRENT_TIMESTAMP`,
-    [
-      appId, roundNumber,
-      interviewDate || null, interviewerName || null, interviewLink || null,
-      mode || 'online', venue || null,
-      rStatus || 'Scheduled',
-      feedback || null, managerFeedback || null,
-      submittedBy || null,
-      (rStatus && rStatus !== 'Scheduled') ? new Date() : null,
-    ]
-  );
+    const { pool } = await import('../../config/db');
+    await pool.query(
+      `INSERT INTO InterviewRounds
+         (applicationId, roundNumber, interviewDate, interviewerName, interviewLink, mode, venue, status, feedback, managerFeedback, submitted_by, submitted_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON DUPLICATE KEY UPDATE
+         interviewDate    = COALESCE(VALUES(interviewDate), interviewDate),
+         interviewerName  = COALESCE(VALUES(interviewerName), interviewerName),
+         interviewLink    = COALESCE(VALUES(interviewLink), interviewLink),
+         mode             = COALESCE(VALUES(mode), mode),
+         venue            = COALESCE(VALUES(venue), venue),
+         status           = VALUES(status),
+         feedback         = COALESCE(VALUES(feedback), feedback),
+         managerFeedback  = COALESCE(VALUES(managerFeedback), managerFeedback),
+         submitted_by     = COALESCE(VALUES(submitted_by), submitted_by),
+         submitted_at     = COALESCE(VALUES(submitted_at), submitted_at),
+         updatedAt        = CURRENT_TIMESTAMP`,
+      [
+        appId, roundNumber,
+        interviewDate || null, interviewerName || null, interviewLink || null,
+        mode || 'online', venue || null,
+        rStatus || 'Scheduled',
+        feedback || null, managerFeedback || null,
+        submittedBy || null,
+        (rStatus && rStatus !== 'Scheduled') ? new Date() : null,
+      ]
+    );
 
-  // If status = Rejected, auto-reject the candidate
-  if (rStatus === 'Rejected') {
-    const stageMap: Record<number, string> = { 1: 'l1', 2: 'l2', 3: 'l3' };
-    const atStage = stageMap[roundNumber] ?? 'l1';
-    await svc.updateApplication(appId, {
-      finalStatus: 'Rejected',
-      rejectionReason: feedback || 'Did not clear interview',
-      rejectedAtStage: atStage,
-    });
-    await svc.updateInterviewStage(appId, 'rejected');
-  }
+    // If status = Rejected, auto-reject the candidate
+    if (rStatus === 'Rejected') {
+      const stageMap: Record<number, string> = { 1: 'l1', 2: 'l2', 3: 'l3' };
+      const atStage = stageMap[roundNumber] ?? 'l1';
+      await svc.updateApplication(appId, {
+        finalStatus: 'Rejected',
+        rejectionReason: feedback || 'Did not clear interview',
+        rejectedAtStage: atStage,
+      });
+      await svc.updateInterviewStage(appId, 'rejected');
+    }
 
-  const actor = (req as any).user?.username ?? 'Admin';
-  await addLog('APPLICATION', appId, `Round ${roundNumber} ${rStatus ?? 'updated'}`,
-    [interviewDate, interviewerName, rStatus, feedback && `Feedback: ${feedback.slice(0, 60)}`].filter(Boolean).join(' · '), actor);
+    const actor = (req as any).user?.username ?? 'Admin';
+    await addLog('APPLICATION', appId, `Round ${roundNumber} ${rStatus ?? 'updated'}`,
+      [interviewDate, interviewerName, rStatus, feedback && `Feedback: ${feedback.slice(0, 60)}`].filter(Boolean).join(' · '), actor);
 
-  const [rows] = await pool.query(
-    'SELECT * FROM InterviewRounds WHERE applicationId = ? ORDER BY roundNumber ASC', [appId]
-  ) as any;
+    // Send reschedule email to candidate
+    if (rStatus === 'Rescheduled' && interviewDate) {
+      const application = await svc.getById(appId);
+      if (application) {
+        sendInterviewScheduleEmail({
+          fullName: application.fullName,
+          email: application.email,
+          roleTitle: application.roleTitle,
+          interviewDate,
+          interviewTime: '',
+          interviewType: `Round ${roundNumber} (Rescheduled)`,
+          interviewerName: interviewerName || undefined,
+          meetingLink: interviewLink || undefined,
+          scheduledBy: actor,
+        }).catch(() => {});
+      }
+    }
 
-  // Return updated app so frontend can update stage if rejected
-  const app = await svc.getById(appId);
-  res.json({ success: true, data: rows, app });
+    const [rows] = await pool.query(
+      'SELECT * FROM InterviewRounds WHERE applicationId = ? ORDER BY roundNumber ASC', [appId]
+    ) as any;
+
+    const app = await svc.getById(appId);
+    res.json({ success: true, data: rows, app });
+  } catch (e) { next(e); }
 });

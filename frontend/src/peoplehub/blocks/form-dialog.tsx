@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { Upload } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Upload, ChevronDown } from "lucide-react";
 import { Modal, ModalBody, ModalContent, ModalFooter, ModalHeader } from "@/components/ui";
 import { Button, Label, NativeSelect, TextArea, TextInput, cn } from "@/peoplehub/ui";
 import { PEOPLE } from "@/peoplehub/mocks/people";
@@ -20,7 +20,77 @@ const FETCH_REGISTRY: Record<string, { url: string; extract: (data: unknown) => 
       return Array.isArray(list) ? list.map((u: any) => u.Name as string).filter(Boolean).sort() : [];
     },
   },
+  "talent-users": {
+    url: "/api/users?primaryDepartment=Talent+Acquisition",
+    extract: (data: unknown) => {
+      const list = (data as any)?.response;
+      return Array.isArray(list) ? list.map((u: any) => u.Name as string).filter(Boolean).sort() : [];
+    },
+  },
 };
+
+function SearchableSelect({ id, name, options, defaultValue, placeholder, invalid }: {
+  id: string; name: string; options: string[]; defaultValue?: string; placeholder?: string; invalid?: boolean;
+}) {
+  const [query, setQuery] = useState(defaultValue ?? "");
+  const [open, setOpen] = useState(false);
+  const [selected, setSelected] = useState(defaultValue ?? "");
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    setQuery(defaultValue ?? "");
+    setSelected(defaultValue ?? "");
+  }, [defaultValue]);
+
+  useEffect(() => {
+    function handleClick(e: MouseEvent) {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    }
+    document.addEventListener("mousedown", handleClick);
+    return () => document.removeEventListener("mousedown", handleClick);
+  }, []);
+
+  const filtered = options.filter(o => o.toLowerCase().includes(query.toLowerCase()));
+
+  function pick(o: string) {
+    setSelected(o);
+    setQuery(o);
+    setOpen(false);
+  }
+
+  return (
+    <div ref={ref} className="relative">
+      <input type="hidden" name={name} value={selected} />
+      <div className={cn("flex items-center border bg-white dark:bg-ink-700 rounded", invalid ? "border-rose-500" : "border-ink-300 dark:border-white/15")}>
+        <input
+          id={id}
+          type="text"
+          value={query}
+          placeholder={placeholder ?? "Search…"}
+          autoComplete="off"
+          className="flex-1 bg-transparent px-3 py-2 text-sm text-ink-900 dark:text-white placeholder:text-ink-400 focus:outline-none"
+          onChange={e => { setQuery(e.target.value); setSelected(""); setOpen(true); }}
+          onFocus={() => setOpen(true)}
+        />
+        <ChevronDown className={cn("size-4 mr-2 text-ink-400 shrink-0 transition-transform", open && "rotate-180")} />
+      </div>
+      {open && (
+        <div className="absolute z-50 mt-1 w-full max-h-52 overflow-y-auto border border-ink-200 dark:border-white/10 bg-white dark:bg-ink-800 shadow-lg rounded">
+          {filtered.length === 0 ? (
+            <p className="px-3 py-2 text-xs text-ink-400">No matches</p>
+          ) : (
+            filtered.map(o => (
+              <button key={o} type="button" onMouseDown={() => pick(o)}
+                className={cn("w-full text-left px-3 py-2 text-sm transition-colors", o === selected ? "bg-brand-50 dark:bg-brand-500/20 text-brand-700 dark:text-brand-300 font-semibold" : "text-ink-900 dark:text-white hover:bg-ink-50 dark:hover:bg-white/5")}>
+                {o}
+              </button>
+            ))
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
 
 export function FormDialog({ config, open, onOpenChange, onSubmit }: {
   config: FormConfig; open: boolean; onOpenChange: (o: boolean) => void; onSubmit: (values: Record<string, string | File>) => void;
@@ -84,7 +154,9 @@ export function FormDialog({ config, open, onOpenChange, onSubmit }: {
               return (
                 <div key={f.name} className={cn("space-y-1.5", (f.full || f.type === "textarea" || f.type === "file") && "sm:col-span-2")}>
                   <Label htmlFor={id}>{f.label}{f.required && <span className="text-rose-600"> *</span>}</Label>
-                  {f.type === "select" || f.type === "person" ? (
+                  {f.type === "searchable-select" ? (
+                    <SearchableSelect id={id} name={f.name} options={dynamicOptions[f.name] ?? f.options ?? []} defaultValue={f.defaultValue ?? ""} placeholder={f.placeholder} invalid={invalid} />
+                  ) : f.type === "select" || f.type === "person" ? (
                     <NativeSelect id={id} name={f.name} defaultValue={f.defaultValue ?? ""} aria-invalid={invalid} className={invalid ? "border-rose-500" : undefined}>
                       <option value="" disabled>{f.placeholder ?? "Select…"}</option>
                       {(f.type === "person" ? PEOPLE.map((p) => p.name) : (dynamicOptions[f.name] ?? f.options ?? [])).map((o) => <option key={o}>{o}</option>)}

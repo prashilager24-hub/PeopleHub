@@ -5,7 +5,7 @@ import pinoHttp from 'pino-http';
 import { env } from './config/env';
 import { logger } from './config/logger';
 import { requestId } from './middlewares/requestId';
-import { apiLimiter, publicFormLimiter } from './middlewares/rateLimiter';
+import { apiLimiter, publicFormLimiter, publicRolesLimiter } from './middlewares/rateLimiter';
 import { errorHandler, notFoundHandler } from './middlewares/errorHandler';
 
 // Route imports
@@ -44,6 +44,7 @@ import techRouter from './modules/tech/tech.routes';
 import { publicOpenRolesRouter, adminOpenRolesRouter } from './modules/talent/openRoles.routes';
 import { publicApplicationsRouter, adminApplicationsRouter } from './modules/talent/jobApplications.routes';
 import { getRecentAll } from './modules/talent/talentLogs.service';
+import { offerLetterRouter } from './modules/talent/offerLetter.routes';
 
 const app = express();
 // Behind nginx on the server: use the real client IP (sign-in rate limit, logs)
@@ -205,7 +206,7 @@ app.use('/api/users', usersRouter);
 // only Open Roles may create / change / delete them.
 const TALENT_PAGES = ['hub_talent_open_roles', 'hub_talent_interview_tracker', 'hub_talent_upload_applicants', 'hub_talent_interview_stages', 'hub_talent_employee_database'];
 const APPLICANT_PAGES = TALENT_PAGES.filter((m) => m !== 'hub_talent_open_roles');
-app.use('/api/open-roles', publicOpenRolesRouter);
+app.use('/api/open-roles', publicRolesLimiter, publicOpenRolesRouter);
 app.use(`${BASE}/open-roles`, authenticate, (req, res, next) => (req.method === 'GET' ? requireAnyModule(TALENT_PAGES)(req, res, next) : requireByMethod(['hub_talent_open_roles'])(req, res, next)), adminOpenRolesRouter);
 
 // ── Job Applications ──────────────────────────────────────────────────────────
@@ -213,6 +214,9 @@ app.use(`${BASE}/open-roles`, authenticate, (req, res, next) => (req.method === 
 // Authenticated: /t2.0/.../applications — People Hub interview tracker
 app.use('/api/apply', publicFormLimiter, publicApplicationsRouter);
 app.use(`${BASE}/applications`, authenticate, requireByMethod(APPLICANT_PAGES), adminApplicationsRouter);
+
+// ── Offer Letter Generation ───────────────────────────────────────────────────
+app.use(`${BASE}/offer-letter`, authenticate, requireAnyModule(TALENT_PAGES), offerLetterRouter);
 
 // ── Combined talent activity log (all entities, recent first) ─────────────────
 app.get(`${BASE}/talent-logs`, authenticate, requireAnyModule(TALENT_PAGES), async (_req, res) => {

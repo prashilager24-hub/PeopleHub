@@ -1,5 +1,13 @@
 import { pool } from '../../config/db';
+import { env } from '../../config/env';
 import type mysql from 'mysql2/promise';
+
+function resolveJdUrl(description: string | null): string | null {
+  if (!description) return null;
+  if (description.startsWith('http')) return description;
+  if (description.startsWith('/uploads/')) return `${env.APP_BASE_URL}${description}`;
+  return null;
+}
 
 export interface OpenRoleRow extends mysql.RowDataPacket {
   id: number;
@@ -12,13 +20,15 @@ export interface OpenRoleRow extends mysql.RowDataPacket {
   employment_type: string;
   description: string | null;
   hiring_manager: string | null;
-  status: 'OPEN' | 'ON_HOLD' | 'CLOSED';
+  status: 'OPEN' | 'ON_HOLD' | 'CLOSED' | 'REVOKED';
   created_by: number | null;
   created_at: Date;
   updated_at: Date;
+  deleted_at: Date | null;
 }
 
 function toRole(row: OpenRoleRow) {
+  const description = row.description ?? null;
   return {
     id: row.id,
     roleId: row.role_id ?? null,
@@ -28,23 +38,32 @@ function toRole(row: OpenRoleRow) {
     openings: row.openings,
     experience: row.experience ?? null,
     employmentType: row.employment_type,
-    description: row.description ?? null,
+    description,
+    jdUrl: resolveJdUrl(description),
     hiringManager: row.hiring_manager ?? null,
     recruiter: (row as any).recruiter ?? null,
     status: row.status,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
+    deletedAt: row.deleted_at ?? null,
   };
 }
 
 export async function listPublic() {
   const [rows] = await pool.query<OpenRoleRow[]>(
-    "SELECT * FROM OpenRoles WHERE status = 'OPEN' ORDER BY created_at DESC"
+    "SELECT * FROM OpenRoles WHERE status = 'OPEN' AND deleted_at IS NULL ORDER BY created_at DESC"
   );
   return rows.map(toRole);
 }
 
 export async function listAll() {
+  const [rows] = await pool.query<OpenRoleRow[]>(
+    "SELECT * FROM OpenRoles WHERE deleted_at IS NULL ORDER BY created_at DESC"
+  );
+  return rows.map(toRole);
+}
+
+export async function listAllIncludingDeleted() {
   const [rows] = await pool.query<OpenRoleRow[]>(
     "SELECT * FROM OpenRoles ORDER BY created_at DESC"
   );
@@ -101,7 +120,7 @@ export async function update(id: number, data: Partial<{
   description: string;
   hiringManager: string;
   recruiter: string;
-  status: 'OPEN' | 'ON_HOLD' | 'CLOSED';
+  status: 'OPEN' | 'ON_HOLD' | 'CLOSED' | 'REVOKED';
 }>) {
   const sets: string[] = [];
   const vals: unknown[] = [];
@@ -121,6 +140,14 @@ export async function update(id: number, data: Partial<{
   vals.push(id);
   await pool.query(`UPDATE OpenRoles SET ${sets.join(', ')} WHERE id = ?`, vals);
   return getById(id);
+}
+
+export async function softDelete(id: number) {
+  await pool.query("UPDATE OpenRoles SET deleted_at = NOW() WHERE id = ?", [id]);
+}
+
+export async function restore(id: number) {
+  await pool.query("UPDATE OpenRoles SET deleted_at = NULL WHERE id = ?", [id]);
 }
 
 export async function remove(id: number) {
