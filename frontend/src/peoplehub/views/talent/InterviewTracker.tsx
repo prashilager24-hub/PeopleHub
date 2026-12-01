@@ -676,17 +676,6 @@ function AppDrawer({ app, onClose, onMove, onScheduled, onUpdated }: { app: App 
               </span>
             </div>
             <div className="flex items-center gap-2 shrink-0">
-              <button
-                onClick={() => setScheduling(s => !s)}
-                className={cn(
-                  "inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded border transition-all",
-                  scheduling
-                    ? "bg-brand-600 border-brand-600 text-white"
-                    : "border-white/20 text-white/70 hover:border-white/50 hover:text-white"
-                )}>
-                <CalendarCheck className="size-3" />
-                Schedule
-              </button>
               <button onClick={onClose} className="size-8 rounded-full bg-white/10 hover:bg-white/25 text-white flex items-center justify-center transition-colors">
                 <X className="size-4" />
               </button>
@@ -694,22 +683,6 @@ function AppDrawer({ app, onClose, onMove, onScheduled, onUpdated }: { app: App 
           </div>
         </div>
 
-        {/* ── SCHEDULE FORM (collapsible but stays mounted to preserve entered values) ── */}
-        <div className={cn("shrink-0 bg-ink-50 dark:bg-ink-800 border-b border-ink-200 dark:border-white/[0.08]", !scheduling && "hidden")}>
-          <div className="px-6 pt-4 pb-1 flex items-center justify-between">
-            <p className="text-[10px] font-bold uppercase tracking-widest text-brand-600 dark:text-brand-400">Schedule Interview</p>
-            <p className="text-[10px] text-ink-400">Status will move to Screening</p>
-          </div>
-          <ScheduleForm
-            app={app}
-            onDone={() => {
-              setStatus("screened");
-              setScheduling(false);
-              setLogRefresh(k => k + 1);
-              onScheduled?.(Number(app.id));
-            }}
-          />
-        </div>
 
         {/* ── TABS ── */}
         <TabBar tabs={DRAWER_TABS} active={tab} onChange={setTab} />
@@ -1439,10 +1412,9 @@ function AddApplicantPanel({ onClose, onAdded }: { onClose: () => void; onAdded:
   }, []);
 
   async function handleFile(f: File) {
-    if (!f.name.toLowerCase().endsWith(".pdf")) {
-      toast.error("Only PDF files supported for auto-parsing.");
-      setStep("form");
-      setFile(f);
+    const ext = f.name.toLowerCase().split(".").pop() ?? "";
+    if (!["pdf", "doc", "docx"].includes(ext)) {
+      toast.error("Only PDF, DOC, or DOCX files are accepted.");
       return;
     }
     setFile(f);
@@ -1542,7 +1514,7 @@ function AddApplicantPanel({ onClose, onAdded }: { onClose: () => void; onAdded:
         <div className="flex-1 overflow-y-auto">
           {step === "upload" && (
             <div className="p-6 space-y-4">
-              <p className="text-sm text-ink-500 dark:text-ink-400">Upload a resume PDF to auto-fill the form, or skip to fill manually.</p>
+              <p className="text-sm text-ink-500 dark:text-ink-400">Upload a resume to auto-fill the form (PDF, DOC, or DOCX), or skip to fill manually.</p>
               <div
                 onDragOver={e => { e.preventDefault(); setDragging(true); }}
                 onDragLeave={() => setDragging(false)}
@@ -1561,7 +1533,7 @@ function AddApplicantPanel({ onClose, onAdded }: { onClose: () => void; onAdded:
                 </div>
                 <div className="text-center">
                   <p className="text-sm font-bold text-ink-900 dark:text-white">Drop resume here</p>
-                  <p className="text-xs text-ink-400 mt-0.5">PDF preferred for auto-parsing · up to 5 MB</p>
+                  <p className="text-xs text-ink-400 mt-0.5">PDF, DOC, or DOCX · up to 5 MB · PDF auto-parses fields</p>
                 </div>
               </div>
               <div className="flex items-center gap-3">

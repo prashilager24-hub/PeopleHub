@@ -12,6 +12,7 @@ import { uploadToCDN, cdnConfigured } from './cdn.service';
 import { saveLocalUpload } from './localUpload';
 import { createMeetEvent, googleConfigured } from './google.service';
 import pdfParse from 'pdf-parse';
+import mammoth from 'mammoth';
 
 const ALLOWED_EXTS = ['.pdf', '.doc', '.docx'];
 const MAX_SIZE_MB = 5;
@@ -127,40 +128,53 @@ publicApplicationsRouter.post('/', handleUpload('resume'), async (req: Request, 
 // ── Admin router (authenticated, used under the BASE path) ───────────────────
 export const adminApplicationsRouter = Router();
 
-// POST parse-resume — extracts text from uploaded PDF and returns parsed fields
+const EMPTY_PARSE = { fullName: '', email: '', phone: '', totalExperience: '', linkedinUrl: '', currentLocation: '', currentCompany: '', currentDesignation: '', currentCtc: '', expectedCtc: '', noticePeriod: '' };
+
+// POST parse-resume — extracts text from uploaded PDF/DOCX/DOC and returns parsed fields
 adminApplicationsRouter.post('/parse-resume', handleUpload('resume'), async (req: Request, res: Response) => {
   if (!req.file) { res.status(400).json({ success: false, message: 'No file uploaded.' }); return; }
   try {
-    const pdfData = await pdfParse(req.file.buffer);
-    const raw = pdfData.text ?? '';
-
-    // Image-based / scanned PDF — fall back to OCR
+    const ext = path.extname(req.file.originalname).toLowerCase();
+    let finalRaw = '';
     let ocrUsed = false;
-    let finalRaw = raw;
-    if (raw.trim().length < 20) {
-      console.log('[parse-resume] no text layer detected — attempting OCR');
+
+    if (ext === '.docx' || ext === '.doc') {
       try {
-        const ocrText = await ocrPdf(req.file.buffer);
-        if (ocrText.trim().length > 20) {
-          finalRaw = ocrText;
-          ocrUsed = true;
-          console.log('[parse-resume] OCR succeeded, extracted', ocrText.length, 'chars');
-        } else {
-          res.json({
-            success: true,
-            parseWarning: 'This PDF could not be read — it may be encrypted or corrupted. Please fill in the fields manually.',
-            data: { fullName: '', email: '', phone: '', totalExperience: '', linkedinUrl: '', currentLocation: '', currentCompany: '', currentDesignation: '', currentCtc: '', expectedCtc: '', noticePeriod: '' },
-          });
+        const result = await mammoth.extractRawText({ buffer: req.file.buffer });
+        finalRaw = result.value ?? '';
+        console.log('[parse-resume] mammoth extracted', finalRaw.length, 'chars from', ext);
+      } catch (e) {
+        console.error('[parse-resume] mammoth failed:', (e as Error).message);
+        res.json({ success: true, parseWarning: 'Could not read this DOC/DOCX file. Please fill in the fields manually.', data: EMPTY_PARSE });
+        return;
+      }
+      if (finalRaw.trim().length < 20) {
+        res.json({ success: true, parseWarning: 'The document appears to be empty. Please fill in the fields manually.', data: EMPTY_PARSE });
+        return;
+      }
+    } else {
+      const pdfData = await pdfParse(req.file.buffer);
+      const raw = pdfData.text ?? '';
+
+      // Image-based / scanned PDF — fall back to OCR
+      finalRaw = raw;
+      if (raw.trim().length < 20) {
+        console.log('[parse-resume] no text layer detected — attempting OCR');
+        try {
+          const ocrText = await ocrPdf(req.file.buffer);
+          if (ocrText.trim().length > 20) {
+            finalRaw = ocrText;
+            ocrUsed = true;
+            console.log('[parse-resume] OCR succeeded, extracted', ocrText.length, 'chars');
+          } else {
+            res.json({ success: true, parseWarning: 'This PDF could not be read — it may be encrypted or corrupted. Please fill in the fields manually.', data: EMPTY_PARSE });
+            return;
+          }
+        } catch (ocrErr) {
+          console.error('[parse-resume] OCR failed:', (ocrErr as Error).message);
+          res.json({ success: true, parseWarning: 'This PDF appears to be a scanned image and OCR extraction failed. Please fill in the fields manually.', data: EMPTY_PARSE });
           return;
         }
-      } catch (ocrErr) {
-        console.error('[parse-resume] OCR failed:', (ocrErr as Error).message);
-        res.json({
-          success: true,
-          parseWarning: 'This PDF appears to be a scanned image and OCR extraction failed. Please fill in the fields manually.',
-          data: { fullName: '', email: '', phone: '', totalExperience: '', linkedinUrl: '', currentLocation: '', currentCompany: '', currentDesignation: '', currentCtc: '', expectedCtc: '', noticePeriod: '' },
-        });
-        return;
       }
     }
     const text = finalRaw.replace(/\r\n/g, '\n').replace(/\r/g, '\n');

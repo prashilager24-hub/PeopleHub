@@ -33,8 +33,9 @@ function DropZone({ onFile }: { onFile: (f: File) => void }) {
 
   function handle(f: File | null) {
     if (!f) return;
-    if (!f.name.toLowerCase().endsWith(".pdf")) {
-      toast.error("Only PDF files are supported for parsing.");
+    const ext = f.name.toLowerCase().split(".").pop();
+    if (!["pdf", "doc", "docx"].includes(ext ?? "")) {
+      toast.error("Only PDF, DOC, or DOCX files are accepted.");
       return;
     }
     onFile(f);
@@ -52,13 +53,13 @@ function DropZone({ onFile }: { onFile: (f: File) => void }) {
           ? "border-brand-500 bg-brand-50 dark:bg-brand-500/10"
           : "border-ink-200 dark:border-white/15 hover:border-ink-400 dark:hover:border-white/30 bg-ink-50 dark:bg-ink-800"
       )}>
-      <input ref={inputRef} type="file" accept=".pdf" className="hidden" onChange={e => handle(e.target.files?.[0] ?? null)} />
+      <input ref={inputRef} type="file" accept=".pdf,.doc,.docx" className="hidden" onChange={e => handle(e.target.files?.[0] ?? null)} />
       <div className="size-14 rounded-full bg-brand-100 dark:bg-brand-500/20 flex items-center justify-center">
         <Upload className="size-6 text-brand-600 dark:text-brand-400" />
       </div>
       <div className="text-center">
-        <p className="text-sm font-bold text-ink-900 dark:text-white">Drop a resume PDF here</p>
-        <p className="text-xs text-ink-400 mt-1">or click to browse — PDF only, up to 5 MB</p>
+        <p className="text-sm font-bold text-ink-900 dark:text-white">Drop a resume here</p>
+        <p className="text-xs text-ink-400 mt-1">PDF, DOC, or DOCX · up to 5 MB · PDF auto-parses fields</p>
       </div>
     </div>
   );
