@@ -246,42 +246,48 @@ function ResumeViewerFull({ path }: { path?: string | null }) {
     </div>
   );
 
-  if (loading) return (
-    <div className="flex flex-col items-center justify-center h-full gap-3 text-ink-400">
-      <FileText className="size-8 animate-pulse opacity-40" />
-      <p className="text-xs">Loading resume…</p>
-    </div>
-  );
-
-  if (failed) return (
-    <div className="flex flex-col items-center justify-center h-full gap-3 text-ink-400">
-      <FileText className="size-10 opacity-30" />
-      <p className="text-sm">Preview unavailable — use Download.</p>
-    </div>
-  );
-
-  if (isDocx) return (
-    <div ref={containerRef} className="w-full h-full overflow-auto bg-white p-2" />
-  );
-
-  if (isDoc && html !== null) return (
-    <div className="w-full h-full overflow-auto bg-white p-6 prose prose-sm max-w-none" dangerouslySetInnerHTML={{ __html: html }} />
-  );
-
-  if (!isPdf) return (
-    <div className="flex flex-col items-center justify-center h-full gap-3 text-ink-400">
-      <FileText className="size-10 opacity-30" />
-      <p className="text-sm">Preview not available for this file type.</p>
-    </div>
-  );
-
+  // Single return keeps DOCX container always in DOM so containerRef is never null when renderAsync fires
   return (
-    <object data={blobUrl!} type="application/pdf" className="w-full h-full block">
-      <div className="flex flex-col items-center justify-center h-full gap-2 text-ink-400">
-        <p className="text-sm">Cannot preview PDF in this browser.</p>
-        <a href={blobUrl!} target="_blank" rel="noreferrer" className="text-xs underline text-brand-600">Open file</a>
-      </div>
-    </object>
+    <div className="relative w-full h-full">
+      {/* Loading overlay */}
+      {loading && (
+        <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 text-ink-400 z-10">
+          <FileText className="size-8 animate-pulse opacity-40" />
+          <p className="text-xs">Loading resume…</p>
+        </div>
+      )}
+      {/* Failed overlay */}
+      {!loading && failed && (
+        <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 text-ink-400">
+          <FileText className="size-10 opacity-30" />
+          <p className="text-sm">Preview unavailable — use Download.</p>
+        </div>
+      )}
+      {/* DOCX — always mounted so containerRef is available to renderAsync */}
+      <div ref={containerRef} className="w-full h-full overflow-auto bg-white p-2"
+        style={{ display: !isDocx || loading || failed ? "none" : undefined }} />
+      {/* DOC */}
+      {isDoc && !loading && !failed && html !== null && (
+        <div className="w-full h-full overflow-auto bg-white p-6 prose prose-sm max-w-none"
+          dangerouslySetInnerHTML={{ __html: html }} />
+      )}
+      {/* PDF */}
+      {isPdf && !loading && !failed && blobUrl && (
+        <object data={blobUrl} type="application/pdf" className="w-full h-full block">
+          <div className="flex flex-col items-center justify-center h-full gap-2 text-ink-400">
+            <p className="text-sm">Cannot preview PDF in this browser.</p>
+            <a href={blobUrl} target="_blank" rel="noreferrer" className="text-xs underline text-brand-600">Open file</a>
+          </div>
+        </object>
+      )}
+      {/* Unknown format */}
+      {!isPdf && !isDocx && !isDoc && !loading && !failed && (
+        <div className="flex flex-col items-center justify-center h-full gap-3 text-ink-400">
+          <FileText className="size-10 opacity-30" />
+          <p className="text-sm">Preview not available for this file type.</p>
+        </div>
+      )}
+    </div>
   );
 }
 
