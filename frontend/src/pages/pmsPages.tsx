@@ -1,7 +1,7 @@
 import { Navigate } from "react-router-dom";
 
 import { PageTitle } from "@/components/layout/Page";
-import { hasModuleAccess } from "@/lib/permissions";
+import { hasModuleAccess, homePath } from "@/lib/permissions";
 import MonthlyReview from "@/components/pms/MonthlyReview";
 import QuarterlyReview from "@/components/pms/QuarterlyReview";
 import PmsDashboard from "@/components/pms/PmsDashboard";
@@ -21,7 +21,7 @@ const ORDER = [
 /** /pms opens the first PMS page this person can use */
 export function PmsIndex() {
     const first = ORDER.find((o) => hasModuleAccess(o.module));
-    return first ? <Navigate to={first.to} replace /> : <Navigate to="/dashboard" replace />;
+    return first ? <Navigate to={first.to} replace /> : <Navigate to={homePath()} replace />;
 }
 
 const Page = ({ title, subtitle, children }: { title: string; subtitle: string; children: React.ReactNode }) => (

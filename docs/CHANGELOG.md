@@ -125,6 +125,36 @@ Restart both. Then, only if needed, restore the backup from step 1. HRMS has an 
 
 ---
 
+## 2026-12-01 — Landing page follows access; Open Roles buttons follow access
+Summary: people without the PMS Dashboard land on the first page of their own menu; Create Open Role was only shown to role 1.
+### Frontend    – `lib/permissions.ts` `homePath()`: PMS Dashboard, else the first menu page the person may open, else Profile (sign-in, Switch User, logo, No access page, unknown /hub links). `OpenRoles.tsx`: create → Create / deleted roles, update → Edit tab and JD upload, delete → Delete
+### Backend     – none
+### Database    – none
+### Env / config – none
+### Notes       – Open Roles create / update / delete are set in Access Management
+
+---
+
+## 2026-12-01 — Daily Tasks and the old Taskly menu hidden for everyone
+Summary: both are out of the sidebar for every user, Super Admin included.
+### Frontend    – `nav.ts`: `hidden` flag on a page (Daily Tasks); `Sidebar.tsx`: `SHOW_TASKLY = false` hides the Taskly group. Appraisal, Performance Overview, Admin, HR Experience and Support stay in the main menu
+### Backend     – none
+### Database    – none
+### Env / config – none
+### Notes       – only hidden: pages, data and access rights are unchanged. To show again: remove `hidden` / set `SHOW_TASKLY` to true
+
+---
+
+## 2026-12-01 — EPA Review lists active people only; Target & Goals wording
+Summary: found in the Target & Goals / EPA Review walkthroughs.
+### Frontend    – Target & Goals cards: "1 target" / "1 goal"
+### Backend     – `/epa/team` leaves out people whose account is switched off
+### Database    – none
+### Env / config – none
+### Notes       – restart the backend
+
+---
+
 ## 2026-12-01 — module audit in all five roles: access and data fixes
 Summary: PMS Dashboard, PMS, Appraisal, Variable Pay, Access Management and Tasks / Targets / Goals checked as Employee, Manager, HR, Finance Head and Admin; what was broken is fixed.
 ### Frontend

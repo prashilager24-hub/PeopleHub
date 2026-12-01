@@ -11,7 +11,7 @@ export default function AccessDenied({ module }: { module?: string }) {
             <p className="text-sm text-ink-500 dark:text-ink-400">
                 Your account does not have access to this page{module ? ` (${module})` : ""}. Ask an administrator if you need it.
             </p>
-            <Link to={homePath()} className="mt-2 text-xs font-bold uppercase tracking-wide text-brand-600 hover:underline">Back to dashboard</Link>
+            <Link to={homePath()} className="mt-2 text-xs font-bold uppercase tracking-wide text-brand-600 hover:underline">Go to my home page</Link>
         </div>
     );
 }

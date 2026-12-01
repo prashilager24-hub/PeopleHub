@@ -1,4 +1,5 @@
 import { Navigate, Route } from "react-router-dom";
+import { homePath } from "@/lib/permissions";
 import HubShell from "@/peoplehub/HubShell";
 import { ModulePage } from "@/peoplehub/ModulePage";
 import { MODULES, type ModuleId } from "@/peoplehub/modules/registry";
@@ -57,12 +58,15 @@ const CUSTOM: Record<string, React.ReactNode> = {
   "assets/id-card": <IdCard />,
 };
 
+/** Worked out when opened, so it follows the person signed in now */
+const GoHome = () => <Navigate to={homePath()} replace />;
+
 /** The People Hub routes, placed inside the signed-in layout: /hub/<module>/<page> */
 export const peopleHubRoutes = (
   <Route path="/hub" element={<HubShell />}>
-    <Route index element={<Navigate to="/hub/dashboard/pms" replace />} />
+    <Route index element={<GoHome />} />
     {Object.entries(CUSTOM).map(([path, el]) => <Route key={path} path={path} element={el} />)}
     {(Object.keys(MODULES) as ModuleId[]).filter((id) => !(String(id) in CUSTOM)).map((id) => <Route key={String(id)} path={String(id)} element={<ModulePage key={String(id)} id={id} />} />)}
-    <Route path="*" element={<Navigate to="/hub/dashboard/pms" replace />} />
+    <Route path="*" element={<GoHome />} />
   </Route>
 );

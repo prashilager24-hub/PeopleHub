@@ -37,7 +37,7 @@ export async function teamList(v: Viewer) {
      FROM Users u
      LEFT JOIN DepartmentUser du ON du.UserID = u.UserID
      LEFT JOIN Department d ON d.DepartmentID = du.DepartmentID AND d.IsDepartmentArchived = 0
-     WHERE u.IsUserArchived = 0 AND u.UserID <> ? ${ids ? 'AND u.UserID IN (?)' : ''}
+     WHERE u.IsUserArchived = 0 AND u.UserStatus = 1 AND u.UserID <> ? ${ids ? 'AND u.UserID IN (?)' : ''}
      GROUP BY u.UserID, u.UserName ORDER BY u.UserName`, ids ? [v.id, ids] : [v.id]);
   return rows.map((r) => ({ id: Number(r['UserID']), name: String(r['UserName']), subDepartment: r['Subs'] ? String(r['Subs']) : '' }));
 }

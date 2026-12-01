@@ -132,7 +132,7 @@ function JdViewer({ jdPath, roleId, onUpdated, fullHeight }: { jdPath?: string |
               </a>
             </>
           )}
-          {roleId && (
+          {!!roleId && hasModuleAccess("hub_talent_open_roles", "update") && (
             <>
               <input ref={fileRef} type="file" accept=".pdf,.doc,.docx" className="sr-only" onChange={handleReplace} />
               <button onClick={() => fileRef.current?.click()} disabled={uploading}
@@ -178,7 +178,7 @@ function JdViewer({ jdPath, roleId, onUpdated, fullHeight }: { jdPath?: string |
             </a>
           </>
         )}
-        {roleId && (
+        {!!roleId && hasModuleAccess("hub_talent_open_roles", "update") && (
           <>
             <input ref={fileRef} type="file" accept=".pdf,.doc,.docx" className="sr-only" onChange={handleReplace} />
             <button onClick={() => fileRef.current?.click()} disabled={uploading}
@@ -218,8 +218,10 @@ import { Button, toast, cn } from "@/peoplehub/ui";
 import { PageHeader, StatGrid } from "@/peoplehub/blocks/page";
 import { DataTable } from "@/peoplehub/blocks/data-table";
 import { FormDialog } from "@/peoplehub/blocks/form-dialog";
-import { useRole } from "@/peoplehub/lib/role";
+import { hasModuleAccess } from "@/lib/permissions";
 import type { Column, Row, FormConfig } from "@/peoplehub/modules/types";
+
+const ACCESS = "hub_talent_open_roles";
 
 type UserOption = { id: number; name: string };
 const _usersCache: Record<string, UserOption[]> = {};
@@ -517,7 +519,7 @@ function RoleDrawer({ roleData, onClose, onStatusChange, onDeleted, onJdUpdated,
         </div>
 
         {/* Tabs */}
-        <TabBar tabs={ROLE_DRAWER_TABS} active={tab} onChange={setTab} />
+        <TabBar tabs={ROLE_DRAWER_TABS.filter((t) => t.key !== "edit" || hasModuleAccess(ACCESS, "update"))} active={tab} onChange={setTab} />
 
         {/* Body */}
         <div className={cn("flex-1 min-h-0", tab === "details" ? "overflow-hidden flex flex-col" : "overflow-y-auto")}>
@@ -682,7 +684,7 @@ function RoleDrawer({ roleData, onClose, onStatusChange, onDeleted, onJdUpdated,
                 )}
 
                 {/* Delete */}
-                <div className="flex flex-wrap items-center gap-3">
+                <div className={hasModuleAccess(ACCESS, "delete") ? "flex flex-wrap items-center gap-3" : "hidden"}>
                   {!confirmDelete ? (
                     <button onClick={() => setConfirmDelete(true)}
                       className="text-xs font-bold px-4 py-2 border border-rose-400 text-rose-600 dark:text-rose-400 rounded hover:bg-rose-50 dark:hover:bg-rose-500/10 transition-colors">
@@ -760,8 +762,8 @@ function toRow(r: Record<string, unknown>): Row {
 }
 
 export function OpenRoles() {
-  const { role } = useRole();
-  const isAdmin = role === "admin";
+  // Access Management → Open Roles (the server checks the same)
+  const canCreate = hasModuleAccess(ACCESS, "create");
 
   const [allRoleData, setAllRoleData] = useState<RoleData[]>([]);
   const [rows, setRows] = useState<Row[]>([]);
@@ -840,7 +842,7 @@ export function OpenRoles() {
         eyebrow="Talent"
         title="Open Roles"
         description="All active job openings posted by the talent team."
-        actions={isAdmin ? (
+        actions={canCreate ? (
           <Button onClick={() => setCreateOpen(true)}>
             <Plus />
             Create Open Role
@@ -869,8 +871,8 @@ export function OpenRoles() {
             rowButton={{ label: "View", onClick: r => setSelectedRole(allRoleData.find(d => String(d.id) === String(r.id)) ?? null) }}
           />
 
-          {/* ── Deleted Roles (admin only) ── */}
-          {isAdmin && (
+          {/* ── Deleted Roles (restoring needs create) ── */}
+          {canCreate && (
             <div className="space-y-3">
               <button
                 onClick={() => setShowDeleted(v => !v)}
@@ -934,7 +936,7 @@ export function OpenRoles() {
       {/* ── Activity Log view ── */}
       {pageView === "activity" && <PageActivityLog />}
 
-      {isAdmin && (
+      {canCreate && (
         <FormDialog
           config={CREATE_FORM}
           open={createOpen}

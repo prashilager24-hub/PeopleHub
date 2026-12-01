@@ -641,8 +641,8 @@ function TargetGoalsList() {
 
   const latest = all[0]?.date;
   const stats = [
-    { label: "Target entries", value: targets.length.toLocaleString("en-IN"), hint: `${new Set(targets.map((r) => r.targetName)).size} targets`, icon: Target },
-    { label: "Goal entries", value: goals.length.toLocaleString("en-IN"), hint: `${new Set(goals.map((r) => r.goalName)).size} goals`, icon: Flag },
+    { label: "Target entries", value: targets.length.toLocaleString("en-IN"), hint: ((n) => `${n} ${n === 1 ? "target" : "targets"}`)(new Set(targets.map((r) => r.targetName)).size), icon: Target },
+    { label: "Goal entries", value: goals.length.toLocaleString("en-IN"), hint: ((n) => `${n} ${n === 1 ? "goal" : "goals"}`)(new Set(goals.map((r) => r.goalName)).size), icon: Flag },
     isEmployee
       ? { label: "Sub departments", value: String(new Set(all.map((r) => r.subDepartment)).size), hint: "with entries", icon: Users }
       : { label: "People", value: String(new Set(all.map((r) => r.associate)).size), hint: "with entries", icon: Users },

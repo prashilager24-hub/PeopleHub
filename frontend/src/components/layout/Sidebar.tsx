@@ -152,6 +152,9 @@ export const MENU: MenuItem[] = [
   },
 ];
 
+/** The old Taskly menu group: hidden for everyone, Super Admin included (its pages still work by their link) */
+const SHOW_TASKLY = false;
+
 const norm = (path: string) => path.replace(/^\/+|\/+$/g, "").toLowerCase();
 
 /** People Hub modules beside Taskly (screens under /hub), in the menu's shape; each page is its own Access Management module */
@@ -160,7 +163,7 @@ export const HUB_MENU: MenuItem[] = HUB_NAV.map((m) => ({
   label: m.title,
   href: m.children ? `hub:${m.title}` : norm(m.href!),
   module: m.children ? hubGroupAccess(m.title) : hubPageAccess(m.href!),
-  children: m.children?.map((c) => ({ icon: m.icon, label: c.title, href: norm(c.href), module: hubPageAccess(c.href), hold: c.hold })),
+  children: m.children?.filter((c) => !c.hidden).map((c) => ({ icon: m.icon, label: c.title, href: norm(c.href), module: hubPageAccess(c.href), hold: c.hold })),
 }));
 
 // Pages reached from inside other pages, not from the menu
@@ -276,7 +279,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, toggleSidebar, current
   const AT_END = ["admin", "hr-experience", "support"];
   const MOVED = [APPRAISAL, ...AT_END];
   const perfReport = seesAll ? menu.flatMap((m) => m.children ?? []).find((c) => c.href === PERF_REPORT) : undefined;
-  const tasklyMenu = menu
+  const tasklyMenu = !SHOW_TASKLY ? [] : menu
     .filter((item) => !MOVED.includes(item.href))
     .map((item) => (item.children ? { ...item, children: item.children.filter((c) => c.href !== PERF_REPORT) } : item))
     .filter((item) => !item.children || item.children.length > 0);
@@ -387,7 +390,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, toggleSidebar, current
           <ul className="space-y-0.5">
             {mainMenu.map((item) => renderItem(item, mainMenu))}
           </ul>
-          <div className="mt-0.5">
+          {SHOW_TASKLY && <div className="mt-0.5">
           {/* Taskly (every existing menu group) sits last, below the People Hub modules */}
           <button type="button" onClick={() => setTasklyOpen((v) => !v)} aria-expanded={tasklyOpen}
             className={itemClass(!tasklyOpen && tasklyActive)}>
@@ -401,7 +404,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, toggleSidebar, current
             {tasklyMenu.map((item) => renderItem(item, tasklyMenu))}
           </ul>
           </div>
-          </div>
+          </div>}
         </nav>
 
         {/* Signed-in user */}
