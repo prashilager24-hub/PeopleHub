@@ -14,6 +14,10 @@ function JdViewer({ jdPath, roleId, onUpdated, fullHeight }: { jdPath?: string |
 
   const fileUrl = jdPath ? (jdPath.startsWith("http") ? jdPath : `${FILES_BASE}${jdPath}`) : null;
   const isPdf = !!fileUrl && fileUrl.toLowerCase().includes(".pdf");
+  const isDoc = !!fileUrl && !isPdf && (fileUrl.toLowerCase().includes(".doc") || fileUrl.toLowerCase().includes(".docx"));
+  // Microsoft Office Online needs an absolute public URL
+  const absoluteUrl = fileUrl ? (fileUrl.startsWith("http") ? fileUrl : `${window.location.origin}${fileUrl}`) : null;
+  const docViewerSrc = isDoc && absoluteUrl ? `https://view.officeapps.live.com/op/embed.aspx?src=${encodeURIComponent(absoluteUrl)}` : null;
 
   useEffect(() => {
     setBlobUrl(null);
@@ -91,7 +95,10 @@ function JdViewer({ jdPath, roleId, onUpdated, fullHeight }: { jdPath?: string |
         {fileUrl && isPdf && !loading && failed && (
           <div className="flex h-full items-center justify-center text-xs text-ink-400">Preview unavailable — use Download or Open.</div>
         )}
-        {fileUrl && !isPdf && (
+        {fileUrl && isDoc && docViewerSrc && (
+          <iframe src={docViewerSrc} className="w-full h-full border-0" title="Document Preview" />
+        )}
+        {fileUrl && isDoc && !docViewerSrc && (
           <div className="flex h-full items-center justify-center text-xs text-ink-400 gap-1.5"><FileText className="size-3.5" /> DOC/DOCX — use Download to view.</div>
         )}
         {!fileUrl && (
@@ -139,7 +146,12 @@ function JdViewer({ jdPath, roleId, onUpdated, fullHeight }: { jdPath?: string |
       {fileUrl && isPdf && !loading && failed && (
         <p className="text-xs text-ink-400">Preview unavailable — use Download or Open above.</p>
       )}
-      {fileUrl && !isPdf && (
+      {fileUrl && isDoc && docViewerSrc && (
+        <div className="border border-ink-200 dark:border-white/10 rounded overflow-hidden" style={{ height: 500 }}>
+          <iframe src={docViewerSrc} className="w-full h-full border-0" title="Document Preview" />
+        </div>
+      )}
+      {fileUrl && isDoc && !docViewerSrc && (
         <p className="text-xs text-ink-400 flex items-center gap-1.5"><FileText className="size-3.5" /> DOC/DOCX — use Download to view.</p>
       )}
       {!fileUrl && !roleId && (
