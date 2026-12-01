@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState, useCallback } from "react";
 import axios from "axios";
 import { CalendarDays, Clock, Users, Ticket, FileText, ExternalLink, Mail, Phone, Briefcase, MapPin, Link2, Download, X, Activity, CalendarCheck, Upload, Loader2, UserPlus, CheckCircle2, AlertCircle, Files } from "lucide-react";
+import { renderAsync } from "docx-preview";
+import mammoth from "mammoth";
 import { toast, cn, NativeSelect } from "@/peoplehub/ui";
 import { PageHeader, StatGrid } from "@/peoplehub/blocks/page";
 import { DataTable } from "@/peoplehub/blocks/data-table";
@@ -190,20 +192,51 @@ function ResumeViewer({ path }: { path?: string | null }) {
 
 function ResumeViewerFull({ path }: { path?: string | null }) {
   const [blobUrl, setBlobUrl] = useState<string | null>(null);
+  const [html, setHtml] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState(false);
+  const containerRef = useRef<HTMLDivElement>(null);
   const fileUrl = path ? (path.startsWith("http") ? path : `${FILES_BASE}${path}`) : null;
-  const isPdf = path ? path.toLowerCase().endsWith(".pdf") : false;
+  const ext = path ? path.toLowerCase().split(".").pop() ?? "" : "";
+  const isPdf = ext === "pdf";
+  const isDocx = ext === "docx";
+  const isDoc = ext === "doc";
 
   useEffect(() => {
-    if (!fileUrl || !isPdf) return;
-    setBlobUrl(null); setFailed(false);
+    if (!fileUrl) return;
+    setBlobUrl(null); setHtml(null); setFailed(false);
     setLoading(true);
-    fetch(fileUrl)
-      .then(r => { if (!r.ok) throw new Error(); return r.blob(); })
-      .then(b => setBlobUrl(URL.createObjectURL(b)))
-      .catch(() => setFailed(true))
-      .finally(() => setLoading(false));
+    if (isPdf) {
+      fetch(fileUrl)
+        .then(r => { if (!r.ok) throw new Error(); return r.blob(); })
+        .then(b => setBlobUrl(URL.createObjectURL(b)))
+        .catch(() => setFailed(true))
+        .finally(() => setLoading(false));
+    } else if (isDocx) {
+      const timer = setTimeout(() => {
+        fetch(fileUrl)
+          .then(r => { if (!r.ok) throw new Error(); return r.arrayBuffer(); })
+          .then(async buf => {
+            const el = containerRef.current; if (!el) return;
+            el.innerHTML = "";
+            await renderAsync(buf, el, undefined, { className: "docx-preview-wrap", inWrapper: true });
+            setLoading(false);
+          })
+          .catch(() => { setFailed(true); setLoading(false); });
+      }, 0);
+      return () => clearTimeout(timer);
+    } else if (isDoc) {
+      fetch(fileUrl)
+        .then(r => { if (!r.ok) throw new Error(); return r.arrayBuffer(); })
+        .then(async buf => {
+          const result = await mammoth.convertToHtml({ arrayBuffer: buf });
+          setHtml(result.value);
+          setLoading(false);
+        })
+        .catch(() => { setFailed(true); setLoading(false); });
+    } else {
+      setLoading(false);
+    }
   }, [fileUrl]);
 
   if (!fileUrl) return (
@@ -220,10 +253,25 @@ function ResumeViewerFull({ path }: { path?: string | null }) {
     </div>
   );
 
-  if (!isPdf || failed) return (
+  if (failed) return (
     <div className="flex flex-col items-center justify-center h-full gap-3 text-ink-400">
       <FileText className="size-10 opacity-30" />
-      <p className="text-sm">{failed ? "Preview unavailable" : "DOC/DOCX — download to view"}</p>
+      <p className="text-sm">Preview unavailable — use Download.</p>
+    </div>
+  );
+
+  if (isDocx) return (
+    <div ref={containerRef} className="w-full h-full overflow-auto bg-white p-2" />
+  );
+
+  if (isDoc && html !== null) return (
+    <div className="w-full h-full overflow-auto bg-white p-6 prose prose-sm max-w-none" dangerouslySetInnerHTML={{ __html: html }} />
+  );
+
+  if (!isPdf) return (
+    <div className="flex flex-col items-center justify-center h-full gap-3 text-ink-400">
+      <FileText className="size-10 opacity-30" />
+      <p className="text-sm">Preview not available for this file type.</p>
     </div>
   );
 
