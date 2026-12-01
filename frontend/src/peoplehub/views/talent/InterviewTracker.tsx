@@ -1409,6 +1409,7 @@ function BulkUploadPanel({ onClose, onAdded }: { onClose: () => void; onAdded: (
 
 function AddApplicantPanel({ onClose, onAdded }: { onClose: () => void; onAdded: () => void }) {
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const formFileInputRef = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
   const [parsing, setParsing] = useState(false);
   const [step, setStep] = useState<"upload" | "form">("upload");
@@ -1618,16 +1619,18 @@ function AddApplicantPanel({ onClose, onAdded }: { onClose: () => void; onAdded:
               {/* Resume upload (if not yet uploaded) */}
               {!file && (
                 <div className="space-y-2">
-                  <p className="text-xs font-bold uppercase tracking-widest text-ink-400 border-b border-ink-100 dark:border-white/[0.06] pb-2">Resume <span className="normal-case font-normal text-ink-400">(optional)</span></p>
+                  <p className="text-xs font-bold uppercase tracking-widest text-ink-400 border-b border-ink-100 dark:border-white/[0.06] pb-2">Resume</p>
                   <div
                     onDragOver={e => { e.preventDefault(); setDragging(true); }}
                     onDragLeave={() => setDragging(false)}
                     onDrop={e => { e.preventDefault(); setDragging(false); const f = e.dataTransfer.files[0]; if (f) handleFile(f); }}
-                    onClick={() => fileInputRef.current?.click()}
+                    onClick={() => formFileInputRef.current?.click()}
                     className={cn(
                       "border-2 border-dashed rounded-lg cursor-pointer transition-all px-6 py-6 flex items-center gap-4 select-none",
                       dragging ? "border-brand-500 bg-brand-50 dark:bg-brand-500/10" : "border-ink-200 dark:border-white/15 hover:border-ink-400 dark:hover:border-white/30 bg-white dark:bg-ink-800"
                     )}>
+                    <input ref={formFileInputRef} type="file" accept=".pdf,.doc,.docx" className="hidden"
+                      onChange={e => { const f = e.target.files?.[0]; if (f) handleFile(f); e.target.value = ""; }} />
                     <Upload className="size-5 text-brand-500 shrink-0" />
                     <div>
                       <p className="text-sm font-semibold text-ink-700 dark:text-ink-200">Drop resume to auto-fill</p>
