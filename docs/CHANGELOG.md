@@ -64,6 +64,7 @@ npm run db:migrate         # migrate.ts now lives in src/database/ (the npm scri
 | `051_geo_location` | Geo location: location / device time / clock drift columns on `AuthEvent` and `UserSession` |
 | `052_geo_place_names` | Place names for locations ("Bengaluru, KA, India"): `GeoPlace` cache, `PlaceName` columns |
 | `053_ip_places` | IP address locations ("Bengaluru, KA, India · ACT Fibernet"): `IpPlace` cache |
+| `053_application_preferred_location_github` | Talent: preferred location and GitHub link on applications |
 | `054_real_network` | "Connected from" behind a VPN: browser network IP (`NetworkIP`), IP time zone (`IpPlace.TimeZone`) |
 | `045_fix_round_status_enum`, `048_open_roles_revoke_softdelete` | Talent; 045 moved here from `src/config/migrations`, 048 now runs on MySQL 8 and MariaDB |
 | `055_manager_lead_change_requests` | Appraisal → Change Requests for Managers and Leads (they already allocate) |
@@ -144,8 +145,8 @@ Summary: PMS Dashboard, PMS, Appraisal, Variable Pay, Access Management and Task
 - Figures refresh after every saved entry, also when two people save at the same moment (`refreshDailyEfficiency`).
 - Removed unused, unguarded endpoints: `/departmentTasks/work/*`, `/departmentTasks/leave/*`, `/departmentGoals/data/*`, `/departmentGoals/pms*`.
 ### Database    – `npm run db:migrate` (055, 056; the two Talent migrations above)
-### Env / config – none
-### Notes       – restart the backend. `src/scripts/appraisalFlowCheck.ts` brought up to date with per-page access.
+### Env / config – `npm install` in both folders (Talent: `mammoth` for DOCX preview)
+### Notes       – restart backend and frontend. Includes the Talent commits of 2026-12-01 (apply form fields, DOC/DOCX preview). `src/scripts/appraisalFlowCheck.ts` brought up to date with per-page access.
 
 ---
 
