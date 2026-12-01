@@ -29,6 +29,11 @@ const EnvSchema = z.object({
   // Nominatim asks every app to identify itself; set your own name / contact here
   GEOCODE_USER_AGENT: z.string().default('geo-lookup/1.0'),
 
+  // Where an IP address is ("Bengaluru, KA, India · ACT Fibernet"), looked up once per IP and cached 30 days in IpPlace.
+  // {ip} is replaced. Default ipapi.co (free tier: 1,000 lookups a day). IPGEO_ENABLED=false turns it off.
+  IPGEO_ENABLED: z.enum(['true', 'false']).default('true').transform((v) => v === 'true'),
+  IPGEO_URL: z.string().default('https://ipapi.co/{ip}/json/'),
+
   // CDN (BlazingCDN Swift)
   CDN_AUTH_URL: z.string().default('https://cdn15359691.blazingcdn.net/auth/v1.0'),
   CDN_USERNAME: z.string().optional(),

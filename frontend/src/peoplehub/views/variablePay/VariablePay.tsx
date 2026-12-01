@@ -37,6 +37,7 @@ const inr = (v: number | null | undefined) => (v == null ? "—" : `₹${Math.ro
 const pct = (v: number | null | undefined) => (v == null ? "—" : `${v.toFixed(2)}%`);
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const day = (d: string | null) => (d ? `${d.slice(8, 10)} ${MON[Number(d.slice(5, 7)) - 1]} ${d.slice(0, 4)}` : "—");
+const appeals = (n: number) => `${n} ${n === 1 ? "appeal" : "appeals"}`;
 const when = (d: string) => new Date(d).toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
 const todayIso = () => { const t = new Date(); return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, "0")}-${String(t.getDate()).padStart(2, "0")}`; };
 const slabText = (s: Slab) => `${s.from}% – ${s.to == null ? "above" : `${s.to}%`}`;
@@ -606,10 +607,10 @@ export function FinanceVariablePay() {
       {d && (
         <>
           <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
-            <Stat label="Appealed" value={inr(sum(rows, (r) => r.computedAmount))} hint={`${rows.length} appeals`} icon={Send} />
-            <Stat label="Waiting for approval" value={inr(sum(waiting, (r) => r.proposedAmount))} hint={`${waiting.length} appeals`} icon={Layers} />
-            <Stat label="Approved" value={inr(sum(approvedOrPaid, (r) => r.finalAmount))} hint={`${approvedOrPaid.length} appeals`} icon={CheckCircle2} />
-            <Stat label="Paid" value={inr(sum(paid, (r) => r.finalAmount))} hint={`${paid.length} appeals`} icon={Wallet} />
+            <Stat label="Appealed" value={inr(sum(rows, (r) => r.computedAmount))} hint={appeals(rows.length)} icon={Send} />
+            <Stat label="Waiting for approval" value={inr(sum(waiting, (r) => r.proposedAmount))} hint={appeals(waiting.length)} icon={Layers} />
+            <Stat label="Approved" value={inr(sum(approvedOrPaid, (r) => r.finalAmount))} hint={appeals(approvedOrPaid.length)} icon={CheckCircle2} />
+            <Stat label="Paid" value={inr(sum(paid, (r) => r.finalAmount))} hint={appeals(paid.length)} icon={Wallet} />
           </div>
 
           <Card className="p-5">
@@ -640,7 +641,7 @@ export function FinanceVariablePay() {
           {/* last finished period for everyone, appealed or not */}
           <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
             <Stat label="Calculated payout (all eligible)" value={inr(everyone.filter((p) => p.eligible).reduce((a, p) => a + (p.expected ?? 0), 0))} hint={`${everyone.filter((p) => p.eligible).length} eligible employees, before any appeal`} icon={CheckCircle2} />
-            <Stat label="Eligible, not appealed yet" value={inr(everyone.filter((p) => p.eligible && p.lastStatus === "NOT_APPEALED").reduce((a, p) => a + (p.expected ?? 0), 0))} hint={`${everyone.filter((p) => p.eligible && p.lastStatus === "NOT_APPEALED").length} employees still to appeal`} icon={Send} />
+            <Stat label="Eligible, not appealed yet" value={inr(everyone.filter((p) => p.eligible && p.lastStatus === "NOT_APPEALED").reduce((a, p) => a + (p.expected ?? 0), 0))} hint={`${everyone.filter((p) => p.eligible && p.lastStatus === "NOT_APPEALED").length} still to appeal`} icon={Send} />
             <Stat label="Not eligible" value={String(everyone.filter((p) => !p.eligible && p.setUp).length)} hint="score below the minimum or no entries" icon={XCircle} />
             <Stat label="Not set up" value={String(everyone.filter((p) => !p.setUp).length)} hint="no CTC: HR adds it" icon={AlertTriangle} />
           </div>
@@ -677,20 +678,20 @@ export function FinanceVariablePay() {
                   <Card key={dname} className="p-5">
                     <div className="mb-3 flex flex-wrap items-center gap-3">
                       <h2 className="text-sm font-bold uppercase tracking-wide text-ink-900 dark:text-white">{dname}</h2>
-                      <span className="text-xs text-ink-500">{list.length} appeals · appealed {inr(sum(list, (r) => r.computedAmount))} · paid {inr(sum(list.filter((r) => r.status === "PAID"), (r) => r.finalAmount))}</span>
+                      <span className="text-xs text-ink-500">{appeals(list.length)} · appealed {inr(sum(list, (r) => r.computedAmount))} · paid {inr(sum(list.filter((r) => r.status === "PAID"), (r) => r.finalAmount))}</span>
                       {selectable.length > 0 && <button type="button" className="ml-auto text-xs font-semibold text-brand-600 hover:underline" onClick={() => setPicked((s) => { const n = new Set(s); for (const r of selectable) { if (all) n.delete(r.id); else n.add(r.id); } return n; })}>{all ? "Unselect department" : "Select department"}</button>}
                     </div>
                     <div className="overflow-x-auto border border-ink-200 dark:border-white/10">
                       <table className="w-full text-sm">
                         <thead className="bg-ink-50 dark:bg-ink-800"><tr className="text-left">
-                          {["", "Employee", "Period", "PMS score", "Payout %", "Target", "Appealed", "Approved", "Status", ""].map((h, i) => <th key={i} className="whitespace-nowrap px-3 py-2.5">{h}</th>)}
+                          {["", "Employee", "Period", "PMS score", "Payout %", "Target", "Appealed", "Approved", "Status"].map((h, i) => <th key={i} className="whitespace-nowrap px-3 py-2.5">{h}</th>)}
                         </tr></thead>
                         <tbody>
                           {list.map((r) => (
                             <tr key={r.id} className="border-t border-ink-100 align-top dark:border-white/5">
                               <td className="px-3 py-2"><Checkbox size="sm" aria-label={`Select ${r.name}`} isSelected={picked.has(r.id)} isDisabled={r.status !== "WITH_FINANCE" && r.status !== "APPROVED"} onValueChange={() => toggle(r.id)} /></td>
                               <td className="px-3 py-2"><b>{r.name}</b>{r.note && <p className="max-w-[260px] text-xs text-ink-500">“{r.note}”</p>}<div className="mt-1"><History r={r} /></div></td>
-                              <td className="whitespace-nowrap px-3 py-2">{r.periodLabel}</td>
+                              <td className="px-3 py-2" title={r.periodLabel}>{shortLabel(r.periodLabel)}</td>
                               <td className="px-3 py-2 tabular-nums">{pct(r.score)}</td>
                               <td className="px-3 py-2 tabular-nums">{r.slabPct}%</td>
                               <td className="px-3 py-2 tabular-nums">{inr(r.targetAmount)}</td>
@@ -700,8 +701,7 @@ export function FinanceVariablePay() {
                                   ? <input type="number" min={0} aria-label={`Amount for ${r.name}`} className="h-8 w-28 border border-ink-200 bg-white px-2 text-right text-sm font-semibold tabular-nums focus:border-brand-500 focus:outline-none dark:border-white/10 dark:bg-ink-900" value={amount[r.id] ?? String(r.proposedAmount)} onChange={(e) => setAmount((a) => ({ ...a, [r.id]: e.target.value }))} />
                                   : <span className="font-semibold tabular-nums">{inr(r.finalAmount)}</span>}
                               </td>
-                              <td className="px-3 py-2"><StatusChip s={r.status} />{r.paidOn && <p className="mt-1 text-xs text-ink-500">paid {day(r.paidOn)}</p>}</td>
-                              <td className="px-3 py-2">{r.status === "WITH_FINANCE" && <Button size="sm" variant="light" startContent={<CornerUpLeft size={13} />} onPress={() => { setReturning(r); setReturnNote(""); }}>Send back</Button>}</td>
+                              <td className="px-3 py-2"><StatusChip s={r.status} />{r.paidOn && <p className="mt-1 text-xs text-ink-500">paid {day(r.paidOn)}</p>}{r.status === "WITH_FINANCE" && <Button size="sm" variant="light" startContent={<CornerUpLeft size={13} />} onPress={() => { setReturning(r); setReturnNote(""); }}>Send back</Button>}</td>
                             </tr>
                           ))}
                         </tbody>
@@ -831,7 +831,7 @@ export function PolicyModal({ open, onClose }: { open: boolean; onClose: () => v
               <p>Your yearly variable pay is your annual CTC × the variable % for your level: {Object.entries(d.levels).map(([k, v]) => `${LEVEL_NAME[k] ?? k} ${v}%`).join(", ")}. Half of it is for each half year. HR can set a different amount for a person.</p>
 
               <H n={4}>Your PMS score</H>
-              <p>The same score as your PMS Dashboard. Goal % and Target % average each goal and target first, so every one counts the same. The score is Goal %<sup>w</sup> × Target %<sup>1−w</sup>, where w is 70% when Goal % is ahead of Target %, otherwise 50%. Each side counts as at least 5% and at most 150%. Your manager can move the weighting by up to 5% for the year, with a reason.</p>
+              <p>The same score as your PMS Dashboard. Goal % and Target % average each goal and target first, so every one counts the same. The score is Goal %<sup>w</sup> × Target %<sup>1−w</sup>, where w is 70% when Goal % is ahead of Target %, otherwise 50%. Each side counts as at least 5% and at most 150%.</p>
 
               <H n={5}>Payout slabs</H>
               <table className="w-full border border-ink-300 text-xs">

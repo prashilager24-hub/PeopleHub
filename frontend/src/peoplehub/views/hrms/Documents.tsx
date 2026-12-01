@@ -6,7 +6,7 @@
 import { useMemo, useState } from "react";
 import axios from "axios";
 import { Building2, FileText, FolderOpen, Plus, Trash2, Upload, Users } from "lucide-react";
-import { Button, Card, Input, Modal, ModalBody, ModalContent, ModalFooter, ModalHeader, Select, SelectItem, Spinner, Tab, Tabs } from "@/components/ui";
+import { BackButton, Button, Card, Input, Modal, ModalBody, ModalContent, ModalFooter, ModalHeader, Select, SelectItem, Spinner, Tab, Tabs } from "@/components/ui";
 import { BASE, Empty, FileLink, FilePicker, Header, PersonPicker, day, fail, ok, sizeText, useLoad, usePeople } from "./common";
 import { DocChecklist } from "./Onboarding";
 
@@ -34,7 +34,7 @@ export default function DocumentsPage() {
                 {d.hr && (
                   <div className="flex flex-wrap items-end gap-3 border-b border-ink-200 pb-4 dark:border-white/10">
                     <PersonPicker people={people} value={userId} onChange={setUserId} className="max-w-md" label="HR: open someone's documents" />
-                    {userId && <Button variant="light" onPress={() => setUserId(null)}>Back to mine</Button>}
+                    {userId && <BackButton onPress={() => setUserId(null)}>Back to mine</BackButton>}
                   </div>
                 )}
                 <Employee d={d} onChanged={load} />

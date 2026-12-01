@@ -160,6 +160,14 @@ export async function bulkWork(input: WorkAndGoalInput): Promise<{ httpStatus: n
   return { httpStatus: 200, body: 'Saved' };
 }
 
+/** Whose work / goal entries these are (entries that do not exist are left out; the update then says so) */
+export async function ownersOf(workIds: (number | null | undefined)[], goalIds: (number | null | undefined)[]): Promise<number[]> {
+  const w = workIds.filter((x): x is number => x != null), g = goalIds.filter((x): x is number => x != null);
+  const [a] = w.length ? await pool.query<mysql.RowDataPacket[]>('SELECT DISTINCT UserID FROM UserWorkData WHERE DailyTaskLogID IN (?)', [w]) : [[]];
+  const [b] = g.length ? await pool.query<mysql.RowDataPacket[]>('SELECT DISTINCT UserID FROM UserGoalData WHERE UserGoalDataID IN (?)', [g]) : [[]];
+  return [...new Set([...a, ...b].map((r) => Number(r['UserID'])))];
+}
+
 // ── Update ───────────────────────────────────────────────────────────────────
 
 /** PATCH /form/bulkUpdate — rows are matched by id; editing clears any EL rejection comment */

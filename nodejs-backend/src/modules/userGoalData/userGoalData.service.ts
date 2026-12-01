@@ -1,4 +1,5 @@
 import { pool } from '../../config/db';
+import { AppError } from '../../utils/AppError';
 import type mysql from 'mysql2/promise';
 import { toBool, toLocalDateTime, toNum } from '../../utils/javaCompat';
 import { computeRollup } from '../reports/dashboardRollup';
@@ -247,21 +248,28 @@ function parseJson(raw: unknown) {
   try { const v = JSON.parse(String(raw)); return v && typeof v === 'object' ? v : null; } catch { return null; }
 }
 
+/** PUT /userGoalData/revised-goal — stored as JSON like the revised target; only an approved value counts */
 export async function updateRevisedGoal(
-  input: { UserGoalDataID: number; RevisedGoal: number; Reason?: string },
-  _currentUserId?: number,
+  input: { userGoalDataID: number; action: 'ENTER' | 'APPROVE' | 'REJECT'; revisedGoal?: { value?: number | null; comment?: string | null } | null },
+  actor: number,
 ) {
-  await pool.execute(
-    'UPDATE UserGoalData SET RevisedGoal = ? WHERE UserGoalDataID = ?',
-    [input.RevisedGoal, input.UserGoalDataID],
-  );
-  const [[row]] = await pool.execute<mysql.RowDataPacket[]>(
-    `SELECT gd.*, g.GoalName FROM UserGoalData gd
-     LEFT JOIN DepartmentGoal g ON g.GoalID = gd.GoalID
-     WHERE gd.UserGoalDataID = ?`,
-    [input.UserGoalDataID],
-  );
-  return row;
+  const [[row]] = await pool.execute<mysql.RowDataPacket[]>('SELECT RevisedGoal FROM UserGoalData WHERE UserGoalDataID = ?', [input.userGoalDataID]);
+  if (!row) throw AppError.notFound('Goal entry not found');
+  const d = new Date();
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const now = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+  const old = parseJson(row['RevisedGoal']) as Record<string, unknown> | null;
+  const empty = { value: null, enteredBy: null, enteredAt: null, elApproved: null, approvedBy: null, approvedAt: null, comment: null };
+  let next: Record<string, unknown>;
+  if (input.action === 'ENTER') {
+    // a new value waits for approval again
+    next = { ...empty, value: input.revisedGoal!.value, enteredBy: actor, enteredAt: now, comment: input.revisedGoal?.comment ?? null };
+  } else {
+    if (old?.['value'] == null) throw AppError.badRequest('There is no revised value to decide on');
+    next = { ...empty, ...old, elApproved: input.action === 'APPROVE', approvedBy: actor, approvedAt: now };
+  }
+  await pool.execute('UPDATE UserGoalData SET RevisedGoal = ?, ModifiedAt = NOW() WHERE UserGoalDataID = ?', [JSON.stringify(next), input.userGoalDataID]);
+  return { userGoalDataID: input.userGoalDataID, revisedGoal: next };
 }
 
 export async function getReviewStatus(filter: {

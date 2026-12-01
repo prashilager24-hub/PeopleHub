@@ -5,7 +5,7 @@ import { env } from '../../config/env';
 import { logger } from '../../config/logger';
 import { sendMail } from '../../utils/mailer';
 import { AppError } from '../../utils/AppError';
-import { geoValues, type Geo } from './geo';
+import { geoValues, networkIpOf, type Geo } from './geo';
 import { queuePlaces } from './geocode';
 
 // Sessions, emailed one-time codes and the sign-in audit trail (requirements AUTH-01 – AUTH-10).
@@ -35,9 +35,9 @@ export async function logAuthEvent(
 ) {
   try {
     await pool.execute(
-      `INSERT INTO AuthEvent (UserID, Email, Event, SessionID, IPAddress, UserAgent, Latitude, Longitude, AccuracyM, ClientTime, ClientTimeZone, ClockSkewSec)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [who.userId ?? null, who.email ?? null, event, sessionId ?? null, client.ip ?? null, client.userAgent?.slice(0, 255) ?? null, ...geoValues(client.geo)],
+      `INSERT INTO AuthEvent (UserID, Email, Event, SessionID, IPAddress, UserAgent, Latitude, Longitude, AccuracyM, ClientTime, ClientTimeZone, ClockSkewSec, NetworkIP)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [who.userId ?? null, who.email ?? null, event, sessionId ?? null, client.ip ?? null, client.userAgent?.slice(0, 255) ?? null, ...geoValues(client.geo), networkIpOf(client.geo)],
     );
     // the place name ("Bengaluru, KA, India") is looked up afterwards and written into the row
     if (client.geo) queuePlaces([{ lat: client.geo.latitude, lng: client.geo.longitude }]);
@@ -180,10 +180,10 @@ export async function startSession(userId: number, keepSignedIn: boolean, client
   await pool.execute(
     `INSERT INTO UserSession (SessionID, UserID, KeepSignedIn, UserAgent, IPAddress, ExpiresAt,
        Latitude, Longitude, AccuracyM, ClientTime, ClientTimeZone,
-       LastSeenAt, LastIP, LastLatitude, LastLongitude, LastAccuracyM, LastClientTime, LastClientTimeZone, LastClockSkewSec)
-     VALUES (?, ?, ?, ?, ?, NOW() + INTERVAL ? HOUR, ?, ?, ?, ?, ?, NOW(), ?, ?, ?, ?, ?, ?, ?)`,
+       LastSeenAt, LastIP, LastLatitude, LastLongitude, LastAccuracyM, LastClientTime, LastClientTimeZone, LastClockSkewSec, NetworkIP, LastNetworkIP)
+     VALUES (?, ?, ?, ?, ?, NOW() + INTERVAL ? HOUR, ?, ?, ?, ?, ?, NOW(), ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [sessionId, userId, keepSignedIn ? 1 : 0, client.userAgent?.slice(0, 255) ?? null, client.ip ?? null, lifetimeHours,
-      ...geoValues(client.geo).slice(0, 5), client.ip ?? null, ...geoValues(client.geo)],
+      ...geoValues(client.geo).slice(0, 5), client.ip ?? null, ...geoValues(client.geo), networkIpOf(client.geo), networkIpOf(client.geo)],
   );
   return { sessionId, expiresInSeconds };
 }

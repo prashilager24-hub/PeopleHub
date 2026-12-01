@@ -3,7 +3,7 @@ import axios from "axios";
 import { LogOut, MapPin } from "lucide-react";
 import { Button } from "@/components/ui";
 import { LocationHelp } from "@/components/auth/LocationHelp";
-import { GeoError, getLocation, watchPermission, type GeoProblem } from "@/lib/geo";
+import { GeoError, getLocationWithNetwork, watchPermission, type GeoProblem } from "@/lib/geo";
 
 /**
  * While signed in: reports the browser location every 5 minutes (and when the tab comes back into view) to
@@ -24,7 +24,7 @@ export default function LocationGuard() {
     last.current = Date.now();
     setBusy(true);
     try {
-      const location = await getLocation({ maxAgeMs: 30000 });
+      const location = await getLocationWithNetwork({ maxAgeMs: 30000 });
       setProblem(null);
       axios.post(PING, { location }).catch(() => undefined);
     } catch (e) {

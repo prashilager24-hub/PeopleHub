@@ -18,8 +18,7 @@ import { Router, type NextFunction, type Request, type Response } from 'express'
 import { z } from 'zod';
 import type mysql from 'mysql2/promise';
 import { pool } from '../../config/db';
-import { logger } from '../../config/logger';
-import { calculateAndSaveDailyEfficiency } from '../../jobs/efficiencyCalculation';
+import { refreshDailyEfficiency } from '../../jobs/efficiencyCalculation';
 import { authenticate } from '../../middlewares/auth';
 import { validate } from '../../middlewares/validate';
 import { AppError } from '../../utils/AppError';
@@ -70,9 +69,9 @@ async function shiftsFor(userIds: number[], year: number) {
   return Object.fromEntries(rows.map((r) => [Number(r['UserID']), { shift: Number(r['GoalShift']), justification: String(r['Justification']), setBy: r['UserName'] ?? null, setAt: r['SetAt'] }]));
 }
 
-/** Rebuild the day rows so a new target entry shows in the figures now, not at the 6 AM run (skipped if one is running) */
+/** Rebuild the day rows so a new target entry shows in the figures now, not at the 6 AM run */
 function refreshDayRows() {
-  calculateAndSaveDailyEfficiency().catch((err) => logger.error({ err }, 'Efficiency recalculation after a Target & Goals entry failed'));
+  refreshDailyEfficiency();
 }
 
 const ymd = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use a date like 2026-01-31');
@@ -191,7 +190,7 @@ router.post('/target', requireModule(GOALS, 'create'), validate(z.object({ targe
       `SELECT t.DepartmentID FROM DepartmentTarget t JOIN DepartmentUser du ON du.DepartmentID = t.DepartmentID AND du.UserID = ?
        WHERE t.TargetID = ? AND t.IsActive = 1 LIMIT 1`, [v.id, b.targetId]);
     if (!rows.length) throw AppError.badRequest('This target is not one of your sub department’s active targets');
-    if (b.workDate > new Date().toISOString().slice(0, 10)) throw AppError.badRequest('The date cannot be in the future');
+    if (b.workDate > today()) throw AppError.badRequest('The date cannot be in the future');
     const [saved] = await bulkCreateUserWorkData([{
       taskID: 0, targetID: b.targetId, userID: v.id, workDate: b.workDate, departmentID: Number(rows[0]!['DepartmentID']),
       units: b.expected, achivedUnits: b.achieved, isForTarget: true, remarks: b.remarks?.trim() || null,
@@ -208,6 +207,7 @@ router.post('/goal', requireModule(GOALS), validate(z.object({ userId: z.coerce.
     const v = await viewerOf(req);
     const b = req.body as { userId: number; goalId: number; workDate: string; expected: number; achieved: number; comment?: string | null };
     if (v.kind !== 'admin') throw AppError.forbidden('Only an Admin can add goals');
+    if (b.workDate > today()) throw AppError.badRequest('The date cannot be in the future');
     const [rows] = await pool.query<DbRow[]>(
       `SELECT g.DepartmentID FROM DepartmentGoal g JOIN DepartmentUser du ON du.DepartmentID = g.DepartmentID AND du.UserID = ?
        WHERE g.GoalID = ? AND g.IsActive = 1 LIMIT 1`, [b.userId, b.goalId]);
@@ -271,6 +271,7 @@ router.post('/goal/bulk', requireModule(GOALS), validate(z.object({ rows: z.arra
       const dept = deptOf.get(`${r.userId}|${r.goalId}`);
       if (dept == null) errors.push({ row: r.row, message: `Goal ID ${r.goalId} is not an active goal of associate ID ${r.userId}'s sub department` });
       else if (dept === 18) errors.push({ row: r.row, message: 'Goals of this sub department are logged elsewhere and cannot be added here' });
+      else if (r.workDate > today()) errors.push({ row: r.row, message: 'The date cannot be in the future' });
     }
     if (errors.length) { bulkFail(res, errors); return; }
     await bulkUpsertUserGoalData(rows.map((r) => ({ userID: r.userId, goalID: r.goalId, departmentID: deptOf.get(`${r.userId}|${r.goalId}`)!, workDate: r.workDate, fixedGoal: r.expected, achievedGoal: r.achieved, comment: r.comment?.trim() || null })));

@@ -1,10 +1,9 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { Spinner } from "@heroui/react";
-import { ArrowLeft } from "lucide-react";
 
 import { Panel } from "@/components/layout/Page";
-import { Button, Chip, addToast } from "@/components/ui";
+import { BackButton, Chip, addToast } from "@/components/ui";
 import { appraisalApi, errorText, type MyView, type PersonView as View } from "./api";
 import { LEVEL_LABEL, REQ_COLOR, REQ_LABEL, day, inr, periodLabel, periodOfDate } from "./format";
 import { COLS2, MoneyCard, ReadText, StageChip, WHY_KEY, WHY_LABEL } from "./parts";
@@ -24,7 +23,7 @@ export default function PersonView() {
 
     return (
         <div className="flex flex-col gap-6">
-            <div><Button size="sm" variant="light" startContent={<ArrowLeft size={14} />} onPress={() => nav(-1)}>Back</Button></div>
+            <div><BackButton onPress={() => nav(-1)}>Back</BackButton></div>
             <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="flex flex-col gap-1">
                     <h2 className="text-2xl font-bold text-ink-900 dark:text-white">{c.employeeName}</h2>

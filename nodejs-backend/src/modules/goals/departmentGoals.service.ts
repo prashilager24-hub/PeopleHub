@@ -46,7 +46,7 @@ export async function updateDepartmentGoal(goalId: number, input: GoalInput) {
 
   await pool.execute(
     `UPDATE DepartmentGoal SET DepartmentID = ?, GoalName = ?, GoalMetric = ?, LiveAccounts = ?, MetricValue = ?,
-       Unit = ?, Frequency = ?, TimingType = ?, IsDynamic = ?, Description = ?, IsActive = ?, RoleID = ?,
+       Unit = ?, Frequency = ?, TimingType = ?, IsDynamic = ?, Description = ?, IsActive = COALESCE(?, IsActive), RoleID = ?,
        ModifiedAt = NOW()
      WHERE GoalID = ?`,
     [

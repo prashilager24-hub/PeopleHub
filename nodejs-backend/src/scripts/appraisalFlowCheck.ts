@@ -194,14 +194,15 @@ async function main() {
   ok((await svc.myCycle(ids.a1, 2))!.cycle.status === 'ACCEPTED', 'already-accepted associate untouched by the re-approval');
 
   // 8. menus
-  const avEl = await svc.availability(ids.el, 3);
-  const avFl = await svc.availability(ids.fl, 4);
+  const pages = (...p: string[]) => (x: string) => p.includes(x);
+  const avEl = await svc.availability(ids.el, 3, pages('appr_my', 'appr_split', 'appr_requests'));
+  const avFl = await svc.availability(ids.fl, 4, pages('appr_my', 'appr_allocation', 'appr_requests'));
   ok(avEl.split.show && avEl.requests.show && !avEl.departments.show, 'EL menus: split, requests');
   ok(avFl.allocation.show && avFl.requests.show && !avFl.split.show, 'FL menus: allocation, requests');
   ok(!avEl.allocation.show, 'an EL has no Team Allocation');
   const avOv = await svc.availability(ids.d1, svc.OVERVIEW_ROLE);
-  ok(avOv.overview.show && !avOv.my.show && !avOv.departments.show, 'Super Administrator: Overview only');
-  ok(!(await svc.availability(ids.d1, 2)).overview.show && (await svc.availability(141, svc.FINANCE_HEAD_ROLE)).overview.show && (await svc.availability(1, 1)).overview.show, 'Overview: Admin and Finance Head too, nobody else');
+  ok(Object.values(avOv).every((x) => typeof x === 'boolean' || x.show), 'Super Administrator: every page in the menu');
+  ok(!(await svc.availability(ids.d1, 2, pages('appr_my'))).overview.show && (await svc.availability(141, svc.FINANCE_HEAD_ROLE)).overview.show && (await svc.availability(1, 1)).overview.show, 'Overview: Admin and Finance Head too, nobody else');
   const ov = await flow.overview(period);
   const ovr = ov.rounds.find((r) => r.departmentId === deptId);
   ok(!!ov.rows.find((r) => r.departmentId === deptId) && ovr?.status === 'FINALISED' && ovr.people.length === 5, 'overview has the department and its split');

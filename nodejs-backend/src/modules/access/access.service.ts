@@ -140,6 +140,8 @@ const FINANCE_HEAD_DEFAULTS: Privileges = { appraisal: ['read'], appr_overview: 
   hubg_variable_pay: ['read'], hub_variable_pay_finance: [...ACTIONS], hub_variable_pay_eligibility: ['read'] };
 const HR_DEPT_DEFAULTS: Privileges = { appraisal: ['read'], appr_hr: [...ACTIONS], appr_setup: ['read', 'update'],
   hubg_variable_pay: ['read'], hub_variable_pay_eligibility: ['read', 'update'],
+  // EPA Review: HR Operations opens everyone's and writes the HR feedback
+  hubg_pms: ['read'], hub_taskly_epa_review: ['read', 'update'],
   // HRMS: HR Operations runs onboarding, probation decisions, exits, leave / attendance for everyone, documents and reports
   hubg_dashboard: ['read'], hub_dashboard_hrms: ['read'], hubg_hrms: ['read'],
   hub_hrms_onboarding: [...ACTIONS], hub_hrms_probation: [...ACTIONS], hub_hrms_exit: [...ACTIONS], hub_hrms_leave: [...ACTIONS],

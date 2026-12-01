@@ -109,7 +109,7 @@ export async function updateDepartmentTarget(targetId: number, input: TargetInpu
     await conn.beginTransaction();
     await conn.execute(
       `UPDATE DepartmentTarget SET DepartmentID = ?, TargetName = ?, TargetMetric = ?, MetricValue = ?, Unit = ?,
-         Frequency = ?, TimingType = ?, IsDynamic = ?, Description = ?, IsActive = ?, RoleID = ?, ModifiedAt = NOW()
+         Frequency = ?, TimingType = ?, IsDynamic = ?, Description = ?, IsActive = COALESCE(?, IsActive), RoleID = ?, ModifiedAt = NOW()
        WHERE TargetID = ?`,
       [
         input.departmentID ?? existing[0]!['DepartmentID'], input.targetName ?? null, input.targetMetric ?? '',

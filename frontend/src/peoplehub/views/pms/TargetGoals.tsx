@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import axios from "axios";
 import { Calculator, CalendarDays, ChevronDown, Flag, Lightbulb, Plus, Target, Users } from "lucide-react";
 import { ScoreGuide } from "@/peoplehub/views/pms/ScoreGuide";
 import { BulkEntryUpload } from "@/peoplehub/views/pms/BulkEntryUpload";
 import { AttachField, DocsCell, DocumentsModal, uploadDocuments, type EntryKind } from "@/peoplehub/views/pms/EntryDocuments";
 import {
-  addToast, Autocomplete, AutocompleteItem, Button, Card, Checkbox, Input, Modal, ModalBody, ModalContent, ModalFooter, ModalHeader,
+  addToast, Autocomplete, AutocompleteItem, BackButton, Button, Card, Checkbox, Input, Modal, ModalBody, ModalContent, ModalFooter, ModalHeader,
   Select, SelectItem, Spinner, Tab, Tabs, Textarea,
 } from "@/components/ui";
 import DateRangeField from "@/components/common/DateRangeField";
@@ -34,21 +34,20 @@ interface Options { departments: { id: number; name: string }[]; subDepartments:
 interface Context { viewer: { id: number; kind: Kind }; options: Options }
 interface Score { weighted: number | null; avg: number | null; entries: number }
 /** Model X (People Hub PMS score), figures in % */
-interface PersonPms { goalPct: number | null; targetPct: number | null; score: number | null; goalWeight: number | null; shift: number; reasonCode: string; goalMetrics: number; targetMetrics: number }
+interface PersonPms { goalPct: number | null; targetPct: number | null; score: number | null; goalWeight: number | null; reasonCode: string; goalMetrics: number; targetMetrics: number }
 interface Person { userId: number; name: string; subDepartment: string; department: string; target: Score; goal: Score; pms: PersonPms }
-interface PmsResult { score: number | null; scoreWithoutShift: number | null; goalPct: number | null; targetPct: number | null; goalCredited: number | null; targetCredited: number | null; goalWeight: number | null; targetWeight: number | null; managerShift: number; reasonCode: string; reasonFlags: string[]; nudges: { side: "GOAL" | "TARGET"; from: number; to: number; newScore: number }[] }
+interface PmsResult { score: number | null; goalPct: number | null; targetPct: number | null; goalCredited: number | null; targetCredited: number | null; goalWeight: number | null; targetWeight: number | null; reasonCode: string; reasonFlags: string[]; nudges: { side: "GOAL" | "TARGET"; from: number; to: number; newScore: number }[] }
 interface PmsBlock {
-  goalPct: number | null; targetPct: number | null; score: number | null; shiftYear: number; people: number;
+  goalPct: number | null; targetPct: number | null; score: number | null; people: number;
   goalMetrics: number; targetMetrics: number; goalEntries: number; targetEntries: number;
   person: { result: PmsResult; reason: { why: string; raise: string[] }; human: { wentWell: string | null; heldBack: string | null; nextStep: string | null; trend: string | null }; goalMetrics: number; targetMetrics: number; goalEntries: number; targetEntries: number } | null;
   charts: { period: string; goalPct: number | null; targetPct: number | null; score: number | null }[];
 }
-interface Shift { shift: number; justification: string; setBy: string | null; setAt: string }
 interface Cards { avgTargetPct: number | null; avgGoalPct: number | null; avgWorkingHrs: number | null; avgAllocatedHrs: number | null; targetEntries: number; goalEntries: number; weightedTarget: Weighted; weightedGoal: Weighted; people: number }
 interface Report {
   level: "person" | "sub" | "dept" | "company"; quarters: QuarterRow[]; cards: Cards;
   charts: { target: { period: string; value: number }[]; goal: { period: string; value: number }[] };
-  targetTable: TargetRow[]; goalTable: GoalRow[]; people: Person[]; pms: PmsBlock; shifts: Record<string, Shift>; editable: number[];
+  targetTable: TargetRow[]; goalTable: GoalRow[]; people: Person[]; pms: PmsBlock;
   /** supporting documents per entry: "TARGET:12" / "GOAL:34" → count */
   docs?: Record<string, number>;
 }
@@ -59,8 +58,6 @@ type EntryRow = { id: number; type: "Target" | "Goal"; period: string; date: str
 const data = <T,>(r: { data?: any }): T => r.data?.response ?? r.data?.data ?? r.data;
 const errText = (e: any, fallback: string) => e?.response?.data?.message ?? fallback;
 const todayIso = () => { const t = new Date(); return `${t.getFullYear()}-${pad(t.getMonth() + 1)}-${pad(t.getDate())}`; };
-/** "+5% to Goal", "−3% to Target", "none" */
-const shiftText = (x: number) => (x > 0 ? `+${Math.round(x * 100)}% to Goal` : x < 0 ? `${Math.round(x * 100)}% to Target` : "none");
 const weightsText = (w: number | null) => (w == null ? "—" : `${Math.round(w * 100)} / ${Math.round((1 - w) * 100)}`);
 
 function PmsDashboardView() {
@@ -76,11 +73,10 @@ function PmsDashboardView() {
   const [grain, setGrain] = useState<Grain>("quarter");
   const [excludeZero, setExcludeZero] = useState(false);
   const [tab, setTab] = useState<TabKey>("all");
-  // My PMS Dashboard: quarter tabs under the cards — "sel" = the quarters picked in the filters, "1".."4" = one quarter
+  // One person in view (My PMS Dashboard, or a person opened in an overview): quarter tabs under the cards — "sel" = the quarters picked in the filters, "1".."4" = one quarter
   const [qTab, setQTab] = useState("sel");
   const [qReport, setQReport] = useState<Report | null>(null);
   const [qLoading, setQLoading] = useState(false);
-  const [qBump, setQBump] = useState(0); // reloads the open quarter tab (e.g. after documents change)
   const [showMore, setShowMore] = useState(false);
   const [openCalc, setOpenCalc] = useState<Set<string>>(new Set());
   const toggleCalc = (id: string) => setOpenCalc((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
@@ -88,11 +84,6 @@ function PmsDashboardView() {
   const [report, setReport] = useState<Report | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  // the manager's yearly weight shift being edited (Model X: up to ±5% between Goal and Target, with a justification)
-  const [shiftFor, setShiftFor] = useState<{ userId: number; name: string } | null>(null);
-  const [shiftVal, setShiftVal] = useState("0");
-  const [shiftWhy, setShiftWhy] = useState("");
-  const [savingShift, setSavingShift] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
 
   const kind = ctx?.viewer.kind ?? "employee";
@@ -154,17 +145,18 @@ function PmsDashboardView() {
 
   // ── quarter tabs (My PMS Dashboard): one quarter's own figures, loaded when its tab is opened ──
   const qsKey = qs.join(",");
-  useEffect(() => { setQTab("sel"); }, [year, custom, qsKey, view]);
+  const focusId = isEmployee ? ctx?.viewer.id ?? null : person ? Number(person) : null; // one person in view
+  useEffect(() => { setQTab("sel"); }, [year, custom, qsKey, view, focusId]);
   useEffect(() => {
-    if (!ctx || !isEmployee || qTab === "sel") { setQReport(null); return; }
+    if (focusId == null || qTab === "sel") { setQReport(null); return; }
     const q = Number(qTab); const r = rangeOfQuarters([q], year);
     let live = true; setQLoading(true); setQReport(null);
-    axios.post(`${BASE}/report`, { from: r[0], to: r[1], quarters: [q], departmentId: null, subDepartmentId: null, userId: ctx.viewer.id, grain, excludeZero })
+    axios.post(`${BASE}/report`, { from: r[0], to: r[1], quarters: [q], departmentId: null, subDepartmentId: null, userId: focusId, grain, excludeZero })
       .then((res) => { if (live) setQReport(data<Report>(res)); })
       .catch((e) => { if (live) setError(errText(e, "Could not load this quarter. Please try again.")); })
       .finally(() => { if (live) setQLoading(false); });
     return () => { live = false; };
-  }, [ctx, isEmployee, qTab, year, grain, excludeZero, qBump]);
+  }, [focusId, qTab, year, grain, excludeZero]);
   const selText = custom ? `${fmtDate(from)} – ${fmtDate(to)}` : qs.map((q) => `Q${q}`).join(" + ");
   /** the quarters a tab covers, e.g. "Q1 + Q2 2026" or "Q3 2026" */
   const qWhy = qTab !== "sel" ? `Q${qTab} ${year}` : custom ? selText : `${selText} ${year}`;
@@ -175,11 +167,22 @@ function PmsDashboardView() {
 
   // ── whose figures these are ──
   const c = report?.cards;
-  const focusId = isEmployee ? ctx?.viewer.id ?? null : person ? Number(person) : null; // one person in view
   const focus = focusId != null ? report?.people.find((p) => p.userId === focusId) : undefined;
   const focusName = isEmployee ? "Your" : focus ? `${focus.name}'s` : person ? `${people.find((p) => String(p.id) === person)?.name ?? "This person"}'s` : null;
   const scopeName = isEmployee ? `${hasTeam ? "Your own" : "Your"} targets and goals` : person ? people.find((p) => String(p.id) === person)?.name : sub ? subs.find((s) => String(s.id) === sub)?.name : dept !== "" ? options?.departments.find((d) => String(d.id) === dept)?.name : options && !options.allCompany ? "You and your team" : "All company";
-  const title = isEmployee ? "My PMS Dashboard" : kind === "admin" ? "PMS Overview" : "Team PMS Overview";
+  // a person opened in an overview: from the top, and back to the Team scores table they were picked from
+  const pageTop = useRef<HTMLElement>(null);
+  const teamScores = useRef<HTMLDivElement>(null);
+  const backToTable = useRef(false);
+  const openPerson = (id: number) => { setPerson(String(id)); window.scrollTo({ top: 0 }); pageTop.current?.scrollIntoView({ block: "start" }); };
+  const closePerson = () => { backToTable.current = true; setReport(null); setPerson(""); };
+  useEffect(() => {
+    if (!backToTable.current || person || !report || loading) return;
+    backToTable.current = false;
+    const t = setTimeout(() => teamScores.current?.scrollIntoView({ block: "start" }), 60);
+    return () => clearTimeout(t);
+  }, [person, report, loading]);
+  const title = !isEmployee && person ? `${people.find((p) => String(p.id) === person)?.name ?? "Associate"}’s PMS Dashboard` : isEmployee ? "My PMS Dashboard" : kind === "admin" ? "PMS Overview" : "Team PMS Overview";
 
   // ── department breakdown (Team PMS Overview): each person counts once in their sub department; a department is
   // the average of its sub departments, like the figures above ──
@@ -200,29 +203,11 @@ function PmsDashboardView() {
   }, [report]);
   const [openDept, setOpenDept] = useState<Set<string>>(new Set());
 
-  const canEdit = (uid: number) => !!report?.editable.includes(uid) && (kind === "admin" || uid !== ctx?.viewer.id);
-  const shiftYear = report?.pms.shiftYear ?? year;
-  const shiftOf = (uid: number) => report?.shifts[String(uid)] ?? null;
-  const openShift = (uid: number, name: string) => { const cur = shiftOf(uid); setShiftFor({ userId: uid, name }); setShiftVal(String(Math.round((cur?.shift ?? 0) * 100))); setShiftWhy(cur?.justification ?? ""); };
-  const saveShift = () => {
-    if (!shiftFor) return;
-    const v = Number(shiftVal);
-    if (v !== 0 && !shiftWhy.trim()) { addToast({ title: "Add a justification", description: "HR sees why the weighting was changed.", color: "warning" }); return; }
-    setSavingShift(true);
-    axios.put(`${BASE}/shift/${shiftFor.userId}`, { year: shiftYear, shift: v / 100, justification: shiftWhy.trim() || null })
-      .then(() => { addToast({ title: v ? "Weighting saved" : "Weighting removed", description: `${shiftFor.name}, ${shiftYear}: ${shiftText(v / 100)}`, color: "success" }); setShiftFor(null); load(); })
-      .catch((e) => addToast({ title: "Could not save", description: errText(e, "Please try again."), color: "danger" }))
-      .finally(() => setSavingShift(false));
-  };
-
   // ── cards: Avg Goal %, Avg Target % and the PMS Score (Model X, worked out on the server) ──
   const m = report?.pms;
   const one = m?.person ?? null;
-  // My PMS Dashboard has no All / Goals / Targets tabs at the top (those sit on the entries table), so it always
-  // shows all three cards and charts
-  const topTab: TabKey = isEmployee ? "all" : tab;
   // what the quarter tab shows (why this score, charts, entries); the cards always follow the filters
-  const shown = isEmployee && qTab !== "sel" ? qReport : report;
+  const shown = focusId != null && qTab !== "sel" ? qReport : report;
   const sm = shown?.pms;
   const sone = sm?.person ?? null;
   const plural = (n: number, w: string) => `${n.toLocaleString("en-IN")} ${w}${n === 1 ? "" : "s"}`;
@@ -247,21 +232,19 @@ function PmsDashboardView() {
     const goalLed = (r.goalCredited ?? 0) > (r.targetCredited ?? 0);
     const w = r.goalWeight!, gc = r.goalCredited!, tc = r.targetCredited!;
     return [
-      `Goal ${(r.goalPct! * 100).toFixed(2)}% ${goalLed ? ">" : "≤"} Target ${(r.targetPct! * 100).toFixed(2)}% → ${goalLed ? "Goal-led: 70 / 30" : "50 / 50"}${r.managerShift ? `, manager shift ${shiftText(r.managerShift)} → ${weightsText(w)}` : ""}`,
+      `Goal ${(r.goalPct! * 100).toFixed(2)}% ${goalLed ? ">" : "≤"} Target ${(r.targetPct! * 100).toFixed(2)}% → ${goalLed ? "Goal-led: 70 / 30" : "50 / 50"}`,
       ...(r.reasonFlags.includes("FLOOR_APPLIED") ? ["Below 5% counts as 5%"] : []), ...(r.reasonFlags.includes("CAP_APPLIED") ? ["Above 150% counts as 150%"] : []),
       `Score = ${gc.toFixed(4)}^${w.toFixed(2)} × ${tc.toFixed(4)}^${(1 - w).toFixed(2)} = ${(r.score * 100).toFixed(2)}%`,
-      ...(r.managerShift ? [`Without the manager's shift: ${(r.scoreWithoutShift! * 100).toFixed(2)}%`] : []),
     ];
   };
   const cards = [
-    ...(topTab !== "targets" ? [{ key: "goal", title: "Avg Goal %", v: m?.goalPct ?? null, meta: m ? `${plural(one ? one.goalMetrics : m.goalMetrics, "goal")}, each counts the same` : "", lines: avgLines("goal"), weighted: false }] : []),
-    ...(topTab !== "goals" ? [{ key: "target", title: "Avg Target %", v: m?.targetPct ?? null, meta: m ? `${plural(one ? one.targetMetrics : m.targetMetrics, "target")}, each counts the same` : "", lines: avgLines("target"), weighted: false }] : []),
-    ...(topTab === "all" ? [{ key: "score", title: "PMS Score", v: m?.score ?? null, meta: one?.result.goalWeight != null ? `Goal ${weightsText(one.result.goalWeight)} Target${one.result.managerShift ? " (manager shift)" : ""}` : m && !one ? "PMS Goal + PMS Target" : "", lines: scoreLines(), weighted: true }] : []),
+    { key: "goal", title: "Avg Goal %", v: m?.goalPct ?? null, meta: m ? `${plural(one ? one.goalMetrics : m.goalMetrics, "goal")}, each counts the same` : "", lines: avgLines("goal"), weighted: false },
+    { key: "target", title: "Avg Target %", v: m?.targetPct ?? null, meta: m ? `${plural(one ? one.targetMetrics : m.targetMetrics, "target")}, each counts the same` : "", lines: avgLines("target"), weighted: false },
+    { key: "score", title: "PMS Score", v: m?.score ?? null, meta: one?.result.goalWeight != null ? `Goal ${weightsText(one.result.goalWeight)} Target` : m && !one ? "PMS Goal + PMS Target" : "", lines: scoreLines(), weighted: true },
   ];
 
   // ── the target and goal entries behind the figures (same tables as Target & Goals) ──
-  const [docEntry, setDocEntry] = useState<{ type: EntryKind; id: number; title: string } | null>(null);
-  const { tCols, gCols, aCols } = useMemo(() => entryColumns(isEmployee, { counts: shown?.docs ?? {}, open: (type, id, title) => setDocEntry({ type, id, title }) }), [isEmployee, shown]);
+  const { tCols, gCols, aCols } = useMemo(() => entryColumns(isEmployee), [isEmployee]);
   const tRows = useMemo(() => newestFirst(shown?.targetTable ?? []), [shown]);
   const gRows = useMemo(() => newestFirst(shown?.goalTable ?? []), [shown]);
   const aRows = useMemo(() => newestFirst<EntryRow>([
@@ -281,7 +264,6 @@ function PmsDashboardView() {
   };
 
   const showTeam = !isEmployee && focusId == null && (report?.people.length ?? 0) > 0;
-  const showGoals = topTab !== "targets", showTargets = topTab !== "goals";
   const entryTabs = (rep: Report | null) => (
     <Tabs aria-label="Show" selectedKey={tab} onSelectionChange={(k) => setTab(String(k) as TabKey)}>
       <Tab key="all" title={`All${rep ? ` (${(rep.targetTable.length + rep.goalTable.length).toLocaleString("en-IN")})` : ""}`} />
@@ -291,7 +273,10 @@ function PmsDashboardView() {
   );
 
   return (
-    <section className="flex flex-col gap-5">
+    <section ref={pageTop} className="flex scroll-mt-24 flex-col gap-5">
+      {!isEmployee && person && (
+        <div><BackButton onPress={closePerson}>Back to Team scores</BackButton></div>
+      )}
       {/* header */}
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
@@ -349,11 +334,8 @@ function PmsDashboardView() {
         </div>
       </Card>
 
-      {/* All / Goals / Targets (overviews; My PMS Dashboard has them on the entries table instead) */}
-      {!isEmployee && entryTabs(report)}
-
       {/* headline cards */}
-      <div className={`grid grid-cols-1 gap-3 ${cards.length === 3 ? "sm:grid-cols-3" : "sm:grid-cols-2"}`}>
+      <div className={`grid grid-cols-1 gap-3 sm:grid-cols-3`}>
         {cards.map((k) => (
           <Card key={k.key} className={`flex h-full flex-col border-t-[3px] p-5 ${k.weighted ? "border-t-brand-600" : "border-t-ink-900 dark:border-t-white"}`}>
             <div className="flex items-start justify-between gap-2">
@@ -374,8 +356,8 @@ function PmsDashboardView() {
         ))}
       </div>
 
-      {/* quarter tabs (My PMS Dashboard): the picked quarters together, then each quarter on its own */}
-      {isEmployee && (
+      {/* quarter tabs (one person in view): the picked quarters together, then each quarter on its own */}
+      {focusId != null && (
         <div className="flex flex-wrap items-center gap-3">
           <Tabs aria-label="Quarter" selectedKey={qTab} onSelectionChange={(k) => setQTab(String(k))} color="primary" variant="underlined">
             {[
@@ -388,7 +370,7 @@ function PmsDashboardView() {
       )}
 
       {/* why this score (one person): what went well, what held it back, the next step, and what would raise it most */}
-      {focusId != null && isEmployee && shown && !sone && !qLoading && (
+      {focusId != null && shown && !sone && !qLoading && (
         <Card className="p-5 text-sm text-ink-500">No PMS figures for {qWhy}.</Card>
       )}
       {focusId != null && sone && (() => { const one = sone; return (
@@ -396,7 +378,7 @@ function PmsDashboardView() {
           <div className="mb-3 flex flex-wrap items-center gap-2">
             <Lightbulb size={16} className="text-brand-600" />
             <h2 className="text-sm font-bold uppercase tracking-wide text-ink-900 dark:text-white">Why {focusName === "Your" ? "your" : focusName} score is what it is</h2>
-            {isEmployee && <span className="rounded-full bg-brand-50 px-2.5 py-0.5 text-xs font-semibold text-brand-700 dark:bg-brand-500/15 dark:text-brand-300">{qWhy}</span>}
+            <span className="rounded-full bg-brand-50 px-2.5 py-0.5 text-xs font-semibold text-brand-700 dark:bg-brand-500/15 dark:text-brand-300">{qWhy}</span>
             {one.human.trend && (
               <span className={`ml-auto rounded-full px-2.5 py-0.5 text-xs font-semibold ${one.human.trend.startsWith("Up") ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300" : one.human.trend.startsWith("Down") ? "bg-rose-50 text-rose-700 dark:bg-rose-900/30 dark:text-rose-300" : "bg-ink-100 text-ink-600 dark:bg-white/10 dark:text-ink-300"}`}>{one.human.trend}</span>
             )}
@@ -422,13 +404,11 @@ function PmsDashboardView() {
               <ul className="list-disc space-y-0.5 pl-5 text-sm text-ink-700 dark:text-ink-200">{one.reason.raise.map((l) => <li key={l}>{l}</li>)}</ul>
             </div>
           )}
-          {shiftOf(focusId) && <p className="mt-3 text-xs text-ink-500">Manager's weighting for {shiftYear}: {shiftText(shiftOf(focusId)!.shift)} · “{shiftOf(focusId)!.justification}”{shiftOf(focusId)!.setBy ? ` (${shiftOf(focusId)!.setBy})` : ""}{one.result.scoreWithoutShift != null && one.result.managerShift ? ` · score without the change: ${(one.result.scoreWithoutShift * 100).toFixed(1)}%` : ""}</p>}
-          {canEdit(focusId) && <div className="mt-3"><Button size="sm" variant="bordered" onPress={() => openShift(focusId, focus?.name ?? "This person")}>{shiftOf(focusId) ? "Change weighting" : "Adjust weighting (±5%)"}</Button></div>}
         </Card>
       ); })()}
 
       {/* hours (overviews only; not on My PMS Dashboard) */}
-      {!isEmployee && tab === "all" && (
+      {!isEmployee && (
         <>
           <div className="flex flex-wrap items-center gap-3">
             <Button size="sm" variant="bordered" onPress={() => setShowMore((v) => !v)} aria-expanded={showMore}
@@ -451,21 +431,20 @@ function PmsDashboardView() {
       )}
 
       {/* department-wise (Team PMS Overview) */}
-      {!isEmployee && focusId == null && tab === "all" && deptRows.length > 0 && (
+      {!isEmployee && focusId == null && deptRows.length > 0 && (
         <Card className="p-5">
           <div className="mb-3 flex flex-wrap items-baseline gap-x-3 gap-y-1">
             <h2 className="text-sm font-bold uppercase tracking-wide text-ink-900 dark:text-white">By department</h2>
-            <span className="text-xs text-ink-500">Each person's Avg Goal %, Avg Target % and PMS Score; a sub department is the average of its people and a department the average of its sub departments. Open a department to see its sub departments; "Show only" filters the whole page.</span>
+            <span className="text-xs text-ink-500">Each person's Avg Goal %, Avg Target % and PMS Score; a sub department is the average of its people and a department the average of its sub departments. Open a department to see its sub departments.</span>
           </div>
           <div className="overflow-x-auto border border-ink-200 dark:border-white/10">
             <table className="w-full text-sm">
               <thead className="bg-ink-50 dark:bg-ink-800">
-                <tr className="text-left">{["Department / sub department", "People", "Avg Goal %", "Avg Target %", "PMS Score", ""].map((h, i) => <th key={h || i} className={`whitespace-nowrap px-3 py-2.5 ${i >= 1 && i <= 4 ? "text-right" : ""}`}>{h}</th>)}</tr>
+                <tr className="text-left">{["Department / sub department", "People", "Avg Goal %", "Avg Target %", "PMS Score"].map((h, i) => <th key={h} className={`whitespace-nowrap px-3 py-2.5 ${i >= 1 ? "text-right" : ""}`}>{h}</th>)}</tr>
               </thead>
               <tbody>
                 {deptRows.flatMap((d) => {
                   const isOpen = openDept.has(d.name);
-                  const deptId = options?.departments.find((x) => x.name === d.name)?.id;
                   const cells = (x: { people: number; goal: number | null; target: number | null; score: number | null }) => (
                     <>
                       <td className="px-3 py-2 text-right tabular-nums">{x.people}</td>
@@ -484,18 +463,13 @@ function PmsDashboardView() {
                         <span className="ml-2 text-xs text-ink-500">{d.subs.length} sub dept{d.subs.length === 1 ? "" : "s"}</span>
                       </td>
                       {cells(d)}
-                      <td className="px-3 py-2 text-right">{deptId != null && dept !== String(deptId) && <button type="button" className="text-xs font-semibold text-brand-600 hover:underline focus-ring" onClick={() => { setDept(String(deptId)); setSub(""); setPerson(""); }}>Show only</button>}</td>
                     </tr>,
-                    ...(isOpen ? d.subs.map((s) => {
-                      const subId = options?.subDepartments.find((x) => x.name === s.name && (deptId == null || x.departmentId === deptId))?.id;
-                      return (
-                        <tr key={`${d.name}|${s.name}`} className="border-t border-ink-100 dark:border-white/5">
-                          <td className="py-2 pl-10 pr-3 text-ink-700 dark:text-ink-200">{s.name}</td>
-                          {cells(s)}
-                          <td className="px-3 py-2 text-right">{subId != null && sub !== String(subId) && <button type="button" className="text-xs font-semibold text-brand-600 hover:underline focus-ring" onClick={() => { if (deptId != null) setDept(String(deptId)); setSub(String(subId)); setPerson(""); }}>Show only</button>}</td>
-                        </tr>
-                      );
-                    }) : []),
+                    ...(isOpen ? d.subs.map((s) => (
+                      <tr key={`${d.name}|${s.name}`} className="border-t border-ink-100 dark:border-white/5">
+                        <td className="py-2 pl-10 pr-3 text-ink-700 dark:text-ink-200">{s.name}</td>
+                        {cells(s)}
+                      </tr>
+                    )) : []),
                   ];
                 })}
               </tbody>
@@ -504,70 +478,55 @@ function PmsDashboardView() {
         </Card>
       )}
 
-      {/* team scores: each person's Model X figures and the manager's yearly weighting */}
-      {showTeam && tab === "all" && report && (
-        <Card className="p-5">
+      {/* team scores: each person's Model X figures */}
+      {showTeam && report && (
+        <div ref={teamScores} className="scroll-mt-24"><Card className="p-5">
           <div className="mb-3 flex flex-wrap items-baseline gap-x-3 gap-y-1">
             <h2 className="text-sm font-bold uppercase tracking-wide text-ink-900 dark:text-white">Team scores</h2>
-            <span className="text-xs text-ink-500">Each person's own figures for these filters. Weights are set automatically (70 / 30 when Goal is ahead, else 50 / 50); you can move up to 5% for {shiftYear} with a justification. Click a name to see only them.</span>
+            <span className="text-xs text-ink-500">Each person's own figures for these filters. Weights are set automatically (70 / 30 when Goal is ahead, else 50 / 50). Click a name to see only them.</span>
           </div>
           <div className="max-h-[520px] overflow-auto border border-ink-200 dark:border-white/10">
             <table className="w-full text-sm">
               <thead className="sticky top-0 z-10 bg-ink-50 dark:bg-ink-800">
                 <tr className="text-left">
-                  {["Associate", "Sub Department", "Avg Goal %", "Avg Target %", "Weights (goal / target)", `Manager shift ${shiftYear}`, "PMS Score"].map((h, i) => <th key={h} className={`whitespace-nowrap px-3 py-2.5 ${i >= 2 && i <= 3 || i === 6 ? "text-right" : ""}`}>{h}</th>)}
+                  {["Associate", "Sub Department", "Avg Goal %", "Avg Target %", "Weights (goal / target)", "PMS Score"].map((h, i) => <th key={h} className={`whitespace-nowrap px-3 py-2.5 ${i === 2 || i === 3 || i === 5 ? "text-right" : ""}`}>{h}</th>)}
                 </tr>
               </thead>
               <tbody>
-                {report.people.map((p) => {
-                  const sh = shiftOf(p.userId);
-                  return (
+                {report.people.map((p) => (
                     <tr key={p.userId} className="border-t border-ink-100 align-middle hover:bg-brand-50/40 dark:border-white/5 dark:hover:bg-white/5">
-                      <td className="whitespace-nowrap px-3 py-2"><button type="button" className="font-semibold text-ink-900 hover:text-brand-600 focus-ring dark:text-white" onClick={() => setPerson(String(p.userId))}>{p.name}</button></td>
+                      <td className="whitespace-nowrap px-3 py-2"><button type="button" className="font-semibold text-ink-900 hover:text-brand-600 focus-ring dark:text-white" onClick={() => openPerson(p.userId)}>{p.name}</button></td>
                       <td className="px-3 py-2 text-ink-600 dark:text-ink-300">{p.subDepartment || "—"}</td>
                       <td className="px-3 py-2 text-right"><PctChip v={p.pms.goalPct} /></td>
                       <td className="px-3 py-2 text-right"><PctChip v={p.pms.targetPct} /></td>
                       <td className="whitespace-nowrap px-3 py-2 tabular-nums text-ink-700 dark:text-ink-200">{weightsText(p.pms.goalWeight)}</td>
-                      <td className="px-3 py-2">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className={`text-xs ${sh ? "font-semibold text-brand-700 dark:text-brand-300" : "text-ink-400"}`} title={sh ? `${sh.justification}${sh.setBy ? ` (${sh.setBy})` : ""}` : undefined}>{shiftText(sh?.shift ?? 0)}</span>
-                          {canEdit(p.userId) && <button type="button" className="text-xs font-semibold text-brand-600 hover:underline focus-ring" onClick={() => openShift(p.userId, p.name)}>{sh ? "Change" : "Adjust"}</button>}
-                        </div>
-                      </td>
                       <td className="px-3 py-2 text-right font-semibold tabular-nums">{pct(p.pms.score)}</td>
                     </tr>
-                  );
-                })}
+                ))}
               </tbody>
             </table>
           </div>
-        </Card>
+        </Card></div>
       )}
 
       {/* charts */}
-      <div className={`grid grid-cols-1 gap-5 ${topTab === "all" ? "xl:grid-cols-3" : ""}`}>
-        {showGoals && (
-          <Card className="p-5">
-            <div className="mb-2 flex items-baseline gap-2"><h2 className="text-sm font-bold uppercase tracking-wide text-ink-900 dark:text-white">Avg Goal %</h2><span className="text-xs text-ink-500">by {grain}</span></div>
-            <BarChart points={(sm?.charts ?? []).filter((x) => x.goalPct != null).map((x) => ({ period: x.period, value: x.goalPct! }))} grain={grain} empty="No goals for this selection." />
-          </Card>
-        )}
-        {showTargets && (
-          <Card className="p-5">
-            <div className="mb-2 flex items-baseline gap-2"><h2 className="text-sm font-bold uppercase tracking-wide text-ink-900 dark:text-white">Avg Target %</h2><span className="text-xs text-ink-500">by {grain}</span></div>
-            <BarChart points={(sm?.charts ?? []).filter((x) => x.targetPct != null).map((x) => ({ period: x.period, value: x.targetPct! }))} grain={grain} empty="No target data for this selection." />
-          </Card>
-        )}
-        {topTab === "all" && (
-          <Card className="p-5">
-            <div className="mb-2 flex items-baseline gap-2"><h2 className="text-sm font-bold uppercase tracking-wide text-ink-900 dark:text-white">PMS Score</h2><span className="text-xs text-ink-500">by {grain}</span></div>
-            <BarChart points={(sm?.charts ?? []).filter((x) => x.score != null).map((x) => ({ period: x.period, value: x.score! }))} grain={grain} empty="Needs both goal and target figures in a period." />
-          </Card>
-        )}
+      <div className={`grid grid-cols-1 gap-5 xl:grid-cols-3`}>
+        <Card className="p-5">
+          <div className="mb-2 flex items-baseline gap-2"><h2 className="text-sm font-bold uppercase tracking-wide text-ink-900 dark:text-white">Avg Goal %</h2><span className="text-xs text-ink-500">by {grain}</span></div>
+          <BarChart points={(sm?.charts ?? []).filter((x) => x.goalPct != null).map((x) => ({ period: x.period, value: x.goalPct! }))} grain={grain} empty="No goals for this selection." />
+        </Card>
+        <Card className="p-5">
+          <div className="mb-2 flex items-baseline gap-2"><h2 className="text-sm font-bold uppercase tracking-wide text-ink-900 dark:text-white">Avg Target %</h2><span className="text-xs text-ink-500">by {grain}</span></div>
+          <BarChart points={(sm?.charts ?? []).filter((x) => x.targetPct != null).map((x) => ({ period: x.period, value: x.targetPct! }))} grain={grain} empty="No target data for this selection." />
+        </Card>
+        <Card className="p-5">
+          <div className="mb-2 flex items-baseline gap-2"><h2 className="text-sm font-bold uppercase tracking-wide text-ink-900 dark:text-white">PMS Score</h2><span className="text-xs text-ink-500">by {grain}</span></div>
+          <BarChart points={(sm?.charts ?? []).filter((x) => x.score != null).map((x) => ({ period: x.period, value: x.score! }))} grain={grain} empty="Needs both goal and target figures in a period." />
+        </Card>
       </div>
 
       {/* the entries behind the figures, for the filters above (My PMS Dashboard: for the open quarter tab) */}
-      {isEmployee && entryTabs(shown)}
+      {entryTabs(shown)}
       <div className="flex flex-wrap items-center gap-3">
         <Button size="sm" variant="bordered" onPress={downloadExcel} isDisabled={!aRows.length}>Download Goal + Target Excel</Button>
         <span className="text-xs text-ink-500">{`${tRows.length.toLocaleString("en-IN")} target + ${gRows.length.toLocaleString("en-IN")} goal rows for the filters above (Goals and Targets on separate sheets)`}</span>
@@ -576,25 +535,6 @@ function PmsDashboardView() {
       {tab === "goals" && <DataTable defaultSort={NEWEST} title="Goal performance" note={`${gRows.length} rows · newest first`} cols={gCols} rows={gRows} csvName={`goal-performance-${from}-to-${to}.csv`} empty="No goals match these filters." />}
       {tab === "targets" && <DataTable defaultSort={NEWEST} title="Target performance" note={`${tRows.length} rows · newest first`} cols={tCols} rows={tRows} csvName={`target-performance-${from}-to-${to}.csv`} empty="No target entries match these filters." />}
 
-      {docEntry && <DocumentsModal entry={docEntry} onClose={() => setDocEntry(null)} onChanged={() => { load(); setQBump((n) => n + 1); }} />}
-      <Modal isOpen={!!shiftFor} onOpenChange={(o) => { if (!o) setShiftFor(null); }} size="md">
-        <ModalContent>
-          <ModalHeader className="flex flex-col gap-1">
-            <span>Adjust weighting · {shiftFor?.name}</span>
-            <span className="text-xs font-normal text-ink-500">Goal counts 70 / Target 30 when Goal is ahead, else 50 / 50. You can move up to 5% between them for {shiftYear}. HR sees the justification.</span>
-          </ModalHeader>
-          <ModalBody className="gap-3">
-            <Select label="Shift" size="sm" selectedKeys={new Set([shiftVal])} disallowEmptySelection onSelectionChange={(k) => setShiftVal(String(Array.from(k)[0]))}>
-              {[5, 4, 3, 2, 1, 0, -1, -2, -3, -4, -5].map((v) => <SelectItem key={String(v)}>{v === 0 ? "No shift" : v > 0 ? `+${v}% to Goal (from Target)` : `${v}% to Target (from Goal)`}</SelectItem>)}
-            </Select>
-            <Textarea label={`Justification${shiftVal === "0" ? " (not needed to remove a shift)" : ""}`} size="sm" minRows={3} value={shiftWhy} onValueChange={setShiftWhy} />
-          </ModalBody>
-          <ModalFooter>
-            <Button variant="light" onPress={() => setShiftFor(null)}>Cancel</Button>
-            <Button color="primary" isLoading={savingShift} onPress={saveShift}>Save</Button>
-          </ModalFooter>
-        </ModalContent>
-      </Modal>
     </section>
   );
 }

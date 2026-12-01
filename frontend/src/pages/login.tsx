@@ -9,7 +9,7 @@ import { subscribeToPush } from "../lib/pushClient";
 import { SIGN_OUT_MESSAGES, saveSession } from "../lib/session";
 import { getTheme, setTheme, type Theme } from "../lib/theme";
 import { homePath } from "@/lib/permissions";
-import { GeoError, getLocation, watchPermission, type GeoFix, type GeoProblem } from "@/lib/geo";
+import { GeoError, getLocationWithNetwork, watchPermission, type GeoFix, type GeoProblem } from "@/lib/geo";
 import { LocationHelp, LocationStatus } from "@/components/auth/LocationHelp";
 
 // Sign-in (requirements AUTH-01 – AUTH-11): password → emailed code → (first time) theme → app.
@@ -144,7 +144,7 @@ export default function LoginPage() {
     if (geo && Date.now() - geo.at < 120000) return geo.fix;
     setGeoBusy(true);
     try {
-      const fix = await getLocation();
+      const fix = await getLocationWithNetwork();
       setGeo({ fix, at: Date.now() }); setGeoProblem(null); setGeoAsk(false);
       return fix;
     } catch (e) {

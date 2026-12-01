@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { cn } from "@heroui/theme";
-import { ArrowLeft, Pencil, Plus, UserPlus } from "lucide-react";
+import { Pencil, Plus, UserPlus } from "lucide-react";
 
 import { Segmented } from "@/components/layout/Page";
-import { Button, Dropdown, DropdownItem, DropdownMenu, DropdownTrigger, addToast } from "@/components/ui";
+import { BackButton, Button, Dropdown, DropdownItem, DropdownMenu, DropdownTrigger, addToast } from "@/components/ui";
 import { hasModuleAccess } from "@/lib/permissions";
 import TaskManagement from "@/pages/taskManagement";
 import TargetManagement from "@/pages/targetManagement";
@@ -36,9 +36,10 @@ function useShared() {
     return { all, candidates, reloadAll, subLabel, moveTargets };
 }
 
-const Back = ({ to, label }: { to: string; label: string }) => (
-    <Link to={to} className="inline-flex w-fit items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-ink-500 hover:text-brand-600"><ArrowLeft size={14} />{label}</Link>
-);
+const Back = ({ to, label }: { to: string; label: string }) => {
+    const nav = useNavigate();
+    return <BackButton onPress={() => nav(to)}>Back to {label}</BackButton>;
+};
 
 const Loading = ({ error }: { error?: string | null }) => <p className="py-24 text-center text-sm text-ink-500">{error ?? "Loading…"}</p>;
 
@@ -130,7 +131,7 @@ export function DepartmentPage({ id }: { id: number }) {
 
     return (
         <div className="flex flex-col gap-5">
-            <Back to="/departments" label="All departments" />
+            <Back to="/departments" label="all departments" />
             <header className="flex flex-wrap items-start justify-between gap-4">
                 <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2"><CodeTag code={d.code} /><TypeTag type={d.type} /><StatusText on={d.active} /></div>
@@ -305,7 +306,7 @@ export function SubDepartmentPage({ id }: { id: number }) {
 
     return (
         <div className="flex flex-col gap-5">
-            <Back to={d ? `/departments/${d.id}` : "/departments"} label={d?.name ?? "All departments"} />
+            <Back to={d ? `/departments/${d.id}` : "/departments"} label={d?.name ?? "all departments"} />
             {header}
             <div className="grid grid-cols-1 border border-ink-200 bg-white dark:border-white/10 dark:bg-ink-900 sm:grid-cols-3 sm:divide-x sm:divide-ink-200 dark:sm:divide-white/10">
                 <Leader role="Executive Leader" who={s.el} onChoose={canWrite ? () => setEdit(true) : undefined} />

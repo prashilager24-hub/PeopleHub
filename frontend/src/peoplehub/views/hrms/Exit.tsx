@@ -8,9 +8,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import axios from "axios";
-import { ArrowLeft, CheckCircle2, ClipboardCheck, DoorOpen, FileSignature, Hourglass, Info, LogOut, MessageSquare, UserMinus } from "lucide-react";
+import { CheckCircle2, ClipboardCheck, DoorOpen, FileSignature, Hourglass, Info, LogOut, MessageSquare, UserMinus } from "lucide-react";
 import {
-  Button, Card, Checkbox, Chip, Input, Modal, ModalBody, ModalContent, ModalFooter, ModalHeader, Select, SelectItem, Spinner, Tab, Tabs, Textarea,
+  BackButton, Button, Card, Checkbox, Chip, Input, Modal, ModalBody, ModalContent, ModalFooter, ModalHeader, Select, SelectItem, Spinner, Tab, Tabs, Textarea,
 } from "@/components/ui";
 import {
   Avatar, BASE, Empty, FileLink, FilePicker, Header, PersonPicker, StatusChip, Timeline, addDaysIso, data, day, diffDays, fail, ok, todayIso, useLoad, usePeople,
@@ -197,7 +197,7 @@ function ExitDetail({ x: initial, self, hr, checklist, onChanged, onBack }: { x:
 
   return (
     <div className="flex flex-col gap-5">
-      {onBack && <Button variant="light" className="self-start px-0" startContent={<ArrowLeft size={15} />} onPress={onBack}>All exit requests</Button>}
+      {onBack && <BackButton onPress={onBack}>Back to all exit requests</BackButton>}
       <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_320px]">
         <div className="flex flex-col gap-5">
           <div className="flex flex-col gap-4 border border-ink-200 p-5 dark:border-white/10">

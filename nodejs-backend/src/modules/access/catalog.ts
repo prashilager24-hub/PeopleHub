@@ -78,9 +78,10 @@ export const CATALOG: ModuleDef[] = [
   },
   {
     id: 'hubg_pms', label: 'People Hub: PMS', description: 'The PMS section of the People Hub menu; each page below is its own permission', children: [
+      { id: 'hub_taskly_daily_tasks', label: 'Daily Tasks', description: 'Log the day’s tasks of every sub department the person is in (create), change entries not approved yet (update); leaders see their team, Admins log for anyone' },
       { id: 'hub_taskly_worklog', label: 'Worklog', description: 'People Hub page (sample data for now) (on hold)' },
       { id: 'hub_taskly_goals', label: 'Target & Goals', description: 'Target and goal entries (real data); everyone adds their own targets, only Admins add goals' },
-      { id: 'hub_taskly_epa_review', label: 'EPA Review', description: 'People Hub page (sample data for now)' },
+      { id: 'hub_taskly_epa_review', label: 'EPA Review', description: 'Quarter-wise goal %, target % and PMS score with self comments, manager and HR feedback; update = HR (sees everyone and writes the HR feedback)' },
     ],
   },
   {

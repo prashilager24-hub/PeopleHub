@@ -1,8 +1,10 @@
 import { Router } from 'express';
+import type { Request } from 'express';
 import { z } from 'zod';
 import { authenticate } from '../../middlewares/auth';
 import { validate } from '../../middlewares/validate';
 import { sendJava } from '../../utils/javaCompat';
+import { assertLeads } from '../access/team';
 import * as svc from './form.service';
 
 /**
@@ -13,6 +15,13 @@ import * as svc from './form.service';
 
 const router = Router();
 router.use(authenticate);
+
+// Entries feed the PMS score: a person writes their own, a leader also their team's, an Admin anyone's.
+const assertOwnOrTeam = (req: Request, people: (number | null | undefined)[]) =>
+  assertLeads(Number(req.user!.sub), Number(req.user!.role), people, { self: true }, 'You can add or change only your own and your team’s entries');
+// A revised figure is the reviewer's: never one's own
+const assertTeamOnly = (req: Request, people: (number | null | undefined)[]) =>
+  assertLeads(Number(req.user!.sub), Number(req.user!.role), people, { self: false }, 'You can revise only your team’s figures');
 
 const num = z.coerce.number();
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -106,12 +115,17 @@ const GoalUpdateSchema = z.object({
 
 // POST /form/bulkCreate — body is a bare array of entries
 router.post('/bulkCreate', validate(z.array(WorkEntrySchema)), async (req, res, next) => {
-  try { sendJava(res, await svc.bulkCreateUserWorkData(req.body)); } catch (e) { next(e); }
+  try {
+    await assertOwnOrTeam(req, (req.body as { userID?: number | null }[]).map((x) => x.userID));
+    sendJava(res, await svc.bulkCreateUserWorkData(req.body));
+  } catch (e) { next(e); }
 });
 
 // POST /form/bulkWork — a day's activities + goals, or a FULL_DAY leave
 router.post('/bulkWork', validate(WorkAndGoalSchema), async (req, res, next) => {
   try {
+    const b = req.body as z.infer<typeof WorkAndGoalSchema>;
+    await assertOwnOrTeam(req, [b.userID, ...(b.activities ?? []).map((x) => x.userID), ...(b.goals ?? []).map((x) => x.userID)]);
     const { httpStatus, body } = await svc.bulkWork(req.body);
     res.status(httpStatus).type('text/plain').send(body);
   } catch (e) { next(e); }
@@ -132,6 +146,8 @@ router.post('/list', validate(ListFilterSchema), async (req, res, next) => {
 // PATCH /form/bulkUpdate
 router.patch('/bulkUpdate', validate(WorkAndGoalSchema), async (req, res, next) => {
   try {
+    const b = req.body as z.infer<typeof WorkAndGoalSchema>;
+    await assertOwnOrTeam(req, await svc.ownersOf((b.activities ?? []).map((x) => x.dailyTaskLogID), (b.goals ?? []).map((x) => x.userGoalDataID)));
     await svc.bulkUpdateWorkAndGoals(req.body);
     res.type('text/plain').send('Updated Successfully');
   } catch (e) { next(e); }
@@ -139,7 +155,10 @@ router.patch('/bulkUpdate', validate(WorkAndGoalSchema), async (req, res, next) 
 
 // PUT /form/revised-target
 router.put('/revised-target', validate(RevisedTargetSchema), async (req, res, next) => {
-  try { sendJava(res, await svc.updateRevisedTarget(req.body, Number(req.user!.sub))); } catch (e) { next(e); }
+  try {
+    await assertTeamOnly(req, [req.body.dailyTaskLogID != null ? (await svc.ownersOf([req.body.dailyTaskLogID], []))[0] : req.body.userID]);
+    sendJava(res, await svc.updateRevisedTarget(req.body, Number(req.user!.sub)));
+  } catch (e) { next(e); }
 });
 
 // GET /form/revised-target/:dailyTaskLogID
@@ -162,7 +181,10 @@ router.get('/revised-target', async (req, res, next) => {
 
 // PUT /form/goal/update
 router.put('/goal/update', validate(GoalUpdateSchema), async (req, res, next) => {
-  try { sendJava(res, await svc.updateGoal(req.body)); } catch (e) { next(e); }
+  try {
+    await assertOwnOrTeam(req, [req.body.userId]);
+    sendJava(res, await svc.updateGoal(req.body));
+  } catch (e) { next(e); }
 });
 
 export default router;

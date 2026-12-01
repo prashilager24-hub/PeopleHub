@@ -63,6 +63,14 @@ npm run db:migrate         # migrate.ts now lives in src/database/ (the npm scri
 | `050_variable_pay_top_slab_100` | Variable Pay policy: a PMS score of 100% or more pays 100% (was "at the score, up to 120%") |
 | `051_geo_location` | Geo location: location / device time / clock drift columns on `AuthEvent` and `UserSession` |
 | `052_geo_place_names` | Place names for locations ("Bengaluru, KA, India"): `GeoPlace` cache, `PlaceName` columns |
+| `053_ip_places` | IP address locations ("Bengaluru, KA, India · ACT Fibernet"): `IpPlace` cache |
+| `053_application_preferred_location_github` | Talent: preferred location and GitHub link on applications |
+| `054_real_network` | "Connected from" behind a VPN: browser network IP (`NetworkIP`), IP time zone (`IpPlace.TimeZone`) |
+| `045_fix_round_status_enum`, `048_open_roles_revoke_softdelete` | Talent; 045 moved here from `src/config/migrations`, 048 now runs on MySQL 8 and MariaDB |
+| `055_manager_lead_change_requests` | Appraisal → Change Requests for Managers and Leads (they already allocate) |
+| `056_daily_tasks` | PMS → Daily Tasks page access for every non-admin role |
+
+**nginx must pass the visitor's IP** (for IP addresses and IP locations): in the API `location` block keep `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;` and `proxy_set_header X-Real-IP $remote_addr;`. Without them every sign-in shows the proxy's internal address (10.x / 172.x / 192.168.x) and no IP location.
 
 **Geo location needs HTTPS:** browsers give the location only on `https://` pages (and `localhost`). Signing in is not possible without it, so the site must be served over HTTPS before this goes live.
 
@@ -116,6 +124,88 @@ cd ../frontend && npm install
 Restart both. Then, only if needed, restore the backup from step 1. HRMS has an undo script: `nodejs-backend/src/database/migrations/down/045_hrms.down.sql`.
 
 ---
+
+## 2026-12-01 — module audit in all five roles: access and data fixes
+Summary: PMS Dashboard, PMS, Appraisal, Variable Pay, Access Management and Tasks / Targets / Goals checked as Employee, Manager, HR, Finance Head and Admin; what was broken is fixed.
+### Frontend
+- PMS Dashboard, every view: All / Goals / Targets tabs sit above the Target & Goal entries (not at the top); Docs column, "Show only" and Manager shift (column, Adjust weighting, score guide line) removed. The server still has the shift API; nothing uses it.
+- PMS Dashboard: a person opened from an overview shows All quarters / Q1–Q4 tabs, and "Back to Team scores" returns to that table. Shared `BackButton` (components/ui) used in EPA Review, Exit, Document Centre, Appraisal, Department Management and Profile.
+- New page PMS → **Daily Tasks** (`views/pms/DailyTasks.tsx`): every active task of every sub department the person is in, on one form; leave, Excel import / export, My entries with status and edit, Team / Everyone. Same `UserWorkData` rows as Daily Activity.
+- Variable Pay Overview: Send back sits under the status, short half-year label; the policy no longer mentions the manager shift.
+- Switch User: pick a user type first (Super Admin, Admin, Finance, HR, EL, FL, Manager, Lead, Employee, Intern), then the person; grouped by sub department, with search. Server: `GET /user/switch-options` (admins only).
+### Backend
+- `/daily-tasks` (modules/tasks/dailyTasks.*), page access `hub_taskly_daily_tasks`.
+- Daily log (`/form/bulkCreate`, `bulkWork`, `bulkUpdate`, `goal/update`): a person writes only their own entries, a leader also their team's, an Admin anyone's. Before, anyone signed in could change anyone's entries (they feed the PMS score).
+- `/form/revised-target` and `/userGoalData/revised-goal`: only the person's leaders or an Admin. Revised goal saving failed every time (the server expected other field names); it now saves, with enter / approve / reject stamped.
+- `/departmentGoals/approve` takes the approver from the sign-in, not from the request.
+- Editing a target or goal no longer switches it off when the form does not send `isActive`; task create / update return the real error status.
+- Target & Goals: goals cannot have a future date (single and bulk); "today" is the server's local date.
+- EPA Review: HR Operations can open everyone's EPA and write the HR feedback.
+- Variable Pay: bulk approve / paid checks every row before changing any.
+- Figures refresh after every saved entry, also when two people save at the same moment (`refreshDailyEfficiency`).
+- Removed unused, unguarded endpoints: `/departmentTasks/work/*`, `/departmentTasks/leave/*`, `/departmentGoals/data/*`, `/departmentGoals/pms*`.
+### Database    – `npm run db:migrate` (055, 056; the two Talent migrations above)
+### Env / config – `npm install` in both folders (Talent: `mammoth` for DOCX preview)
+### Notes       – restart backend and frontend. Includes the Talent commits of 2026-12-01 (apply form fields, DOC/DOCX preview). `src/scripts/appraisalFlowCheck.ts` brought up to date with per-page access.
+
+---
+
+## 2026-11-30 — Geo location: "Connected from" shows where people really are, even with a VPN  (branch HRMS-Module-Update)
+Summary: Admin → User Locations and My profile → Active logs now show **Connected from**, the real place, instead of the VPN's city. A website cannot read the real IP through a full VPN, so it is worked out from every clue, in this order:
+1. **Real internet connection:** the browser reports its own public IP through WebRTC (a STUN request, like a video call). Many VPN extensions and proxies do not route it, so when it differs from the IP the server sees, that is the real connection and its city is shown.
+2. **Device location** (GPS / Wi-Fi), unless it does not fit the device's own time zone. Example: "New York ±10 m" on a computer set to India time is faked by a VPN extension.
+3. **IP location**, unless its time zone does not fit the device's (then it is a VPN / proxy).
+4. **Device time zone only** (e.g. "India"), when a full VPN hides everything else: a VPN cannot change the computer's clock setting.
+
+A VPN is marked "VPN on · shows New York City, NY, United States · M247 …" under the place, and next to the IP. Nothing is blocked. Private request IPs (office network, localhost, internal proxy) are not counted as a VPN.
+
+### Frontend
+- `lib/geo.ts`: `findNetworkIp()` (WebRTC) and `getLocationWithNetwork()`, used at sign-in (`pages/login.tsx`) and by `LocationGuard`.
+- `components/common/GeoCells.tsx`: `ConnectedCell`; `IpCell` shows the VPN badge and the real IP.
+- `pages/userLocations.tsx`, `pages/profile.tsx`: "Connected from" column (search and Excel too: Connected from, Found from, VPN, Real network IP).
+### Backend
+- `modules/auth/realLocation.ts` (new): `connectedFrom()` rules, time zone offsets, time zone → country.
+- `geo.ts`: optional `networkIp` in the location. `session.service.ts` / activity ping store it. `ipPlace.ts` keeps each IP's time zone.
+- `activity.service.ts` (`withConnected`), `profile.service.ts`: return `connected` (and `lastConnected` for an open session).
+### Database
+- `054_real_network.sql` (undo: `down/054_real_network.down.sql`). It also marks cached IP lookups as old, so they are looked up again with their time zone.
+### Env / config
+- none. The browser contacts the public STUN servers `stun.l.google.com` / `stun.cloudflare.com` to learn its own IP.
+### Notes
+- Checked:
+  - Rules: local ::1 + browser public IP → Bengaluru, not a VPN. VPN + faked New York, no WebRTC IP → "India" (time zone), VPN. VPN + faked New York + WebRTC home IP → Bengaluru (real network), VPN. VPN app + real Wi-Fi location → Bengaluru (device), VPN. No VPN → Bengaluru. VPN server in India → Bengaluru, not flagged.
+  - The same four sign-in cases through the real API.
+  - User Locations in a browser: Super Admin Two now shows "India · device time zone only · VPN on · shows New York City".
+  - Frontend builds; backend tsc clean.
+- **Limit:** a full VPN app that also blocks WebRTC hides the real IP completely; then only the country (from the time zone) or the device's GPS / Wi-Fi location is known.
+- Production: `npm run db:migrate` (applies 054), restart both.
+
+## 2026-11-30 — Geo location: real public IP and IP location  (branch HRMS-Module-Update)
+Summary:
+- **Real IP:** the IP address recorded is now the person's public internet address, read from the proxy headers (X-Forwarded-For from the right, X-Real-IP, CF-Connecting-IP), not the internal address of the proxy, load balancer or tunnel in front of the app (e.g. 10.199.10.133).
+- **IP location:** each IP now shows where it is and whose network it is, e.g. "Bengaluru, KA, India · ACT Fibernet", next to the device location in My profile → Active logs and Admin → User Locations (search and Excel too). Internal addresses show "Private network".
+- **VPN:** with a VPN on, the IP is the VPN server's, so the IP location is the VPN's city too. Showing the device location and the IP location side by side makes a mismatch visible. Nothing is blocked (user's decision).
+
+### Frontend
+- `components/common/GeoCells.tsx`: `IpCell` (IP, IP location, network).
+- `pages/profile.tsx`, `pages/userLocations.tsx`: "Device location" and "IP address & IP location" columns.
+### Backend
+- `utils/clientIp.ts` (new): public client IP from the proxy headers. Used for sign-in events, sessions and the location check.
+- `modules/auth/ipPlace.ts` (new): IP lookup, cached 30 days per IP in `IpPlace`, 1 a second, after the response.
+- `activity.service.ts`, `profile.service.ts`: return `ipInfo`.
+### Database
+- `053_ip_places.sql` (undo: `down/053_ip_places.down.sql`).
+### Env / config
+- Optional: `IPGEO_ENABLED` (default `true`), `IPGEO_URL` (default `https://ipapi.co/{ip}/json/`, free tier 1,000 lookups a day; each IP is looked up once a month).
+- The server needs outgoing HTTPS to `ipapi.co`.
+- nginx must pass X-Forwarded-For / X-Real-IP (see the PRODUCTION note above).
+### Notes
+- Checked:
+  - IP reading: nginx one hop, two proxies with a 10.x hop, a spoofed left-most value, IPv6-mapped IPv4 → the public IP each time; with no headers, the private address is kept.
+  - Live lookups: 8.8.8.8 → "Mountain View, CA, United States · Google LLC"; 1.1.1.1 → "Sydney, NSW, Australia · Cloudflare, Inc."; 10.199.10.133 → Private network.
+  - A sign-in through a proxy header stored the public IP with its location on the session and the event.
+  - Frontend builds; backend tsc clean.
+- Production: `npm run db:migrate` (applies 053), check the nginx headers, restart both.
 
 ## 2026-11-30 — Geo location: place names ("Bengaluru, KA, India")  (branch HRMS-Module-Update)
 Summary: every location in My profile → Active logs and Admin → User Locations now shows the place name ("Bengaluru, KA, India") above the coordinates. Search and Excel include it. Device time on an open session falls back to the latest reading (it showed "—" for sessions started before geo location).

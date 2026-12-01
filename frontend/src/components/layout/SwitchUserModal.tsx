@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import axios from "axios";
 import { useNavigate } from "react-router-dom";
 import { Users } from "lucide-react";
@@ -17,13 +17,16 @@ import {
 import { getCurrentUser, getOriginalUser, switchToUser } from "../../lib/userSwitch";
 import { homePath } from "@/lib/permissions";
 
-// Topbar "Switch User" (requirements ADM-01–ADM-03): pick a department, then a user in it,
-// and open the app as that user. The "Viewing as … / Return" banner comes from SwitchedUserBanner.
+// Topbar "Switch User" (requirements ADM-01–ADM-03): pick a user type, then a person of that type (by sub department),
+// and open the app as that person. The "Viewing as … / Return" banner comes from SwitchedUserBanner.
 
-interface Option {
-    id: number;
-    name: string;
-}
+type UserType = "SUPER_ADMIN" | "ADMIN" | "FINANCE" | "HR" | "EL" | "FL" | "MANAGER" | "LEAD" | "EMPLOYEE" | "INTERN";
+interface Person { id: number; name: string; email: string; role: string; subDepartment: string; financeHead: boolean; types: UserType[] }
+const TYPES: [UserType, string][] = [
+    ["SUPER_ADMIN", "Super Admin"], ["ADMIN", "Admin"], ["FINANCE", "Finance"], ["HR", "HR"], ["EL", "EL"], ["FL", "FL"],
+    ["MANAGER", "Manager"], ["LEAD", "Lead"], ["EMPLOYEE", "Employee"], ["INTERN", "Intern"],
+];
+const LAST = "switch-user-type";
 
 const API = "/t2.0/authentificationUtilization";
 
@@ -39,65 +42,41 @@ export default function SwitchUserModal() {
     const { isOpen, onOpen, onOpenChange, onClose } = useDisclosure();
     const navigate = useNavigate();
 
-    const [departments, setDepartments] = useState<Option[]>([]);
-    const [users, setUsers] = useState<Option[]>([]);
-    const [departmentId, setDepartmentId] = useState<string>("");
+    const [people, setPeople] = useState<Person[] | null>(null);
+    const [type, setType] = useState<UserType | "">(() => { try { return (localStorage.getItem(LAST) as UserType) || ""; } catch { return ""; } });
+    const [search, setSearch] = useState("");
     const [userId, setUserId] = useState<string>("");
-    const [loadingUsers, setLoadingUsers] = useState(false);
     const [switching, setSwitching] = useState(false);
 
-    // Departments: loaded when the modal first opens
+    // loaded each time the drawer opens, so new people and role changes show
     useEffect(() => {
-        if (!isOpen || departments.length) return;
-        const admin = adminUser();
-        axios
-            .post(
-                `${API}/Department/list?page=0&size=0`,
-                { searchText: "", filter: "Active", roleID: admin?.userRole, userID: admin?.userID },
-                { headers: { Authorization: `Bearer ${admin?.token ?? ""}` } },
-            )
-            .then((res) =>
-                setDepartments(
-                    (res.data?.response?.departments ?? []).map((d: any) => ({ id: d.departmentID, name: d.departmentName })),
-                ),
-            )
-            .catch(() => addToast({ title: "Could not load departments", color: "danger" }));
-    }, [isOpen, departments.length]);
+        if (!isOpen) return;
+        axios.get(`${API}/user/switch-options`, { headers: { Authorization: `Bearer ${adminUser()?.token ?? ""}` } })
+            .then((res) => setPeople(res.data?.response ?? []))
+            .catch((e) => { setPeople([]); addToast({ title: "Could not load the users", description: e?.response?.data?.message, color: "danger" }); });
+    }, [isOpen]);
 
-    // Users: reloaded whenever the department changes
-    useEffect(() => {
-        setUserId("");
-        setUsers([]);
-        if (!departmentId) return;
-        setLoadingUsers(true);
-        axios
-            .post(
-                `${API}/users/read?page=0&size=0`,
-                { filter: "Active", searchText: "", departmentID: Number(departmentId) },
-                { headers: { Authorization: `Bearer ${adminUser()?.token ?? ""}` } },
-            )
-            .then((res) =>
-                setUsers(
-                    (res.data?.response?.users ?? [])
-                        .map((u: any) => ({ id: u.userID, name: u.userName }))
-                        .sort((a: Option, b: Option) => a.name.localeCompare(b.name)),
-                ),
-            )
-            .catch(() => addToast({ title: "Could not load users", color: "danger" }))
-            .finally(() => setLoadingUsers(false));
-    }, [departmentId]);
-
-    const reset = () => {
-        setDepartmentId("");
-        setUserId("");
-    };
+    const pickType = (t: UserType) => { setType(t); setUserId(""); setSearch(""); try { localStorage.setItem(LAST, t); } catch { /* private window */ } };
+    const reset = () => { setUserId(""); setSearch(""); };
+    const q = search.trim().toLowerCase();
+    // the people of the chosen type, under their sub department
+    const groups = useMemo(() => {
+        const m = new Map<string, Person[]>();
+        for (const p of people ?? []) {
+            if (!type || !p.types.includes(type) || (q && !`${p.name} ${p.email} ${p.subDepartment}`.toLowerCase().includes(q))) continue;
+            const k = p.subDepartment || "No sub department";
+            m.set(k, [...(m.get(k) ?? []), p]);
+        }
+        return [...m.entries()].sort((a, b) => Number(a[0] === "No sub department") - Number(b[0] === "No sub department") || a[0].localeCompare(b[0]));
+    }, [people, type, q]);
+    const count = (t: UserType) => (people ?? []).filter((p) => p.types.includes(t)).length;
 
     const handleSwitch = async () => {
         if (!userId) return;
         setSwitching(true);
         try {
             await switchToUser(Number(userId), adminUser()?.token ?? "");
-            const name = users.find((u) => String(u.id) === userId)?.name ?? "the selected user";
+            const name = people?.find((u) => String(u.id) === userId)?.name ?? "the selected user";
             addToast({ title: "Switched user", description: `You are now viewing Taskly as ${name}.`, color: "success" });
             reset();
             onClose();
@@ -115,11 +94,6 @@ export default function SwitchUserModal() {
         }
     };
 
-    const [deptSearch, setDeptSearch] = useState("");
-    const [userSearch, setUserSearch] = useState("");
-    const shownDepartments = departments.filter((d) => d.name.toLowerCase().includes(deptSearch.toLowerCase()));
-    const shownUsers = users.filter((u) => u.name.toLowerCase().includes(userSearch.toLowerCase()));
-
     if (!canSwitchUser()) return null;
 
     const row = (active: boolean) =>
@@ -129,7 +103,7 @@ export default function SwitchUserModal() {
                 : "border-ink-200 text-ink-800 hover:border-brand-500 dark:border-white/10 dark:text-ink-100"
         }`;
 
-    // Plain lists inside the canvas (no pop-up menus), so picking a department never dismisses it
+    // Plain lists inside the canvas (no pop-up menus), so picking a type never dismisses it
     return (
         <>
             <Button size="sm" variant="bordered" startContent={<Users size={14} />} onPress={onOpen}>
@@ -144,30 +118,35 @@ export default function SwitchUserModal() {
                     </DrawerHeader>
                     <DrawerBody className="gap-6">
                         <section className="flex flex-col gap-2">
-                            <p className="eyebrow">1 · Department</p>
-                            <Input size="sm" placeholder="Search departments" value={deptSearch} onValueChange={setDeptSearch} />
-                            <div className="flex max-h-56 flex-col gap-1.5 overflow-y-auto">
-                                {shownDepartments.map((d) => (
-                                    <button key={d.id} type="button" className={row(String(d.id) === departmentId)} onClick={() => { setDepartmentId(String(d.id)); setUserSearch(""); }}>
-                                        {d.name}
+                            <p className="eyebrow">1 · User type</p>
+                            <div className="grid grid-cols-2 gap-1.5" role="radiogroup" aria-label="User type">
+                                {TYPES.map(([key, label]) => (
+                                    <button key={key} type="button" role="radio" aria-checked={type === key} className={row(type === key)} onClick={() => pickType(key)}>
+                                        <span>{label}</span>
+                                        <span className="text-xs font-normal tabular-nums text-ink-500 dark:text-ink-400">{people ? count(key) : "…"}</span>
                                     </button>
                                 ))}
-                                {!shownDepartments.length && <p className="text-xs text-ink-500 dark:text-ink-400">{departments.length ? "No matching department." : "Loading departments…"}</p>}
                             </div>
                         </section>
 
-                        <section className="flex flex-col gap-2">
+                        <section className="flex min-h-0 flex-1 flex-col gap-2">
                             <p className="eyebrow">2 · User</p>
-                            <Input size="sm" placeholder="Search users" value={userSearch} onValueChange={setUserSearch} isDisabled={!departmentId} />
-                            <div className="flex max-h-56 flex-col gap-1.5 overflow-y-auto">
-                                {shownUsers.map((u) => (
-                                    <button key={u.id} type="button" className={row(String(u.id) === userId)} onClick={() => setUserId(String(u.id))}>
-                                        {u.name}
-                                    </button>
+                            <Input size="sm" placeholder="Search name, email or sub department" value={search} onValueChange={setSearch} isDisabled={!type} />
+                            <div className="flex flex-col gap-4 overflow-y-auto">
+                                {type && groups.map(([sub, list]) => (
+                                    <div key={sub} className="flex flex-col gap-1.5">
+                                        <p className="text-xs font-semibold text-ink-500 dark:text-ink-400">{sub}</p>
+                                        {list.map((u) => (
+                                            <button key={u.id} type="button" aria-pressed={String(u.id) === userId} className={row(String(u.id) === userId)} onClick={() => setUserId(String(u.id))}>
+                                                <span className="min-w-0"><span className="block truncate">{u.name}</span><span className="block truncate text-xs font-normal text-ink-500 dark:text-ink-400">{u.email}</span></span>
+                                                <span className="ml-3 shrink-0 text-xs font-normal text-ink-500 dark:text-ink-400">{type === "FINANCE" && u.financeHead ? "Finance Head" : u.types.filter((t) => t !== type).map((t) => TYPES.find(([k]) => k === t)![1]).join(", ")}</span>
+                                            </button>
+                                        ))}
+                                    </div>
                                 ))}
-                                {!departmentId && <p className="text-xs text-ink-500 dark:text-ink-400">Choose a department first.</p>}
-                                {departmentId && loadingUsers && <p className="text-xs text-ink-500 dark:text-ink-400">Loading users…</p>}
-                                {departmentId && !loadingUsers && users.length === 0 && <p className="text-xs text-ink-500 dark:text-ink-400">No active users in this department.</p>}
+                                {!type && <p className="text-xs text-ink-500 dark:text-ink-400">Choose a user type first.</p>}
+                                {type && !people && <p className="text-xs text-ink-500 dark:text-ink-400">Loading users…</p>}
+                                {type && people && !groups.length && <p className="text-xs text-ink-500 dark:text-ink-400">{q ? "No matching user." : "No active users of this type."}</p>}
                             </div>
                         </section>
                     </DrawerBody>
