@@ -1,3 +1,4 @@
+import { switchOptions } from './switchOptions';
 import { Router } from 'express';
 import { authenticate } from '../../middlewares/auth';
 import { requireModule } from '../../middlewares/permission';
@@ -35,6 +36,10 @@ router.post('/resetPassword', authLimiter, validate(ResetPasswordSchema), ctrl.r
 router.post('/users/read', authenticate, validate(UsersReadSchema), ctrl.getUsersHandler);
 router.post('/updateUserStatus', authenticate, requireModule('accessmgmt', 'update'), validate(UpdateUserStatusSchema), ctrl.updateUserStatusHandler);
 router.post('/usersArchive', authenticate, requireModule('accessmgmt', 'delete'), validate(ArchiveUsersSchema), ctrl.archiveUsersHandler);
+// who can be switched to, with their user types (Switch User)
+router.get('/user/switch-options', authenticate, async (req, res, next) => {
+  try { res.json({ status: true, statusCode: 200, response: await switchOptions(Number(req.user!.role)) }); } catch (e) { next(e); }
+});
 router.post('/user/switch', authenticate, validate(SwitchUserSchema), ctrl.switchUserHandler);
 router.post('/logout', authenticate, ctrl.logoutHandler);
 router.put('/user/theme', authenticate, validate(ThemeSchema), ctrl.saveThemeHandler);

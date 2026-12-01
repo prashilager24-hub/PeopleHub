@@ -137,6 +137,26 @@ export async function calculateAndSaveDailyEfficiency(options: { dryRun?: boolea
   }
 }
 
+/**
+ * Rebuild after an entry was saved, in the background. Saves that come while a rebuild runs are not lost: one more
+ * rebuild follows it, so the figures always include the last entry.
+ */
+let wanted = false, refreshing = false;
+export function refreshDailyEfficiency(): void {
+  wanted = true;
+  if (refreshing) return;
+  refreshing = true;
+  void (async () => {
+    try {
+      while (wanted) {
+        wanted = false;
+        const r = await calculateAndSaveDailyEfficiency();
+        if (r.skipped) { wanted = true; await new Promise((done) => setTimeout(done, 1000)); } // the 6 AM run or /calculateAll is busy
+      }
+    } catch (err) { logger.error({ err }, 'Efficiency recalculation after an entry failed'); } finally { refreshing = false; }
+  })();
+}
+
 export function scheduleEfficiencyCalculation(): void {
   cron.schedule('0 6 * * *', () => {
     calculateAndSaveDailyEfficiency().catch((err) => logger.error({ err }, 'Daily efficiency calculation failed'));

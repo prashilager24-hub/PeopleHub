@@ -394,7 +394,8 @@ async function assertNotOwn(actorId: number, role: number, r: RequestView) {
 }
 
 export async function financeApprove(actorId: number, role: number, items: { id: number; amount?: number | null }[], comment: string | null) {
-  const done = [];
+  // every row is checked first, so one wrong row leaves none half done
+  const ready: { r: RequestView; value: number }[] = [];
   for (const it of items) {
     const r = await one(it.id);
     if (r.status !== 'WITH_FINANCE') throw AppError.badRequest(`${r.name}'s appeal is not waiting for approval`);
@@ -402,6 +403,10 @@ export async function financeApprove(actorId: number, role: number, items: { id:
     const value = it.amount ?? r.proposedAmount;
     if (value < 0 || value > (await maxAmount(r))) throw AppError.badRequest(`${r.name}: the amount must be between ₹0 and ${inr(await maxAmount(r))}`);
     if (value !== r.proposedAmount && !comment?.trim()) throw AppError.badRequest(`Give a reason for changing ${r.name}'s amount`);
+    ready.push({ r, value });
+  }
+  const done = [];
+  for (const { r, value } of ready) {
     await pool.execute("UPDATE VariablePayRequest SET Status = 'APPROVED', FinalAmount = ? WHERE RequestID = ?", [value, r.id]);
     await log(r.id, actorId, 'FINANCE', 'APPROVED', value, comment);
     await notify([r.userId], 'Variable pay approved', `Your variable pay for ${r.periodLabel} is approved: ${inr(value)}.`, '/hub/variable-pay/my', actorId);
@@ -423,10 +428,15 @@ export async function financeReturn(actorId: number, role: number, id: number, c
 }
 
 export async function markPaid(actorId: number, ids: number[], paidOn: string) {
-  let n = 0;
-  for (const id of ids) {
+  const ready: RequestView[] = [];
+  for (const id of new Set(ids)) {
     const r = await one(id);
     if (r.status !== 'APPROVED') throw AppError.badRequest(`${r.name}'s appeal is not approved yet`);
+    ready.push(r);
+  }
+  let n = 0;
+  for (const r of ready) {
+    const id = r.id;
     await pool.execute("UPDATE VariablePayRequest SET Status = 'PAID', PaidOn = ? WHERE RequestID = ?", [paidOn, id]);
     await log(id, actorId, 'FINANCE', 'PAID', r.finalAmount, `Paid on ${paidOn}`);
     await notify([r.userId], 'Variable pay paid', `Your variable pay for ${r.periodLabel} (${inr(r.finalAmount ?? 0)}) was paid on ${paidOn}.`, '/hub/variable-pay/my', actorId);

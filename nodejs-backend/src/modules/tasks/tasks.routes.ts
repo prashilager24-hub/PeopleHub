@@ -2,7 +2,6 @@ import { Router } from 'express';
 import { authenticate } from '../../middlewares/auth';
 import { validate } from '../../middlewares/validate';
 import { z } from 'zod';
-import { sendSuccess } from '../../utils/response';
 import { sendJava } from '../../utils/javaCompat';
 import * as svc from './tasks.service';
 
@@ -38,38 +37,13 @@ const TaskListSchema = z.object({
   endDate: z.string().nullish(),
 }).passthrough();
 
-const LogWorkSchema = z.object({
-  TaskID: z.number().int().positive(),
-  UserID: z.number().int().positive(),
-  WorkDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-  AllocatedTime: z.number().positive(),
-  TimeTakenToWork: z.number().positive(),
-  DepartmentID: z.number().int().positive(),
-  AchivedUnits: z.number().min(0),
-  TaskMeta: z.record(z.unknown()).optional(),
-  RevisedTarget: z.number().optional(),
-});
-
-const WorkDataQuerySchema = z.object({
-  UserID: z.number().int().positive().optional(),
-  DepartmentID: z.number().int().positive().optional(),
-  fromDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-  toDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-});
-
-const LogLeaveSchema = z.object({
-  UserID: z.number().int().positive(),
-  WorkDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-  LeaveType: z.enum(['HALF_DAY', 'FULL_DAY']),
-});
-
 // ── Java paths under /t2.0/authentificationUtilization/departmentTasks ────────
 
 // These return the Java response bodies unwrapped — the frontend reads them directly.
 
 // POST /departmentTasks/create
 router.post('/create', validate(TaskSchemaCreate), async (req, res, next) => {
-  try { sendJava(res, await svc.createDepartmentTask(req.body)); } catch (e) { next(e); }
+  try { const r = await svc.createDepartmentTask(req.body); sendJava(res, r, r.statusCode); } catch (e) { next(e); }
 });
 
 // POST /departmentTasks/list?page=&size=&sortBy=
@@ -96,7 +70,7 @@ router.post('/getTasksByDepartment', async (req, res, next) => {
 
 // PUT /departmentTasks/update/:id
 router.put('/update/:id', validate(TaskSchema), async (req, res, next) => {
-  try { sendJava(res, await svc.updateDepartmentTask(Number(req.params['id']), req.body)); } catch (e) { next(e); }
+  try { const r = await svc.updateDepartmentTask(Number(req.params['id']), req.body); sendJava(res, r, r.statusCode); } catch (e) { next(e); }
 });
 
 // PUT /departmentTasks/:taskID/status?isActive=true|false
@@ -104,23 +78,6 @@ router.put('/:taskID/status', async (req, res, next) => {
   try {
     const result = await svc.updateDepartmentTaskStatus(Number(req.params['taskID']), req.query['isActive'] === 'true');
     sendJava(res, result, result.statusCode);
-  } catch (e) { next(e); }
-});
-
-// ── Convenience routes kept from prior implementation ─────────────────────────
-router.post('/work/log', validate(LogWorkSchema), async (req, res, next) => {
-  try { sendSuccess(res, await svc.logWork(req.body), 201); } catch (e) { next(e); }
-});
-router.post('/work/read', validate(WorkDataQuerySchema), async (req, res, next) => {
-  try { sendSuccess(res, await svc.getWorkData(req.body)); } catch (e) { next(e); }
-});
-router.post('/leave/log', validate(LogLeaveSchema), async (req, res, next) => {
-  try { sendSuccess(res, await svc.logLeave(req.body), 201); } catch (e) { next(e); }
-});
-router.get('/leave/:userID', async (req, res, next) => {
-  try {
-    const { from = '', to = '' } = req.query as { from?: string; to?: string };
-    sendSuccess(res, await svc.getUserLeave(Number(req.params['userID']), from, to));
   } catch (e) { next(e); }
 });
 

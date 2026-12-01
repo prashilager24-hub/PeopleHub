@@ -7,6 +7,7 @@
  * cards are flat bordered surfaces; chips are tracked uppercase badges; modals use the pop shadow.
  * Colors, radius and fonts come from the theme in tailwind.config.js.
  */
+import { ArrowLeft } from "lucide-react";
 import { forwardRef } from "react";
 import { cn } from "@heroui/theme";
 import {
@@ -275,4 +276,9 @@ export function Drawer({ classNames, placement = "right", size = "xl", ...props 
       {...props}
     />
   );
+}
+
+/** Leaves a drill-in view (a person, a quarter, a department): says where it goes back to. Same look in every module. */
+export function BackButton({ onPress, children }: { onPress: () => void; children: React.ReactNode }) {
+  return <Button size="sm" variant="bordered" className="w-fit shrink-0" startContent={<ArrowLeft size={15} />} onPress={onPress}>{children}</Button>;
 }

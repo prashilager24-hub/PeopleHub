@@ -1,10 +1,9 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Link, useParams } from "react-router-dom";
+import { useNavigate, useParams } from "react-router-dom";
 import axios from "axios";
-import { ArrowLeft } from "lucide-react";
 
 import { PageHeader, Segmented } from "@/components/layout/Page";
-import { addToast } from "@/components/ui";
+import { addToast, BackButton } from "@/components/ui";
 import { errorText } from "@/components/access/api";
 import { userRoleLabel, userTypeLabel } from "@/components/access/userTypes";
 import { ConnectedCell, DeviceTimeCell, IpCell, deviceName, type Connected, type GeoPoint, type IpInfo } from "@/components/common/GeoCells";
@@ -68,6 +67,7 @@ const Stat = ({ label, value }: { label: string; value: ReactNode }) => (
 
 export default function ProfilePage() {
     const { userId } = useParams();
+    const navigate = useNavigate();
     const base = userId ? `${API}/${userId}` : API;
     const [profile, setProfile] = useState<Profile | null>(null);
     const [activity, setActivity] = useState<Activity | null>(null);
@@ -90,7 +90,7 @@ export default function ProfilePage() {
     return (
         <div className="flex flex-col gap-6">
             <PageHeader title={userId ? profile.name : "My profile"} subtitle={userId ? "User profile" : "Your details and active logs"}>
-                {userId && <Link to="/access-management" className="inline-flex items-center gap-1.5 text-sm font-semibold text-brand-600 hover:underline"><ArrowLeft size={14} /> Back to users</Link>}
+                {userId && <BackButton onPress={() => navigate("/access-management")}>Back to users</BackButton>}
             </PageHeader>
 
             <section className="border border-ink-200 bg-white p-6 dark:border-white/10 dark:bg-ink-900">

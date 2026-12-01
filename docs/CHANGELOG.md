@@ -65,6 +65,9 @@ npm run db:migrate         # migrate.ts now lives in src/database/ (the npm scri
 | `052_geo_place_names` | Place names for locations ("Bengaluru, KA, India"): `GeoPlace` cache, `PlaceName` columns |
 | `053_ip_places` | IP address locations ("Bengaluru, KA, India · ACT Fibernet"): `IpPlace` cache |
 | `054_real_network` | "Connected from" behind a VPN: browser network IP (`NetworkIP`), IP time zone (`IpPlace.TimeZone`) |
+| `045_fix_round_status_enum`, `048_open_roles_revoke_softdelete` | Talent; 045 moved here from `src/config/migrations`, 048 now runs on MySQL 8 and MariaDB |
+| `055_manager_lead_change_requests` | Appraisal → Change Requests for Managers and Leads (they already allocate) |
+| `056_daily_tasks` | PMS → Daily Tasks page access for every non-admin role |
 
 **nginx must pass the visitor's IP** (for IP addresses and IP locations): in the API `location` block keep `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;` and `proxy_set_header X-Real-IP $remote_addr;`. Without them every sign-in shows the proxy's internal address (10.x / 172.x / 192.168.x) and no IP location.
 
@@ -118,6 +121,31 @@ cd nodejs-backend && npm install
 cd ../frontend && npm install
 ```
 Restart both. Then, only if needed, restore the backup from step 1. HRMS has an undo script: `nodejs-backend/src/database/migrations/down/045_hrms.down.sql`.
+
+---
+
+## 2026-12-01 — module audit in all five roles: access and data fixes
+Summary: PMS Dashboard, PMS, Appraisal, Variable Pay, Access Management and Tasks / Targets / Goals checked as Employee, Manager, HR, Finance Head and Admin; what was broken is fixed.
+### Frontend
+- PMS Dashboard, every view: All / Goals / Targets tabs sit above the Target & Goal entries (not at the top); Docs column, "Show only" and Manager shift (column, Adjust weighting, score guide line) removed. The server still has the shift API; nothing uses it.
+- PMS Dashboard: a person opened from an overview shows All quarters / Q1–Q4 tabs, and "Back to Team scores" returns to that table. Shared `BackButton` (components/ui) used in EPA Review, Exit, Document Centre, Appraisal, Department Management and Profile.
+- New page PMS → **Daily Tasks** (`views/pms/DailyTasks.tsx`): every active task of every sub department the person is in, on one form; leave, Excel import / export, My entries with status and edit, Team / Everyone. Same `UserWorkData` rows as Daily Activity.
+- Variable Pay Overview: Send back sits under the status, short half-year label; the policy no longer mentions the manager shift.
+- Switch User: pick a user type first (Super Admin, Admin, Finance, HR, EL, FL, Manager, Lead, Employee, Intern), then the person; grouped by sub department, with search. Server: `GET /user/switch-options` (admins only).
+### Backend
+- `/daily-tasks` (modules/tasks/dailyTasks.*), page access `hub_taskly_daily_tasks`.
+- Daily log (`/form/bulkCreate`, `bulkWork`, `bulkUpdate`, `goal/update`): a person writes only their own entries, a leader also their team's, an Admin anyone's. Before, anyone signed in could change anyone's entries (they feed the PMS score).
+- `/form/revised-target` and `/userGoalData/revised-goal`: only the person's leaders or an Admin. Revised goal saving failed every time (the server expected other field names); it now saves, with enter / approve / reject stamped.
+- `/departmentGoals/approve` takes the approver from the sign-in, not from the request.
+- Editing a target or goal no longer switches it off when the form does not send `isActive`; task create / update return the real error status.
+- Target & Goals: goals cannot have a future date (single and bulk); "today" is the server's local date.
+- EPA Review: HR Operations can open everyone's EPA and write the HR feedback.
+- Variable Pay: bulk approve / paid checks every row before changing any.
+- Figures refresh after every saved entry, also when two people save at the same moment (`refreshDailyEfficiency`).
+- Removed unused, unguarded endpoints: `/departmentTasks/work/*`, `/departmentTasks/leave/*`, `/departmentGoals/data/*`, `/departmentGoals/pms*`.
+### Database    – `npm run db:migrate` (055, 056; the two Talent migrations above)
+### Env / config – none
+### Notes       – restart the backend. `src/scripts/appraisalFlowCheck.ts` brought up to date with per-page access.
 
 ---
 

@@ -2,8 +2,6 @@ import { Router, type Response } from 'express';
 import { authenticate } from '../../middlewares/auth';
 import { validate } from '../../middlewares/validate';
 import { z } from 'zod';
-import { sendSuccess } from '../../utils/response';
-import * as svc from './goals.service';
 import * as dg from './departmentGoals.service';
 import { sendJava } from '../../utils/javaCompat';
 
@@ -45,28 +43,6 @@ const ApproveGoalsSchema = z.object({
   userId: z.number().int().nullish(),
 });
 
-const PmsGoalSchema = z.object({
-  UserID: z.number().int().positive(),
-  GoalTitle: z.string().min(2),
-  Description: z.string().optional(),
-  TargetDate: z.string().optional(),
-});
-
-const LogGoalSchema = z.object({
-  GoalID: z.number().int().positive(),
-  UserID: z.number().int().positive(),
-  WorkDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-  AchievedValue: z.number().min(0),
-  Notes: z.string().optional(),
-});
-
-const GoalDataQuerySchema = z.object({
-  UserID: z.number().int().positive().optional(),
-  DepartmentID: z.number().int().positive().optional(),
-  fromDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-  toDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-});
-
 // ── Java paths under /t2.0/authentificationUtilization/departmentGoals ────────
 
 // These return the Java response bodies unwrapped, with Java's HTTP status
@@ -99,7 +75,7 @@ router.post('/getGoalsByDepartment', async (req, res, next) => {
 
 // PUT /departmentGoals/approve  { goalIds, userId }
 router.put('/approve', validate(ApproveGoalsSchema), async (req, res, next) => {
-  try { sendDto(res, await dg.approveGoals(req.body)); } catch (e) { next(e); }
+  try { sendDto(res, await dg.approveGoals({ goalIds: req.body.goalIds, userId: Number(req.user!.sub) })); } catch (e) { next(e); }
 });
 
 // POST /departmentGoals/list?page=&size=&sortBy=
@@ -109,28 +85,6 @@ router.post('/list', validate(DeptItemListSchema), async (req, res, next) => {
     const size = Number(req.query['size'] ?? 10);
     sendDto(res, await dg.getAllDepartmentGoals(req.body, page, size, String(req.query['sortBy'] ?? 'modifiedAt')));
   } catch (e) { next(e); }
-});
-
-// Goal data logging
-router.post('/data/log', validate(LogGoalSchema), async (req, res, next) => {
-  try { sendSuccess(res, await svc.logGoalData(req.body), 201); } catch (e) { next(e); }
-});
-router.post('/data/read', validate(GoalDataQuerySchema), async (req, res, next) => {
-  try { sendSuccess(res, await svc.getGoalData(req.body)); } catch (e) { next(e); }
-});
-
-// PMS goals
-router.get('/pms', async (req, res, next) => {
-  try {
-    const userId = req.query['userId'] ? Number(req.query['userId']) : undefined;
-    sendSuccess(res, await svc.getPmsGoals({ UserID: userId }));
-  } catch (e) { next(e); }
-});
-router.post('/pms', validate(PmsGoalSchema), async (req, res, next) => {
-  try { sendSuccess(res, await svc.createPmsGoal(req.body), 201); } catch (e) { next(e); }
-});
-router.patch('/pms/:id/status', async (req, res, next) => {
-  try { sendSuccess(res, await svc.updatePmsGoalStatus(Number(req.params['id']), req.body.status)); } catch (e) { next(e); }
 });
 
 export default router;

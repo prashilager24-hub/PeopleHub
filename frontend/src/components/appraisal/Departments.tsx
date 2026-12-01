@@ -2,10 +2,10 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { Spinner } from "@heroui/react";
 import { cn } from "@heroui/theme";
-import { ArrowLeft, MessageSquareWarning, Search } from "lucide-react";
+import { MessageSquareWarning, Search } from "lucide-react";
 
 import { Panel, SummaryBar } from "@/components/layout/Page";
-import { Button, Chip, Tab, Tabs, Textarea, addToast } from "@/components/ui";
+import { BackButton, Button, Chip, Tab, Tabs, Textarea, addToast } from "@/components/ui";
 import { appraisalApi, errorText, type BoardRow, type Round, type RoundPerson } from "./api";
 import { LEVEL_LABEL, SHARE_COLOR, SHARE_LABEL, ctcRise, day, inr, parseAmount, periodLabel, showAmount } from "./format";
 import { Banner, BudgetStrip, BudgetThread, RoundChip, SplitTable } from "./parts";
@@ -152,7 +152,7 @@ export function DepartmentDetail() {
     return (
         <div className="flex flex-col gap-6">
             <div className="flex flex-wrap items-center justify-between gap-3">
-                <Button size="sm" variant="light" startContent={<ArrowLeft size={14} />} onPress={() => nav("/appraisal/departments")}>All departments</Button>
+                <BackButton onPress={() => nav("/appraisal/departments")}>Back to all departments</BackButton>
                 <RoundChip status={r.status} />
             </div>
             <div className="flex flex-col gap-1">

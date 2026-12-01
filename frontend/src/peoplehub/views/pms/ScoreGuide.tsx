@@ -77,7 +77,6 @@ export function ScoreGuide({ open, onClose }: { open: boolean; onClose: () => vo
           <ul className="list-disc space-y-1 pl-5">
             <li><b>No zero scores.</b> Anything below 5% counts as 5%, so one bad result never wipes out the rest.</li>
             <li><b>You can go above 100%.</b> Beat both your Goal and your Target, and your score goes above 100% (up to 150%).</li>
-            <li><b>Your manager can adjust the balance slightly.</b> They can shift up to 5% between Goal and Target. If they do, your score card tells you.</li>
             <li><b>Something looks wrong?</b> Check your daily entries first, then talk to your manager.</li>
           </ul>
         </ModalBody>

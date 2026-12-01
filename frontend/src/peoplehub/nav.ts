@@ -55,6 +55,7 @@ export const NAV: NavModule[] = [
     icon: ListTodo,
     roles: both,
     children: [
+      { title: "Daily Tasks", href: "/hub/taskly/daily-tasks", roles: both },
       { title: "Worklog", href: "/hub/taskly/worklog", roles: both, hold: true },
       { title: "Target & Goals", href: "/hub/taskly/goals", roles: both },
       { title: "EPA Review", href: "/hub/taskly/epa-review", roles: both },

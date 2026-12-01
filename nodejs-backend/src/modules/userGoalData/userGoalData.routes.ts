@@ -9,6 +9,8 @@ import { z } from 'zod';
 import { sendSuccess } from '../../utils/response';
 import { javaOk } from '../../utils/javaCompat';
 import { reviewStatusSummary } from '../reviews/pmsReviews.service';
+import { assertLeads } from '../access/team';
+import { ownersOf } from '../form/form.service';
 import * as svc from './userGoalData.service';
 
 const router = Router();
@@ -29,11 +31,12 @@ const ListFilterSchema = z.object({
   searchText: z.string().nullish(),
 }).passthrough();
 
+// What Quarterly Review sends: ENTER a value, then APPROVE / REJECT it
 const RevisedGoalSchema = z.object({
-  UserGoalDataID: z.number().int().positive(),
-  RevisedGoal: z.number(),
-  Reason: z.string().optional(),
-});
+  userGoalDataID: z.coerce.number().int().positive(),
+  action: z.enum(['ENTER', 'APPROVE', 'REJECT']),
+  revisedGoal: z.object({ value: z.coerce.number().min(0).nullish(), comment: z.string().max(2000).nullish() }).passthrough().nullish(),
+}).refine((b) => b.action !== 'ENTER' || b.revisedGoal?.value != null, { message: 'Enter the revised value', path: ['revisedGoal'] });
 
 const ReviewStatusFilterSchema = z.object({
   departmentID: z.number().int().positive().nullish(),
@@ -57,8 +60,9 @@ router.post('/list', validate(ListFilterSchema), async (req, res, next) => {
 // PUT /userGoalData/revised-goal
 router.put('/revised-goal', validate(RevisedGoalSchema), async (req, res, next) => {
   try {
-    const userId = (req as Express.Request & { user?: { userID: number } }).user?.userID;
-    sendSuccess(res, await svc.updateRevisedGoal(req.body, userId));
+    const me = Number(req.user!.sub);
+    await assertLeads(me, Number(req.user!.role), await ownersOf([], [req.body.userGoalDataID]), { self: false }, 'You can revise only your team’s figures');
+    sendSuccess(res, await svc.updateRevisedGoal(req.body, me));
   } catch (e) { next(e); }
 });
 

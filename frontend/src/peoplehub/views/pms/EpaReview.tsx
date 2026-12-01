@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import axios from "axios";
 import { useSearchParams } from "react-router-dom";
-import { ArrowLeft, Search } from "lucide-react";
-import { addToast, Button, Card, Input, Select, SelectItem, Spinner, Tab, Tabs, Textarea } from "@/components/ui";
+import { Search } from "lucide-react";
+import { addToast, BackButton, Button, Card, Input, Select, SelectItem, Spinner, Tab, Tabs, Textarea } from "@/components/ui";
 import { FIRST_YEAR, pct } from "@/pages/performanceReport";
 import { EpaQuarterTable, type EpaRow } from "@/components/pms/EpaQuarterTable";
 
@@ -85,7 +85,7 @@ export function EpaReview() {
       {ctx && userId && !q && (
         <>
           <div className="flex flex-wrap items-end gap-3">
-            {view === "team" && <Button size="sm" variant="light" startContent={<ArrowLeft size={15} />} onPress={() => go({ person: null, q: null })}>All employees</Button>}
+            {view === "team" && <BackButton onPress={() => go({ person: null, q: null })}>Back to all employees</BackButton>}
             {view === "team" && py && <h2 className="text-lg font-bold text-ink-900 dark:text-white">{py.person.name}</h2>}
             <Select label="Year" size="sm" className="ml-auto w-36" selectedKeys={new Set([String(year)])} disallowEmptySelection onSelectionChange={(k) => go({ year: String(Array.from(k)[0]) })}>
               {years.map((y) => <SelectItem key={String(y)}>{String(y)}</SelectItem>)}
@@ -132,7 +132,7 @@ function QuarterPage({ py, quarter: x, onBack, onSaved }: { py: PersonYear; quar
   return (
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-center gap-3">
-        <Button size="sm" variant="light" startContent={<ArrowLeft size={15} />} onPress={onBack}>All quarters</Button>
+        <BackButton onPress={onBack}>Back to all quarters</BackButton>
         <h2 className="text-lg font-bold text-ink-900 dark:text-white">{x.label}{own ? "" : ` · ${py.person.name}`}</h2>
       </div>
 

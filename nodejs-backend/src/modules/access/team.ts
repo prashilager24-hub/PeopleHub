@@ -2,6 +2,7 @@ import type mysql from 'mysql2/promise';
 import { pool } from '../../config/db';
 import { AppError } from '../../utils/AppError';
 import { can } from './access.service';
+import { hierarchyTeamOf } from './hierarchy';
 
 /**
  * Whose work the viewer may see and act on: everyone for Admin / Super Admin (role 1), otherwise their team —
@@ -50,4 +51,16 @@ export async function readablePeople(viewerId: number, role: number): Promise<Se
   if (role === 1 || (await can(viewerId, 'pms_report', 'read'))) return null;
   const team = await teamOf(viewerId, role);
   return team === 'all' ? null : new Set([viewerId, ...team]);
+}
+
+/**
+ * Throws unless every person is the viewer's own team, by the reporting line / led sub departments or by the Hierarchy
+ * (Access Management). `self`: the viewer themselves is fine too. Admin / Super Admin: anyone.
+ */
+export async function assertLeads(viewerId: number, role: number, people: (number | null | undefined)[], opts: { self: boolean }, message: string) {
+  const others = [...new Set(people)].filter((p): p is number => p != null && !(opts.self && p === viewerId));
+  if (!others.length || role === 1) return;
+  const [a, b] = await Promise.all([teamOf(viewerId, role), hierarchyTeamOf(viewerId, role)]);
+  if (a === 'all' || b === 'all') return;
+  if (others.some((p) => p === viewerId || (!a.has(p) && !b.has(p)))) throw AppError.forbidden(message);
 }
