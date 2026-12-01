@@ -53,20 +53,24 @@ function handleUpload(field: string) {
 
 // Public form: every field has a length limit (the columns' sizes) and links must be http(s)
 const webUrl = z.string().trim().max(500).url().refine((u) => /^https?:\/\//i.test(u), 'Must start with http:// or https://');
+const NOTICE_PERIOD_OPTIONS = ['Immediate', '15 days', '30 days', '45 days', '60 days', '90 days'] as const;
 const ApplySchema = z.object({
   openRoleId: z.coerce.number().int().positive().optional(),
   roleTitle: z.string().trim().min(1).max(200),
   fullName: z.string().trim().min(1).max(200),
   email: z.string().trim().max(255).email(),
   phone: z.string().trim().min(1).max(20),
-  currentLocation: z.string().trim().max(100).optional(),
-  currentCompany: z.string().trim().max(200).optional(),
-  currentDesignation: z.string().trim().max(200).optional(),
   totalExperience: z.string().trim().max(20).optional(),
+  relevantExperience: z.string().trim().max(20).optional(),
   currentCtc: z.string().trim().max(50).optional(),
   expectedCtc: z.string().trim().max(50).optional(),
-  noticePeriod: z.string().trim().max(50).optional(),
-  linkedinUrl: webUrl.optional().or(z.literal('')),
+  noticePeriod: z.enum(NOTICE_PERIOD_OPTIONS).optional(),
+  currentCompany: z.string().trim().max(200).optional(),
+  currentDesignation: z.string().trim().max(200).optional(),
+  currentLocation: z.string().trim().max(100).optional(),
+  preferredLocation: z.string().trim().max(100).optional(),
+  linkedinUrl: webUrl,
+  githubUrl: webUrl.optional().or(z.literal('')),
   portfolioUrl: webUrl.optional().or(z.literal('')),
   coverNote: z.string().max(5000).optional(),
 });
@@ -123,6 +127,11 @@ publicApplicationsRouter.post('/', handleUpload('resume'), async (req: Request, 
     }).catch(() => {/* already logged inside sendApplicationEmails */});
   }
   res.status(201).json({ success: true, data: application, message: 'Application submitted successfully.' });
+});
+
+// GET /meta — returns form field options for the public careers site
+publicApplicationsRouter.get('/meta', (_req: Request, res: Response) => {
+  res.json({ success: true, data: { noticePeriodOptions: NOTICE_PERIOD_OPTIONS } });
 });
 
 // ── Admin router (authenticated, used under the BASE path) ───────────────────
