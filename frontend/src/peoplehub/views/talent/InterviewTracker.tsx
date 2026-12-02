@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, useCallback } from "react";
 import axios from "axios";
-import { CalendarDays, Clock, Users, Ticket, FileText, ExternalLink, Mail, Phone, Briefcase, MapPin, Link2, Download, X, Activity, CalendarCheck, Upload, Loader2, UserPlus, CheckCircle2, AlertCircle, Files } from "lucide-react";
+import { CalendarDays, Clock, Users, Ticket, FileText, ExternalLink, Mail, Phone, Briefcase, MapPin, Link2, Download, X, Activity, CalendarCheck, Upload, Loader2, UserPlus, CheckCircle2, AlertCircle, Files, ArrowLeft } from "lucide-react";
 import { renderAsync } from "docx-preview";
 import mammoth from "mammoth";
 import { toast, cn, NativeSelect } from "@/peoplehub/ui";
@@ -316,7 +316,6 @@ function TabBar({ tabs, active, onChange }: { tabs: { key: string; label: string
 const DRAWER_TABS = [
   { key: "details", label: "Details" },
   { key: "edit", label: "Edit" },
-  { key: "activity", label: "Activity" },
 ];
 
 const INTERVIEW_TYPES = ["Video Call", "Phone Call", "In-Person"];
@@ -635,10 +634,9 @@ function InterviewRoundsTab({ appId }: { appId: number }) {
 
 const SOURCE_OPTIONS_TRACKER = ["LinkedIn", "Naukri", "Employee Referral", "Candidate Referral", "Walk-in candidate", "Campus", "Website"];
 
-function AppDrawer({ app, onClose, onMove, onScheduled, onUpdated }: { app: App | null; onClose: () => void; onMove: (id: number, s: string, note?: string) => Promise<void>; onScheduled?: (id: number) => void; onUpdated?: (updated: App) => void }) {
+function AppDetailPage({ app, onBack, onMove, onScheduled, onUpdated }: { app: App; onBack: () => void; onMove: (id: number, s: string, note?: string) => Promise<void>; onScheduled?: (id: number) => void; onUpdated?: (updated: App) => void }) {
   const [status, setStatus] = useState("NEW");
   const [tab, setTab] = useState("details");
-  const [logRefresh, setLogRefresh] = useState(0);
   const [scheduling, setScheduling] = useState(false);
   // edit form
   const [ef, setEf] = useState<Record<string, string>>({});
@@ -657,7 +655,6 @@ function AppDrawer({ app, onClose, onMove, onScheduled, onUpdated }: { app: App 
     if (app) {
       setStatus(String(app.interviewStage ?? app.status ?? "applied"));
       setTab("details");
-      setLogRefresh(k => k + 1);
       setScheduling(false);
       setEf({
         fullName: String(app.fullName ?? ""),
@@ -707,124 +704,101 @@ function AppDrawer({ app, onClose, onMove, onScheduled, onUpdated }: { app: App 
 
   const stage = stageFor(status);
 
-  if (!app) return null;
-
   return (
-    <div className="fixed inset-0 z-50 flex justify-end" onClick={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="absolute inset-0 bg-black/40 backdrop-blur-sm" onClick={onClose} />
+    <div className="flex h-full">
 
-      <div className="relative z-10 flex h-full w-full max-w-[95vw] flex-col bg-ink-50 dark:bg-ink-900 shadow-2xl overflow-hidden">
+      {/* ── LEFT COLUMN ── breadcrumb + header + tabs + content */}
+      <div className="w-[550px] shrink-0 flex flex-col border-r border-ink-200 dark:border-white/[0.08] bg-ink-50 dark:bg-ink-900">
 
-        {/* ── TOP HEADER ── */}
-        <div className="shrink-0 bg-ink-900 dark:bg-ink-950 px-6 pt-5 pb-4">
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="flex size-9 shrink-0 items-center justify-center rounded-full bg-ink-700 ring-2 ring-white/10 font-black text-white text-sm">
-                {String(app.fullName ?? "").trim().split(" ").slice(0, 2).map(w => w[0]?.toUpperCase()).join("")}
-              </div>
-              <div className="min-w-0">
-                <h2 className="text-base font-black text-white leading-tight truncate">{String(app.fullName ?? "")}</h2>
-                <p className="text-xs text-white/50 truncate">{String(app.roleTitle ?? "")}</p>
-              </div>
-              <span className={cn("shrink-0 inline-flex items-center gap-1.5 px-2.5 py-0.5 text-xs font-bold rounded-full", stage.pill)}>
-                <span className="size-1.5 rounded-full" style={{ background: stage.dot }} />
-                {stage.label}
-              </span>
+        {/* Breadcrumb */}
+        <div className="flex items-center gap-3 px-4 py-3 border-b border-ink-200 dark:border-white/10 bg-ink-50 dark:bg-ink-900 shrink-0">
+          <button onClick={onBack}
+            className="inline-flex items-center gap-1.5 text-xs font-bold text-ink-500 hover:text-ink-900 dark:hover:text-white transition-colors">
+            <ArrowLeft className="size-4" /> Applicants
+          </button>
+          <span className="text-ink-300 dark:text-white/20">/</span>
+          <span className="text-xs font-bold text-ink-900 dark:text-white truncate">{String(app.fullName ?? "")}</span>
+        </div>
+
+        {/* Applicant header */}
+        <div className="shrink-0 bg-ink-900 dark:bg-ink-950 px-5 pt-4 pb-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="flex size-9 shrink-0 items-center justify-center rounded-full bg-ink-700 ring-2 ring-white/10 font-black text-white text-sm">
+              {String(app.fullName ?? "").trim().split(" ").slice(0, 2).map(w => w[0]?.toUpperCase()).join("")}
             </div>
-            <div className="flex items-center gap-2 shrink-0">
-              <button onClick={onClose} className="size-8 rounded-full bg-white/10 hover:bg-white/25 text-white flex items-center justify-center transition-colors">
-                <X className="size-4" />
-              </button>
+            <div className="min-w-0 flex-1">
+              <h2 className="text-sm font-black text-white leading-tight truncate">{String(app.fullName ?? "")}</h2>
+              <p className="text-xs text-white/50 truncate">{String(app.roleTitle ?? "")}</p>
             </div>
+          </div>
+          <div className="mt-2">
+            <span className={cn("inline-flex items-center gap-1.5 px-2.5 py-0.5 text-xs font-bold rounded-full", stage.pill)}>
+              <span className="size-1.5 rounded-full" style={{ background: stage.dot }} />
+              {stage.label}
+            </span>
           </div>
         </div>
 
-
-        {/* ── TABS ── */}
+        {/* Tabs */}
         <TabBar tabs={DRAWER_TABS} active={tab} onChange={setTab} />
 
-        {/* ── BODY ── */}
-        <div className={cn("flex-1 min-h-0", tab === "details" ? "overflow-hidden flex flex-col" : "overflow-y-auto")}>
+        {/* Tab content — scrollable */}
+        <div className="flex-1 min-h-0 overflow-y-auto">
 
           {tab === "details" && (
-            <div className="flex flex-1 min-h-0 h-full">
-              {/* ── Left column: candidate info ── */}
-              <div className="w-80 shrink-0 overflow-y-auto border-r border-ink-200 dark:border-white/[0.08] space-y-5 px-5 py-5">
-                <Section title="Contact">
-                  <Field icon={Mail} label="Email" value={String(app.email ?? "")} link={`mailto:${app.email}`} />
-                  <Field icon={Phone} label="Phone" value={String(app.phone ?? "")} />
-                  <Field icon={MapPin} label="Location" value={String(app.currentLocation ?? "")} />
-                  {!!(app as any).preferredLocation && <Field icon={MapPin} label="Preferred Location" value={String((app as any).preferredLocation ?? "")} />}
+            <div className="space-y-5 px-5 py-5">
+              <Section title="Contact">
+                <Field icon={Mail} label="Email" value={String(app.email ?? "")} link={`mailto:${app.email}`} />
+                <Field icon={Phone} label="Phone" value={String(app.phone ?? "")} />
+                <Field icon={MapPin} label="Location" value={String(app.currentLocation ?? "")} />
+                {!!(app as any).preferredLocation && <Field icon={MapPin} label="Preferred Location" value={String((app as any).preferredLocation ?? "")} />}
+              </Section>
+
+              <Section title="Professional">
+                <Field icon={Briefcase} label="Current Company" value={String(app.currentCompany ?? "")} />
+                <Field icon={Briefcase} label="Designation" value={String(app.currentDesignation ?? "")} />
+                <Field icon={Clock} label="Experience" value={String(app.totalExperience ?? "")} />
+                <Field icon={CalendarDays} label="Notice Period (days)" value={String(app.noticePeriod ?? "")} />
+                <Field icon={Ticket} label="Current CTC" value={String(app.currentCtc ?? "")} />
+                <Field icon={Ticket} label="Expected CTC" value={String(app.expectedCtc ?? "")} />
+              </Section>
+
+              {!!(app.linkedinUrl || (app as any).githubUrl || app.portfolioUrl) && (
+                <Section title="Links">
+                  {!!app.linkedinUrl && <Field icon={Link2} label="LinkedIn" value={String(app.linkedinUrl ?? "")} link={String(app.linkedinUrl ?? "")} />}
+                  {!!(app as any).githubUrl && <Field icon={Link2} label="GitHub" value={String((app as any).githubUrl ?? "")} link={String((app as any).githubUrl ?? "")} />}
+                  {!!app.portfolioUrl && <Field icon={Link2} label="Portfolio" value={String(app.portfolioUrl ?? "")} link={String(app.portfolioUrl ?? "")} />}
                 </Section>
+              )}
 
-                <Section title="Professional">
-                  <Field icon={Briefcase} label="Current Company" value={String(app.currentCompany ?? "")} />
-                  <Field icon={Briefcase} label="Designation" value={String(app.currentDesignation ?? "")} />
-                  <Field icon={Clock} label="Experience" value={String(app.totalExperience ?? "")} />
-                  <Field icon={CalendarDays} label="Notice Period (days)" value={String(app.noticePeriod ?? "")} />
-                  <Field icon={Ticket} label="Current CTC" value={String(app.currentCtc ?? "")} />
-                  <Field icon={Ticket} label="Expected CTC" value={String(app.expectedCtc ?? "")} />
+              {!!(app.coverNote && String(app.coverNote).trim()) && (
+                <Section title="Cover Note">
+                  <p className="py-3 text-sm leading-relaxed text-ink-700 dark:text-ink-300">
+                    {String(app.coverNote)}
+                  </p>
                 </Section>
+              )}
 
-                {!!(app.linkedinUrl || (app as any).githubUrl || app.portfolioUrl) && (
-                  <Section title="Links">
-                    {!!app.linkedinUrl && <Field icon={Link2} label="LinkedIn" value={String(app.linkedinUrl ?? "")} link={String(app.linkedinUrl ?? "")} />}
-                    {!!(app as any).githubUrl && <Field icon={Link2} label="GitHub" value={String((app as any).githubUrl ?? "")} link={String((app as any).githubUrl ?? "")} />}
-                    {!!app.portfolioUrl && <Field icon={Link2} label="Portfolio" value={String(app.portfolioUrl ?? "")} link={String(app.portfolioUrl ?? "")} />}
-                  </Section>
-                )}
-
-                {!!(app.coverNote && String(app.coverNote).trim()) && (
-                  <Section title="Cover Note">
-                    <p className="py-3 text-sm leading-relaxed text-ink-700 dark:text-ink-300">
-                      {String(app.coverNote)}
-                    </p>
-                  </Section>
-                )}
-
-                {(!!(app.source) || !!(app.internalNotes && String(app.internalNotes).trim())) && (
-                  <Section title="ATS Info">
-                    <Field icon={Briefcase} label="Source Platform" value={String(app.source ?? "")} />
-                    {!!(app.internalNotes && String(app.internalNotes).trim()) && (
-                      <div className="flex gap-3 py-3 border-b border-ink-100 dark:border-white/[0.06] last:border-0">
-                        <FileText className="size-4 mt-0.5 shrink-0 text-ink-400" />
-                        <div className="min-w-0">
-                          <p className="text-[10px] font-semibold uppercase tracking-widest text-ink-400 mb-0.5">Internal Notes</p>
-                          <p className="text-sm text-ink-700 dark:text-ink-300 leading-relaxed whitespace-pre-wrap">{String(app.internalNotes)}</p>
-                        </div>
+              {(!!(app.source) || !!(app.internalNotes && String(app.internalNotes).trim())) && (
+                <Section title="ATS Info">
+                  <Field icon={Briefcase} label="Source Platform" value={String(app.source ?? "")} />
+                  {!!(app.internalNotes && String(app.internalNotes).trim()) && (
+                    <div className="flex gap-3 py-3 border-b border-ink-100 dark:border-white/[0.06] last:border-0">
+                      <FileText className="size-4 mt-0.5 shrink-0 text-ink-400" />
+                      <div className="min-w-0">
+                        <p className="text-[10px] font-semibold uppercase tracking-widest text-ink-400 mb-0.5">Internal Notes</p>
+                        <p className="text-sm text-ink-700 dark:text-ink-300 leading-relaxed whitespace-pre-wrap">{String(app.internalNotes)}</p>
                       </div>
-                    )}
-                  </Section>
-                )}
-              </div>
-
-              {/* ── Right column: resume ── */}
-              <div className="flex-1 min-w-0 flex flex-col overflow-hidden bg-white dark:bg-ink-800">
-                <div className="shrink-0 flex items-center justify-between px-4 py-1.5 border-b border-ink-200 dark:border-white/[0.08]">
-                  <p className="text-[10px] font-bold uppercase tracking-widest text-ink-400">Resume</p>
-                  {app.resumePath && (
-                    <div className="flex items-center gap-3">
-                      <a href={app.resumePath.toString().startsWith("http") ? String(app.resumePath) : `${FILES_BASE}${String(app.resumePath)}`} download
-                        className="inline-flex items-center gap-1 text-[11px] font-bold text-ink-500 dark:text-ink-300 hover:text-brand-600 dark:hover:text-brand-400 transition-colors">
-                        <Download className="size-3" /> Download
-                      </a>
-                      <a href={app.resumePath.toString().startsWith("http") ? String(app.resumePath) : `${FILES_BASE}${String(app.resumePath)}`} target="_blank" rel="noreferrer"
-                        className="inline-flex items-center gap-1 text-[11px] font-bold text-brand-600 dark:text-brand-400 hover:underline">
-                        <ExternalLink className="size-3" /> Open
-                      </a>
                     </div>
                   )}
-                </div>
-                <div className="flex-1 overflow-hidden">
-                  <ResumeViewerFull path={app.resumePath ? String(app.resumePath) : null} />
-                </div>
-              </div>
+                </Section>
+              )}
             </div>
           )}
 
           {tab === "edit" && (
-            <div className="px-6 py-5 space-y-4">
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="px-5 py-5 space-y-4">
+              <div className="grid grid-cols-1 gap-3">
                 {([
                   ["fullName", "Full Name *", "text"],
                   ["roleTitle", "Role Title *", "text"],
@@ -894,14 +868,31 @@ function AppDrawer({ app, onClose, onMove, onScheduled, onUpdated }: { app: App 
             </div>
           )}
 
-          {tab === "activity" && (
-            <div className="px-6 py-5">
-              <ActivityLog entityId={Number(app.id)} refreshKey={logRefresh} />
+        </div>
+      </div>{/* end left column */}
+
+      {/* ── RIGHT COLUMN ── resume, full height */}
+      <div className="flex-1 overflow-hidden flex flex-col bg-white dark:bg-ink-800">
+        <div className="shrink-0 flex items-center justify-between px-4 py-1.5 border-b border-ink-200 dark:border-white/[0.08]">
+          <p className="text-[10px] font-bold uppercase tracking-widest text-ink-400">Resume</p>
+          {app.resumePath && (
+            <div className="flex items-center gap-3">
+              <a href={app.resumePath.toString().startsWith("http") ? String(app.resumePath) : `${FILES_BASE}${String(app.resumePath)}`} download
+                className="inline-flex items-center gap-1.5 text-sm font-bold text-ink-500 dark:text-ink-300 hover:text-brand-600 dark:hover:text-brand-400 transition-colors">
+                <Download className="size-4" /> Download
+              </a>
+              <a href={app.resumePath.toString().startsWith("http") ? String(app.resumePath) : `${FILES_BASE}${String(app.resumePath)}`} target="_blank" rel="noreferrer"
+                className="inline-flex items-center gap-1.5 text-sm font-bold text-brand-600 dark:text-brand-400 hover:underline">
+                <ExternalLink className="size-4" /> Open
+              </a>
             </div>
           )}
-
+        </div>
+        <div className="flex-1 overflow-hidden">
+          <ResumeViewerFull path={app.resumePath ? String(app.resumePath) : null} />
         </div>
       </div>
+
     </div>
   );
 }
@@ -1901,6 +1892,27 @@ export function InterviewTracker() {
     { label: "At Offer", value: String(apps.filter(a => a.interviewStage === "offer").length), icon: Ticket },
   ];
 
+  // ── Detail page (replaces list view when applicant selected) ──
+  if (selected) {
+    return (
+      <div className="-mx-6 -mt-6 flex flex-col overflow-hidden" style={{ height: "calc(100vh - 56px)" }}>
+        <AppDetailPage
+          app={selected}
+          onBack={() => setSelected(null)}
+          onMove={handleMove}
+          onScheduled={(id) => {
+            setApps(prev => prev.map(a => Number(a.id) === id ? { ...a, interviewStage: "screened" } : a));
+            setSelected(prev => prev && Number(prev.id) === id ? { ...prev, interviewStage: "screened" } : prev);
+          }}
+          onUpdated={(updated) => {
+            setApps(prev => prev.map(a => Number(a.id) === Number(updated.id) ? updated : a));
+            setSelected(updated);
+          }}
+        />
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6">
       <div className="flex items-start justify-between gap-4">
@@ -1993,19 +2005,6 @@ export function InterviewTracker() {
             ]}
             onImport={handleImport}
             searchExtras={["internalNotes"]}
-          />
-          <AppDrawer
-            app={selected}
-            onClose={() => setSelected(null)}
-            onMove={handleMove}
-            onScheduled={(id) => {
-              setApps(prev => prev.map(a => Number(a.id) === id ? { ...a, interviewStage: "screened" } : a));
-              setSelected(prev => prev && Number(prev.id) === id ? { ...prev, interviewStage: "screened" } : prev);
-            }}
-            onUpdated={(updated) => {
-              setApps(prev => prev.map(a => Number(a.id) === Number(updated.id) ? updated : a));
-              setSelected(updated);
-            }}
           />
         </>
       )}
