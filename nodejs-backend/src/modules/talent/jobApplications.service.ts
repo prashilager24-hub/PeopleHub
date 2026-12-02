@@ -111,6 +111,7 @@ export async function submitApplication(data: {
   portfolioUrl?: string;
   coverNote?: string;
   resumePath?: string;
+  coverLetterPath?: string;
   source?: string;
   internalNotes?: string;
   sourcedBy?: string;
@@ -121,8 +122,8 @@ export async function submitApplication(data: {
       (open_role_id, role_title, full_name, email, phone, current_location, preferred_location,
        current_company, current_designation, total_experience, relevantExperience, current_ctc,
        expected_ctc, notice_period, linkedin_url, github_url, portfolio_url, cover_note, resume_path,
-       source, internal_notes, sourcedBy, referral_employee_id)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       cover_letter_path, source, internal_notes, sourcedBy, referral_employee_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       data.openRoleId ?? null,
       data.roleTitle,
@@ -143,6 +144,7 @@ export async function submitApplication(data: {
       webLink(data.portfolioUrl),
       data.coverNote ?? null,
       data.resumePath ?? null,
+      data.coverLetterPath ?? null,
       data.source ?? null,
       data.internalNotes ?? null,
       data.sourcedBy ?? null,

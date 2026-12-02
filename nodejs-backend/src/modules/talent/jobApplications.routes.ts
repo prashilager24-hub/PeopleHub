@@ -51,6 +51,36 @@ function handleUpload(field: string) {
   };
 }
 
+function handleMultiUpload(fields: { name: string; maxCount: number }[]) {
+  return (req: Request, res: Response, next: NextFunction) => {
+    upload.fields(fields)(req, res, (err) => {
+      if (err instanceof multer.MulterError) {
+        if (err.code === 'LIMIT_FILE_SIZE') {
+          res.status(400).json({ success: false, message: `File too large. Maximum allowed size is ${MAX_SIZE_MB} MB.` });
+          return;
+        }
+        res.status(400).json({ success: false, message: err.message });
+        return;
+      }
+      if (err) {
+        res.status(400).json({ success: false, message: (err as Error).message });
+        return;
+      }
+      next();
+    });
+  };
+}
+
+async function storeFile(file: Express.Multer.File, folder: string): Promise<string> {
+  if (cdnConfigured()) {
+    try {
+      const { cdnUrl } = await uploadToCDN(file.buffer, file.originalname, folder, file.mimetype);
+      return cdnUrl;
+    } catch { /* fall through to local */ }
+  }
+  return saveLocalUpload(folder, file);
+}
+
 // Public form: every field has a length limit (the columns' sizes) and links must be http(s)
 const webUrl = z.string().trim().max(500).url().refine((u) => /^https?:\/\//i.test(u), 'Must start with http:// or https://');
 const NOTICE_PERIOD_OPTIONS = ['Immediate', '15 days', '30 days', '45 days', '60 days', '90 days'] as const;
@@ -79,30 +109,26 @@ const ApplySchema = z.object({
 export const publicApplicationsRouter = Router();
 publicApplicationsRouter.use(cors({ origin: '*', methods: ['GET', 'POST', 'OPTIONS'] }));
 
-publicApplicationsRouter.post('/', handleUpload('resume'), async (req: Request, res: Response) => {
+publicApplicationsRouter.post('/', handleMultiUpload([{ name: 'resume', maxCount: 1 }, { name: 'coverNoteFile', maxCount: 1 }]), async (req: Request, res: Response) => {
   const body = { ...req.body };
   const parsed = ApplySchema.safeParse(body);
   if (!parsed.success) {
     res.status(400).json({ success: false, errors: parsed.error.flatten() });
     return;
   }
+  const files = req.files as Record<string, Express.Multer.File[]> | undefined;
+  const resumeFile = files?.['resume']?.[0];
+  const coverFile = files?.['coverNoteFile']?.[0];
+
   let resumePath: string | undefined;
-  if (req.file) {
-    let usedCdn = false;
-    if (cdnConfigured()) {
-      try {
-        const { cdnUrl } = await uploadToCDN(req.file.buffer, req.file.originalname, 'resumes', req.file.mimetype);
-        resumePath = cdnUrl;  // CDN URL stored in DB
-        usedCdn = true;
-      } catch (err) {
-        console.error('[apply] CDN upload failed, falling back to local disk:', (err as Error).message);
-      }
-    }
-    if (!usedCdn) {
-      resumePath = saveLocalUpload('resumes', req.file!);
-    }
+  if (resumeFile) {
+    resumePath = await storeFile(resumeFile, 'resumes');
   }
-  const application = await svc.submitApplication({ ...parsed.data, resumePath, source: 'Website' });
+  let coverLetterPath: string | undefined;
+  if (coverFile) {
+    coverLetterPath = await storeFile(coverFile, 'cover-letters');
+  }
+  const application = await svc.submitApplication({ ...parsed.data, resumePath, coverLetterPath, source: 'Website' });
   if (application) {
     await addLog(
       'APPLICATION',
