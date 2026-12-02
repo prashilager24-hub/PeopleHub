@@ -419,7 +419,16 @@ function RoleDetailPage({ roleData, onBack, onStatusChange, onJdUpdated, onRoleU
   const [busy, setBusy] = useState("");
   const [editTitle, setEditTitle] = useState(String(roleData.title ?? ""));
   const [editLocation, setEditLocation] = useState(String(roleData.location ?? ""));
-  const [editExp, setEditExp] = useState(String(roleData.experience ?? ""));
+  function parseExp(val: string) {
+    const range = val.match(/^(\d+)\s*[-–]\s*(\d+)/);
+    if (range) return { min: range[1], max: range[2] };
+    const plus = val.match(/^(\d+)\s*\+/);
+    if (plus) return { min: plus[1], max: "" };
+    return { min: "", max: "" };
+  }
+  const parsedExp = parseExp(String(roleData.experience ?? ""));
+  const [editExpMin, setEditExpMin] = useState(parsedExp.min);
+  const [editExpMax, setEditExpMax] = useState(parsedExp.max);
   const [editType, setEditType] = useState(String(roleData.employmentType ?? ""));
   const [editOpenings, setEditOpenings] = useState(String(roleData.openings ?? ""));
   const [editHm, setEditHm] = useState(String(roleData.hiringManager ?? ""));
@@ -431,7 +440,9 @@ function RoleDetailPage({ roleData, onBack, onStatusChange, onJdUpdated, onRoleU
     setStatus(String(roleData.status ?? "OPEN"));
     setEditTitle(String(roleData.title ?? ""));
     setEditLocation(String(roleData.location ?? ""));
-    setEditExp(String(roleData.experience ?? ""));
+    const rp = parseExp(String(roleData.experience ?? ""));
+    setEditExpMin(rp.min);
+    setEditExpMax(rp.max);
     setEditType(String(roleData.employmentType ?? ""));
     setEditOpenings(String(roleData.openings ?? ""));
     setEditHm(String(roleData.hiringManager ?? ""));
@@ -444,6 +455,7 @@ function RoleDetailPage({ roleData, onBack, onStatusChange, onJdUpdated, onRoleU
       const fd = new FormData();
       fd.append("title", editTitle);
       fd.append("location", editLocation);
+      const editExp = editExpMin ? (editExpMax ? `${editExpMin}-${editExpMax} years` : `${editExpMin}+ years`) : "";
       if (editExp) fd.append("experience", editExp);
       if (editType) fd.append("employmentType", editType);
       fd.append("openings", String(Number(editOpenings) || 1));
@@ -595,15 +607,26 @@ function RoleDetailPage({ roleData, onBack, onStatusChange, onJdUpdated, onRoleU
                       className="w-full border border-ink-200 dark:border-white/10 bg-white dark:bg-ink-700 text-ink-900 dark:text-white px-3 py-2 text-sm rounded focus:outline-none focus:ring-2 focus:ring-brand-500" />
                   </div>
                 </div>
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="flex flex-col gap-1.5">
-                    <label className="text-[10px] font-semibold uppercase tracking-widest text-ink-400">Experience</label>
-                    <select value={editExp} onChange={e => setEditExp(e.target.value)}
-                      className="w-full border border-ink-200 dark:border-white/10 bg-white dark:bg-ink-700 text-ink-900 dark:text-white px-3 py-2 text-sm rounded focus:outline-none focus:ring-2 focus:ring-brand-500">
-                      <option value="">—</option>
-                      {["0–1 years", "1–3 years", "3–5 years", "5–8 years", "8+ years"].map(o => <option key={o} value={o}>{o}</option>)}
-                    </select>
+                <div className="flex flex-col gap-1.5">
+                  <label className="text-[10px] font-semibold uppercase tracking-widest text-ink-400">Experience</label>
+                  <div className="flex items-center gap-2">
+                    <div className="flex-1 flex flex-col gap-1">
+                      <span className="text-[10px] text-ink-400">Min yrs</span>
+                      <input type="number" value={editExpMin} min={0} placeholder="e.g. 2"
+                        onChange={e => setEditExpMin(e.target.value)}
+                        className="w-full border border-ink-200 dark:border-white/10 bg-white dark:bg-ink-700 text-ink-900 dark:text-white px-3 py-2 text-sm rounded focus:outline-none focus:ring-2 focus:ring-brand-500" />
+                    </div>
+                    <span className="mt-5 text-ink-400 select-none">–</span>
+                    <div className="flex-1 flex flex-col gap-1">
+                      <span className="text-[10px] text-ink-400">Max yrs <span className="text-ink-300">(opt)</span></span>
+                      <input type="number" value={editExpMax} min={0} placeholder="e.g. 5"
+                        onChange={e => setEditExpMax(e.target.value)}
+                        className="w-full border border-ink-200 dark:border-white/10 bg-white dark:bg-ink-700 text-ink-900 dark:text-white px-3 py-2 text-sm rounded focus:outline-none focus:ring-2 focus:ring-brand-500" />
+                    </div>
                   </div>
+                  {(editExpMin || editExpMax) && <p className="text-[10px] text-ink-400">→ <span className="font-medium text-ink-600 dark:text-ink-200">{editExpMin ? (editExpMax ? `${editExpMin}-${editExpMax} years` : `${editExpMin}+ years`) : ""}</span></p>}
+                </div>
+                <div className="grid grid-cols-2 gap-3">
                   <div className="flex flex-col gap-1.5">
                     <label className="text-[10px] font-semibold uppercase tracking-widest text-ink-400">Type</label>
                     <select value={editType} onChange={e => setEditType(e.target.value)}
@@ -669,7 +692,7 @@ const CREATE_FORM: FormConfig = {
     { name: "department", label: "Department", type: "select", required: true, fetchOptions: "departments" },
     { name: "location", label: "Location", type: "select", required: true, options: ["Bangalore", "Mumbai", "Delhi", "Hyderabad", "Chennai", "Pune", "Remote", "Hybrid"] },
     { name: "openings", label: "Number of Openings", type: "number", required: true, placeholder: "1" },
-    { name: "experience", label: "Experience", type: "select", options: ["0–1 years", "1–3 years", "3–5 years", "5–8 years", "8+ years"] },
+    { name: "experience", label: "Experience", type: "experience-range" },
     { name: "employmentType", label: "Employment Type", type: "select", options: ["Full Time", "Part Time", "Contract", "Internship"] },
     { name: "hiringManager", label: "Hiring Manager", type: "searchable-select", fetchOptions: "users", placeholder: "Search manager…" },
     { name: "recruiter", label: "Recruiter", type: "select", fetchOptions: "talent-users" },

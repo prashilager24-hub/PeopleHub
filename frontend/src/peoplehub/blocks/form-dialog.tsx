@@ -92,6 +92,65 @@ function SearchableSelect({ id, name, options, defaultValue, placeholder, invali
   );
 }
 
+function ExperienceRange({ id, name, defaultValue, invalid }: {
+  id: string; name: string; defaultValue?: string; invalid?: boolean;
+}) {
+  // Parse existing "2-5 years" or "5+ years" into min/max
+  function parse(val: string): { min: string; max: string } {
+    if (!val) return { min: "", max: "" };
+    const rangeMatch = val.match(/^(\d+)\s*[-–]\s*(\d+)/);
+    if (rangeMatch) return { min: rangeMatch[1], max: rangeMatch[2] };
+    const plusMatch = val.match(/^(\d+)\s*\+/);
+    if (plusMatch) return { min: plusMatch[1], max: "" };
+    return { min: "", max: "" };
+  }
+
+  const parsed = parse(defaultValue ?? "");
+  const [min, setMin] = useState(parsed.min);
+  const [max, setMax] = useState(parsed.max);
+
+  useEffect(() => {
+    const p = parse(defaultValue ?? "");
+    setMin(p.min);
+    setMax(p.max);
+  }, [defaultValue]);
+
+  const combined = min ? (max ? `${min}-${max} years` : `${min}+ years`) : "";
+
+  return (
+    <div className="space-y-1.5">
+      <input type="hidden" name={name} value={combined} />
+      <div className="flex items-center gap-2">
+        <div className="flex-1 space-y-1">
+          <span className="text-xs text-ink-400">Min years</span>
+          <TextInput
+            id={id}
+            type="number"
+            value={min}
+            min={0}
+            placeholder="e.g. 2"
+            aria-invalid={invalid}
+            className={invalid ? "border-rose-500" : undefined}
+            onChange={e => setMin(e.target.value)}
+          />
+        </div>
+        <span className="mt-5 text-ink-400 select-none">–</span>
+        <div className="flex-1 space-y-1">
+          <span className="text-xs text-ink-400">Max years <span className="text-ink-300">(optional)</span></span>
+          <TextInput
+            type="number"
+            value={max}
+            min={0}
+            placeholder="e.g. 5"
+            onChange={e => setMax(e.target.value)}
+          />
+        </div>
+      </div>
+      {combined && <p className="text-xs text-ink-400">Will be saved as: <span className="font-medium text-ink-600 dark:text-ink-200">{combined}</span></p>}
+    </div>
+  );
+}
+
 export function FormDialog({ config, open, onOpenChange, onSubmit }: {
   config: FormConfig; open: boolean; onOpenChange: (o: boolean) => void; onSubmit: (values: Record<string, string | File>) => void;
 }) {
@@ -152,9 +211,11 @@ export function FormDialog({ config, open, onOpenChange, onSubmit }: {
               const id = `f-${f.name}`;
               const invalid = errors[f.name];
               return (
-                <div key={f.name} className={cn("space-y-1.5", (f.full || f.type === "textarea" || f.type === "file") && "sm:col-span-2")}>
+                <div key={f.name} className={cn("space-y-1.5", (f.full || f.type === "textarea" || f.type === "file" || f.type === "experience-range") && "sm:col-span-2")}>
                   <Label htmlFor={id}>{f.label}{f.required && <span className="text-rose-600"> *</span>}</Label>
-                  {f.type === "searchable-select" ? (
+                  {f.type === "experience-range" ? (
+                    <ExperienceRange id={id} name={f.name} defaultValue={f.defaultValue ?? ""} invalid={invalid} />
+                  ) : f.type === "searchable-select" ? (
                     <SearchableSelect id={id} name={f.name} options={dynamicOptions[f.name] ?? f.options ?? []} defaultValue={f.defaultValue ?? ""} placeholder={f.placeholder} invalid={invalid} />
                   ) : f.type === "select" || f.type === "person" ? (
                     <NativeSelect id={id} name={f.name} defaultValue={f.defaultValue ?? ""} aria-invalid={invalid} className={invalid ? "border-rose-500" : undefined}>
