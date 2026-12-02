@@ -439,9 +439,9 @@ function RoleDetailPage({ roleData, onBack, onStatusChange, onJdUpdated, onRoleU
 
   useEffect(() => {
     const token = (() => { try { return JSON.parse(localStorage.getItem("authUserLD") ?? "{}").token ?? ""; } catch { return ""; } })();
-    fetch("/t2.0/authentificationUtilization/talent/departments", { headers: token ? { Authorization: `Bearer ${token}` } : {} })
+    fetch("/t2.0/authentificationUtilization/dept-mgmt/names", { headers: token ? { Authorization: `Bearer ${token}` } : {} })
       .then(r => r.ok ? r.json() : null)
-      .then(d => { if (Array.isArray(d?.departments)) setDeptOptions(d.departments); })
+      .then(d => { if (Array.isArray(d?.response)) setDeptOptions(d.response.map((x: any) => x.name as string).filter(Boolean).sort()); })
       .catch(() => {});
   }, []);
 
