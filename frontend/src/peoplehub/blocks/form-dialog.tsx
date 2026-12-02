@@ -7,10 +7,10 @@ import type { FormConfig } from "@/peoplehub/modules/types";
 
 const FETCH_REGISTRY: Record<string, { url: string; extract: (data: unknown) => string[] }> = {
   departments: {
-    url: "/t2.0/authentificationUtilization/dept-mgmt/",
+    url: "/t2.0/authentificationUtilization/talent/departments",
     extract: (data: unknown) => {
-      const depts = (data as any)?.response?.departments;
-      return Array.isArray(depts) ? depts.map((d: any) => d.name as string).filter(Boolean).sort() : [];
+      const depts = (data as any)?.departments;
+      return Array.isArray(depts) ? depts : [];
     },
   },
   users: {
