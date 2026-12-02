@@ -21,6 +21,7 @@ export interface ApplicationRow extends mysql.RowDataPacket {
   portfolio_url: string | null;
   cover_note: string | null;
   resume_path: string | null;
+  cover_letter_path: string | null;
   jd_url: string | null;
   source: string | null;
   internal_notes: string | null;
@@ -65,6 +66,7 @@ function toApplication(row: ApplicationRow) {
     portfolioUrl: row.portfolio_url,
     coverNote: row.cover_note,
     resumePath: row.resume_path,
+    coverLetterPath: row.cover_letter_path ?? null,
     jdUrl: row.jd_url ?? null,
     source: row.source ?? null,
     internalNotes: row.internal_notes ?? null,

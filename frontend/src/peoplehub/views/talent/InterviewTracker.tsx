@@ -190,6 +190,54 @@ function ResumeViewer({ path }: { path?: string | null }) {
   );
 }
 
+function CoverLetterViewer({ path }: { path: string }) {
+  const [blobUrl, setBlobUrl] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const fileUrl = path.startsWith("http") ? path : `${FILES_BASE}${path}`;
+  const isPdf = path.toLowerCase().endsWith(".pdf");
+  const ext = path.split(".").pop()?.toLowerCase() ?? "";
+
+  useEffect(() => {
+    if (!isPdf || !expanded) return;
+    if (blobUrl) return;
+    setFailed(false); setLoading(true);
+    fetch(fileUrl)
+      .then(r => { if (!r.ok) throw new Error(); return r.blob(); })
+      .then(b => setBlobUrl(URL.createObjectURL(b)))
+      .catch(() => setFailed(true))
+      .finally(() => setLoading(false));
+  }, [fileUrl, isPdf, expanded]);
+
+  return (
+    <div className="py-3 space-y-2">
+      <div className="flex items-center gap-2 flex-wrap">
+        <span className="text-xs font-semibold text-ink-500 uppercase tracking-widest">Cover Letter File</span>
+        <a href={fileUrl} download className="inline-flex items-center gap-1 text-xs font-bold text-ink-700 dark:text-ink-200 border border-ink-200 dark:border-white/15 px-2.5 py-1 hover:bg-ink-50 dark:hover:bg-white/5 transition-colors">
+          <Download className="size-3" /> Download
+        </a>
+        <a href={fileUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs font-bold text-ink-700 dark:text-ink-200 border border-ink-200 dark:border-white/15 px-2.5 py-1 hover:bg-ink-50 dark:hover:bg-white/5 transition-colors">
+          <ExternalLink className="size-3" /> Open
+        </a>
+        {isPdf && (
+          <button onClick={() => setExpanded(e => !e)} className="inline-flex items-center gap-1 text-xs font-bold text-brand-600 dark:text-brand-400 border border-brand-300 dark:border-brand-500/40 px-2.5 py-1 hover:bg-brand-50 dark:hover:bg-brand-500/10 transition-colors">
+            {expanded ? "Hide preview" : "Preview"}
+          </button>
+        )}
+      </div>
+      {expanded && isPdf && (
+        <>
+          {loading && <p className="text-xs text-ink-400">Loading preview…</p>}
+          {failed && <p className="text-xs text-ink-400">Preview unavailable.</p>}
+          {blobUrl && <object data={`${blobUrl}#toolbar=0&navpanes=0&view=FitH`} type="application/pdf" className="w-full border border-ink-200 dark:border-white/10 rounded" style={{ height: 400 }}></object>}
+        </>
+      )}
+      {!isPdf && <p className="text-xs text-ink-400">.{ext} file — use Download or Open to view.</p>}
+    </div>
+  );
+}
+
 function ResumeViewerFull({ path }: { path?: string | null }) {
   const [blobUrl, setBlobUrl] = useState<string | null>(null);
   const [html, setHtml] = useState<string | null>(null);
@@ -771,11 +819,16 @@ function AppDetailPage({ app, onBack, onMove, onScheduled, onUpdated }: { app: A
                 </Section>
               )}
 
-              {!!(app.coverNote && String(app.coverNote).trim()) && (
+              {(!!(app.coverNote && String(app.coverNote).trim()) || !!(app as any).coverLetterPath) && (
                 <Section title="Cover Note">
-                  <p className="py-3 text-sm leading-relaxed text-ink-700 dark:text-ink-300">
-                    {String(app.coverNote)}
-                  </p>
+                  {!!(app.coverNote && String(app.coverNote).trim()) && (
+                    <p className="py-3 text-sm leading-relaxed text-ink-700 dark:text-ink-300 border-b border-ink-100 dark:border-white/[0.06] last:border-0">
+                      {String(app.coverNote)}
+                    </p>
+                  )}
+                  {!!(app as any).coverLetterPath && (
+                    <CoverLetterViewer path={String((app as any).coverLetterPath)} />
+                  )}
                 </Section>
               )}
 
