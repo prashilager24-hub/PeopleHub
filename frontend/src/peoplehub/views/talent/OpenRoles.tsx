@@ -418,6 +418,8 @@ function RoleDetailPage({ roleData, onBack, onStatusChange, onJdUpdated, onRoleU
   const [status, setStatus] = useState(String(roleData.status ?? "OPEN"));
   const [busy, setBusy] = useState("");
   const [editTitle, setEditTitle] = useState(String(roleData.title ?? ""));
+  const [editDept, setEditDept] = useState(String(roleData.department ?? ""));
+  const [deptOptions, setDeptOptions] = useState<string[]>([]);
   const [editLocation, setEditLocation] = useState(String(roleData.location ?? ""));
   function parseExp(val: string) {
     const range = val.match(/^(\d+)\s*[-–]\s*(\d+)/);
@@ -436,9 +438,18 @@ function RoleDetailPage({ roleData, onBack, onStatusChange, onJdUpdated, onRoleU
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
+    const token = (() => { try { return JSON.parse(localStorage.getItem("authUserLD") ?? "{}").token ?? ""; } catch { return ""; } })();
+    fetch("/t2.0/authentificationUtilization/talent/departments", { headers: token ? { Authorization: `Bearer ${token}` } : {} })
+      .then(r => r.ok ? r.json() : null)
+      .then(d => { if (Array.isArray(d?.departments)) setDeptOptions(d.departments); })
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
     setTab("details");
     setStatus(String(roleData.status ?? "OPEN"));
     setEditTitle(String(roleData.title ?? ""));
+    setEditDept(String(roleData.department ?? ""));
     setEditLocation(String(roleData.location ?? ""));
     const rp = parseExp(String(roleData.experience ?? ""));
     setEditExpMin(rp.min);
@@ -454,6 +465,7 @@ function RoleDetailPage({ roleData, onBack, onStatusChange, onJdUpdated, onRoleU
     try {
       const fd = new FormData();
       fd.append("title", editTitle);
+      if (editDept) fd.append("department", editDept);
       fd.append("location", editLocation);
       const editExp = editExpMin ? (editExpMax ? `${editExpMin}-${editExpMax} years` : `${editExpMin}+ years`) : "";
       if (editExp) fd.append("experience", editExp);
@@ -592,6 +604,14 @@ function RoleDetailPage({ roleData, onBack, onStatusChange, onJdUpdated, onRoleU
                   <label className="text-[10px] font-semibold uppercase tracking-widest text-ink-400">Role Title *</label>
                   <input value={editTitle} onChange={e => setEditTitle(e.target.value)}
                     className="w-full border border-ink-200 dark:border-white/10 bg-white dark:bg-ink-700 text-ink-900 dark:text-white px-3 py-2 text-sm rounded focus:outline-none focus:ring-2 focus:ring-brand-500" />
+                </div>
+                <div className="flex flex-col gap-1.5">
+                  <label className="text-[10px] font-semibold uppercase tracking-widest text-ink-400">Department</label>
+                  <select value={editDept} onChange={e => setEditDept(e.target.value)}
+                    className="w-full border border-ink-200 dark:border-white/10 bg-white dark:bg-ink-700 text-ink-900 dark:text-white px-3 py-2 text-sm rounded focus:outline-none focus:ring-2 focus:ring-brand-500">
+                    <option value="">—</option>
+                    {deptOptions.map(d => <option key={d} value={d}>{d}</option>)}
+                  </select>
                 </div>
                 <div className="grid grid-cols-2 gap-3">
                   <div className="flex flex-col gap-1.5">
