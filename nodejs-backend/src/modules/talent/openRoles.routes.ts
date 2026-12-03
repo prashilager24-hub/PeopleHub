@@ -63,7 +63,7 @@ const CreateSchema = z.object({
   department: z.string().min(1),
   location: z.string().min(1),
   openings: z.coerce.number().int().positive().default(1),
-  experience: z.string().optional(),
+  experience: z.string().min(1),
   employmentType: z.string().min(1),
   description: z.string().min(1),
   hiringManager: z.string().min(1),

@@ -712,7 +712,7 @@ const CREATE_FORM: FormConfig = {
     { name: "department", label: "Department", type: "select", required: true, fetchOptions: "departments" },
     { name: "location", label: "Location", type: "select", required: true, options: ["Bangalore", "Mumbai", "Delhi", "Hyderabad", "Chennai", "Pune", "Remote", "Hybrid"] },
     { name: "openings", label: "Number of Openings", type: "number", required: true, placeholder: "1", defaultValue: "1" },
-    { name: "experience", label: "Experience", type: "experience-range" },
+    { name: "experience", label: "Experience", type: "experience-range", required: true },
     { name: "employmentType", label: "Employment Type", type: "select", required: true, options: ["Full Time", "Part Time", "Contract", "Internship"] },
     { name: "hiringManager", label: "Hiring Manager", type: "searchable-select", required: true, fetchOptions: "users", placeholder: "Search manager…" },
     { name: "recruiter", label: "Recruiter", type: "select", required: true, fetchOptions: "talent-users" },
