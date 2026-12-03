@@ -64,10 +64,10 @@ const CreateSchema = z.object({
   location: z.string().min(1),
   openings: z.coerce.number().int().positive().default(1),
   experience: z.string().optional(),
-  employmentType: z.string().optional(),
-  description: z.string().optional(),
-  hiringManager: z.string().optional(),
-  recruiter: z.string().optional(),
+  employmentType: z.string().min(1),
+  description: z.string().min(1),
+  hiringManager: z.string().min(1),
+  recruiter: z.string().min(1),
 });
 
 const UpdateSchema = CreateSchema.partial().extend({
@@ -177,9 +177,11 @@ router.post('/:id/restore', async (req: Request, res: Response) => {
   res.json({ success: true, data: role });
 });
 
-// ── In-memory cache for public open roles (5-minute TTL) ─────────────────────
+// ── In-memory cache for public open roles (30-second TTL) ────────────────────
+// Short TTL ensures status changes appear on the careers site within ~30 s even
+// if invalidateOpenRolesCache() doesn't reach this process (multi-instance deploys).
 let rolesCache: { data: ReturnType<typeof svc.listPublic> extends Promise<infer T> ? T : never; expiresAt: number } | null = null;
-const ROLES_CACHE_TTL_MS = 5 * 60 * 1000;
+const ROLES_CACHE_TTL_MS = 30 * 1000;
 
 export function invalidateOpenRolesCache() {
   rolesCache = null;

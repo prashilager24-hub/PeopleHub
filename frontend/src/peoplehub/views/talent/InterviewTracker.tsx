@@ -363,6 +363,7 @@ function TabBar({ tabs, active, onChange }: { tabs: { key: string; label: string
 
 const DRAWER_TABS = [
   { key: "details", label: "Details" },
+  { key: "cover", label: "Cover Note" },
   { key: "edit", label: "Edit" },
 ];
 
@@ -832,6 +833,7 @@ function AppDetailPage({ app, onBack, onMove, onScheduled, onUpdated }: { app: A
                 </Section>
               )}
 
+
               {(!!(app.source) || !!(app.internalNotes && String(app.internalNotes).trim())) && (
                 <Section title="ATS Info">
                   <Field icon={Briefcase} label="Source Platform" value={String(app.source ?? "")} />
@@ -845,6 +847,26 @@ function AppDetailPage({ app, onBack, onMove, onScheduled, onUpdated }: { app: A
                     </div>
                   )}
                 </Section>
+              )}
+            </div>
+          )}
+
+          {tab === "cover" && (
+            <div className="px-5 py-5 space-y-4">
+              {!!(app.coverNote && String(app.coverNote).trim()) && (
+                <Section title="Cover Note (Text)">
+                  <p className="py-3 text-sm leading-relaxed text-ink-700 dark:text-ink-300">
+                    {String(app.coverNote)}
+                  </p>
+                </Section>
+              )}
+              {!!(app as any).coverLetterPath && (
+                <Section title="Cover Letter File">
+                  <CoverLetterViewer path={String((app as any).coverLetterPath)} />
+                </Section>
+              )}
+              {!(app.coverNote && String(app.coverNote).trim()) && !(app as any).coverLetterPath && (
+                <p className="py-6 text-center text-sm text-ink-400">No cover note or cover letter file provided.</p>
               )}
             </div>
           )}

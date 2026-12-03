@@ -711,12 +711,12 @@ const CREATE_FORM: FormConfig = {
     { name: "title", label: "Role Title", type: "text", required: true, placeholder: "e.g. Senior Frontend Engineer" },
     { name: "department", label: "Department", type: "select", required: true, fetchOptions: "departments" },
     { name: "location", label: "Location", type: "select", required: true, options: ["Bangalore", "Mumbai", "Delhi", "Hyderabad", "Chennai", "Pune", "Remote", "Hybrid"] },
-    { name: "openings", label: "Number of Openings", type: "number", required: true, placeholder: "1" },
+    { name: "openings", label: "Number of Openings", type: "number", required: true, placeholder: "1", defaultValue: "1" },
     { name: "experience", label: "Experience", type: "experience-range" },
-    { name: "employmentType", label: "Employment Type", type: "select", options: ["Full Time", "Part Time", "Contract", "Internship"] },
-    { name: "hiringManager", label: "Hiring Manager", type: "searchable-select", fetchOptions: "users", placeholder: "Search manager…" },
-    { name: "recruiter", label: "Recruiter", type: "select", fetchOptions: "talent-users" },
-    { name: "description", label: "Job Description", type: "file", full: true, hint: "PDF, DOC or DOCX · max 10 MB", accept: ".pdf,.doc,.docx" },
+    { name: "employmentType", label: "Employment Type", type: "select", required: true, options: ["Full Time", "Part Time", "Contract", "Internship"] },
+    { name: "hiringManager", label: "Hiring Manager", type: "searchable-select", required: true, fetchOptions: "users", placeholder: "Search manager…" },
+    { name: "recruiter", label: "Recruiter", type: "select", required: true, fetchOptions: "talent-users" },
+    { name: "description", label: "Job Description", type: "file", required: true, full: true, hint: "PDF, DOC or DOCX · max 10 MB", accept: ".pdf,.doc,.docx" },
   ],
 };
 

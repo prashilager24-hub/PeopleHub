@@ -29,8 +29,8 @@ const FETCH_REGISTRY: Record<string, { url: string; extract: (data: unknown) => 
   },
 };
 
-function SearchableSelect({ id, name, options, defaultValue, placeholder, invalid }: {
-  id: string; name: string; options: string[]; defaultValue?: string; placeholder?: string; invalid?: boolean;
+function SearchableSelect({ id, name, options, defaultValue, placeholder, invalid, onValueChange }: {
+  id: string; name: string; options: string[]; defaultValue?: string; placeholder?: string; invalid?: boolean; onValueChange?: () => void;
 }) {
   const [query, setQuery] = useState(defaultValue ?? "");
   const [open, setOpen] = useState(false);
@@ -56,6 +56,7 @@ function SearchableSelect({ id, name, options, defaultValue, placeholder, invali
     setSelected(o);
     setQuery(o);
     setOpen(false);
+    onValueChange?.();
   }
 
   return (
@@ -157,6 +158,30 @@ export function FormDialog({ config, open, onOpenChange, onSubmit }: {
   const [errors, setErrors] = useState<Record<string, boolean>>({});
   const [dynamicOptions, setDynamicOptions] = useState<Record<string, string[]>>({});
   const [fileNames, setFileNames] = useState<Record<string, string>>({});
+  // Controlled state for select/person fields — prevents browser auto-selecting the first option
+  const [selectValues, setSelectValues] = useState<Record<string, string>>({});
+
+  function clearErr(name: string) {
+    setErrors(prev => {
+      if (!prev[name]) return prev;
+      const { [name]: _, ...rest } = prev;
+      return rest;
+    });
+  }
+
+  // Reset all state when dialog opens/closes
+  useEffect(() => {
+    if (open) {
+      const init: Record<string, string> = {};
+      for (const f of config.fields) {
+        if (f.type === "select" || f.type === "person") init[f.name] = f.defaultValue ?? "";
+      }
+      setSelectValues(init);
+      setErrors({});
+      setFileNames({});
+      setDynamicOptions({});
+    }
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -181,10 +206,15 @@ export function FormDialog({ config, open, onOpenChange, onSubmit }: {
     const values: Record<string, string | File> = {};
     const errs: Record<string, boolean> = {};
     for (const f of config.fields) {
-      const v = data.get(f.name);
-      if (f.type === "file") {
+      if (f.type === "select" || f.type === "person") {
+        // Read from controlled state — FormData is unreliable for selects
+        // because the browser can auto-select the first enabled option.
+        values[f.name] = selectValues[f.name] ?? "";
+      } else if (f.type === "file") {
+        const v = data.get(f.name);
         values[f.name] = v instanceof File && v.size > 0 ? v : "";
       } else {
+        const v = data.get(f.name);
         values[f.name] = String(v ?? "").trim();
       }
       if (f.required && !values[f.name]) errs[f.name] = true;
@@ -199,9 +229,10 @@ export function FormDialog({ config, open, onOpenChange, onSubmit }: {
   const formKey = config.fields.map(f => f.defaultValue ?? "").join("|");
 
   return (
-    <Modal isOpen={open} onOpenChange={(o) => { setErrors({}); onOpenChange(o); }} size="2xl" scrollBehavior="inside">
+    <Modal isOpen={open} onOpenChange={onOpenChange} size="2xl" scrollBehavior="inside">
       <ModalContent>
-        <form key={formKey} onSubmit={handle} noValidate className="flex max-h-[90dvh] flex-col">
+        <form key={formKey} onSubmit={handle} noValidate className="flex max-h-[90dvh] flex-col"
+          onChange={(e) => { const n = (e.target as HTMLInputElement).name; if (n) clearErr(n); }}>
           <ModalHeader className="flex flex-col gap-1 border-b border-ink-200 dark:border-white/10">
             <span className="text-lg font-black uppercase tracking-title">{config.title}</span>
             {config.description && <span className="text-sm font-normal text-ink-500">{config.description}</span>}
@@ -216,9 +247,12 @@ export function FormDialog({ config, open, onOpenChange, onSubmit }: {
                   {f.type === "experience-range" ? (
                     <ExperienceRange id={id} name={f.name} defaultValue={f.defaultValue ?? ""} invalid={invalid} />
                   ) : f.type === "searchable-select" ? (
-                    <SearchableSelect id={id} name={f.name} options={dynamicOptions[f.name] ?? f.options ?? []} defaultValue={f.defaultValue ?? ""} placeholder={f.placeholder} invalid={invalid} />
+                    <SearchableSelect id={id} name={f.name} options={dynamicOptions[f.name] ?? f.options ?? []} defaultValue={f.defaultValue ?? ""} placeholder={f.placeholder} invalid={invalid} onValueChange={() => clearErr(f.name)} />
                   ) : f.type === "select" || f.type === "person" ? (
-                    <NativeSelect id={id} name={f.name} defaultValue={f.defaultValue ?? ""} aria-invalid={invalid} className={invalid ? "border-rose-500" : undefined}>
+                    <NativeSelect id={id} name={f.name}
+                      value={selectValues[f.name] ?? ""}
+                      onChange={e => { setSelectValues(prev => ({ ...prev, [f.name]: e.target.value })); clearErr(f.name); }}
+                      aria-invalid={invalid} className={invalid ? "border-rose-500" : undefined}>
                       <option value="" disabled>{f.placeholder ?? "Select…"}</option>
                       {(f.type === "person" ? PEOPLE.map((p) => p.name) : (dynamicOptions[f.name] ?? f.options ?? [])).map((o) => <option key={o}>{o}</option>)}
                     </NativeSelect>
