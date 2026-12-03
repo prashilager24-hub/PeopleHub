@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import axios from "axios";
-import { Plus, X, Activity, Briefcase, Users, Clock, User, FileText, Download, ExternalLink } from "lucide-react";
+import { Plus, Activity, Briefcase, Users, Clock, User, FileText, Download, ExternalLink, ArrowLeft } from "lucide-react";
 import { renderAsync } from "docx-preview";
 import mammoth from "mammoth";
 
@@ -134,7 +134,7 @@ function JdViewer({ jdPath, roleId, onUpdated, fullHeight }: { jdPath?: string |
           )}
           {!!roleId && hasModuleAccess("hub_talent_open_roles", "update") && (
             <>
-              <input ref={fileRef} type="file" accept=".pdf,.doc,.docx" className="sr-only" onChange={handleReplace} />
+              <input ref={fileRef} type="file" accept=".doc,.docx" className="sr-only" onChange={handleReplace} />
               <button onClick={() => fileRef.current?.click()} disabled={uploading}
                 className="inline-flex items-center gap-1.5 bg-black/50 hover:bg-black/70 text-white text-xs font-bold px-3 py-1.5 rounded-full backdrop-blur-sm transition-colors disabled:opacity-50">
                 <FileText className="size-3.5" /> {uploading ? "Uploading…" : fileUrl ? "Replace" : "Upload JD"}
@@ -148,7 +148,7 @@ function JdViewer({ jdPath, roleId, onUpdated, fullHeight }: { jdPath?: string |
           </div>
         )}
         {fileUrl && isPdf && !loading && blobUrl && (
-          <object data={blobUrl} type="application/pdf" className="w-full h-full block">
+          <object data={`${blobUrl}#toolbar=0&navpanes=0&view=FitH`} type="application/pdf" className="w-full h-full block">
             <p className="p-4 text-sm text-ink-500">Cannot preview — <a href={blobUrl} target="_blank" rel="noreferrer" className="underline text-brand-600">open file</a></p>
           </object>
         )}
@@ -180,7 +180,7 @@ function JdViewer({ jdPath, roleId, onUpdated, fullHeight }: { jdPath?: string |
         )}
         {!!roleId && hasModuleAccess("hub_talent_open_roles", "update") && (
           <>
-            <input ref={fileRef} type="file" accept=".pdf,.doc,.docx" className="sr-only" onChange={handleReplace} />
+            <input ref={fileRef} type="file" accept=".doc,.docx" className="sr-only" onChange={handleReplace} />
             <button onClick={() => fileRef.current?.click()} disabled={uploading}
               className="inline-flex items-center gap-1.5 border border-dashed border-ink-300 dark:border-white/20 px-3 py-1.5 text-xs font-bold text-ink-500 dark:text-ink-400 hover:border-brand-500 hover:text-brand-600 dark:hover:text-brand-400 transition-colors disabled:opacity-50">
               <FileText className="size-3.5" /> {uploading ? "Uploading…" : fileUrl ? "Replace JD" : "Upload JD"}
@@ -344,7 +344,6 @@ function LogTimeline({ logs }: { logs: LogEntry[] }) {
 const ROLE_DRAWER_TABS = [
   { key: "details", label: "Details" },
   { key: "edit", label: "Edit" },
-  { key: "activity", label: "Activity" },
 ];
 
 function PageActivityLog() {
@@ -408,49 +407,67 @@ const STATUS_OPTIONS = [
   { value: "REVOKED", label: "Revoked", ring: "ring-purple-400" },
 ];
 
-function RoleDrawer({ roleData, onClose, onStatusChange, onDeleted, onJdUpdated, onRoleUpdated }: { roleData: RoleData | null; onClose: () => void; onStatusChange: (id: number, status: string) => Promise<void>; onDeleted?: (id: number) => void; onJdUpdated?: (id: number, path: string) => void; onRoleUpdated?: (updated: RoleData) => void }) {
-  const [logs, setLogs] = useState<LogEntry[]>([]);
+function RoleDetailPage({ roleData, onBack, onStatusChange, onJdUpdated, onRoleUpdated }: {
+  roleData: RoleData;
+  onBack: () => void;
+  onStatusChange: (id: number, status: string) => Promise<void>;
+  onJdUpdated?: (id: number, path: string) => void;
+  onRoleUpdated?: (updated: RoleData) => void;
+}) {
   const [tab, setTab] = useState("details");
-  const [status, setStatus] = useState("");
+  const [status, setStatus] = useState(String(roleData.status ?? "OPEN"));
   const [busy, setBusy] = useState("");
-  const [editTitle, setEditTitle] = useState("");
-  const [editLocation, setEditLocation] = useState("");
-  const [editExp, setEditExp] = useState("");
-  const [editType, setEditType] = useState("");
-  const [editOpenings, setEditOpenings] = useState("");
-  const [editHm, setEditHm] = useState("");
-  const [editRecruiter, setEditRecruiter] = useState("");
+  const [editTitle, setEditTitle] = useState(String(roleData.title ?? ""));
+  const [editDept, setEditDept] = useState(String(roleData.department ?? ""));
+  const [deptOptions, setDeptOptions] = useState<string[]>([]);
+  const [editLocation, setEditLocation] = useState(String(roleData.location ?? ""));
+  function parseExp(val: string) {
+    const range = val.match(/^(\d+)\s*[-–]\s*(\d+)/);
+    if (range) return { min: range[1], max: range[2] };
+    const plus = val.match(/^(\d+)\s*\+/);
+    if (plus) return { min: plus[1], max: "" };
+    return { min: "", max: "" };
+  }
+  const parsedExp = parseExp(String(roleData.experience ?? ""));
+  const [editExpMin, setEditExpMin] = useState(parsedExp.min);
+  const [editExpMax, setEditExpMax] = useState(parsedExp.max);
+  const [editType, setEditType] = useState(String(roleData.employmentType ?? ""));
+  const [editOpenings, setEditOpenings] = useState(String(roleData.openings ?? ""));
+  const [editHm, setEditHm] = useState(String(roleData.hiringManager ?? ""));
+  const [editRecruiter, setEditRecruiter] = useState(String((roleData as any).recruiter ?? ""));
   const [saving, setSaving] = useState(false);
-  const [confirmRevoke, setConfirmRevoke] = useState(false);
-  const [confirmDelete, setConfirmDelete] = useState(false);
-  const [deleting, setDeleting] = useState(false);
 
   useEffect(() => {
-    if (!roleData) return;
+    const token = (() => { try { return JSON.parse(localStorage.getItem("authUserLD") ?? "{}").token ?? ""; } catch { return ""; } })();
+    fetch("/t2.0/authentificationUtilization/dept-mgmt/names", { headers: token ? { Authorization: `Bearer ${token}` } : {} })
+      .then(r => r.ok ? r.json() : null)
+      .then(d => { if (Array.isArray(d?.response)) setDeptOptions(d.response.map((x: any) => x.name as string).filter(Boolean).sort()); })
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
     setTab("details");
-    setLogs([]);
-    setConfirmRevoke(false);
-    setConfirmDelete(false);
     setStatus(String(roleData.status ?? "OPEN"));
     setEditTitle(String(roleData.title ?? ""));
+    setEditDept(String(roleData.department ?? ""));
     setEditLocation(String(roleData.location ?? ""));
-    setEditExp(String(roleData.experience ?? ""));
+    const rp = parseExp(String(roleData.experience ?? ""));
+    setEditExpMin(rp.min);
+    setEditExpMax(rp.max);
     setEditType(String(roleData.employmentType ?? ""));
     setEditOpenings(String(roleData.openings ?? ""));
     setEditHm(String(roleData.hiringManager ?? ""));
     setEditRecruiter(String((roleData as any).recruiter ?? ""));
-    axios.get(`/t2.0/authentificationUtilization/open-roles/${roleData.id}/logs`)
-      .then(r => setLogs((r.data as { data: LogEntry[] }).data ?? []))
-      .catch(() => {});
-  }, [roleData]);
+  }, [roleData.id]);
 
   async function saveEdit() {
-    if (!roleData) return;
     setSaving(true);
     try {
       const fd = new FormData();
       fd.append("title", editTitle);
+      if (editDept) fd.append("department", editDept);
       fd.append("location", editLocation);
+      const editExp = editExpMin ? (editExpMax ? `${editExpMin}-${editExpMax} years` : `${editExpMin}+ years`) : "";
       if (editExp) fd.append("experience", editExp);
       if (editType) fd.append("employmentType", editType);
       fd.append("openings", String(Number(editOpenings) || 1));
@@ -468,68 +485,60 @@ function RoleDrawer({ roleData, onClose, onStatusChange, onDeleted, onJdUpdated,
     }
   }
 
-  async function handleSoftDelete() {
-    if (!roleData) return;
-    setDeleting(true);
-    try {
-      await axios.delete(`/t2.0/authentificationUtilization/open-roles/${roleData.id}`)
-      toast.success("Role deleted.")
-      onDeleted?.(Number(roleData.id))
-      onClose()
-    } catch {
-      toast.error("Failed to delete role.")
-    } finally {
-      setDeleting(false)
-    }
-  }
-
   async function changeStatus(next: string) {
-    if (!roleData || busy || next === status) return;
+    if (busy || next === status) return;
     setBusy(next);
     await onStatusChange(Number(roleData.id), next);
     setStatus(next);
-    axios.get(`/t2.0/authentificationUtilization/open-roles/${roleData.id}/logs`)
-      .then(r => setLogs((r.data as { data: LogEntry[] }).data ?? []))
-      .catch(() => {});
     setBusy("");
   }
 
-  if (!roleData) return null;
-
   const jdPath = roleData.description ? String(roleData.description) : null;
+  const DETAIL_TABS = ROLE_DRAWER_TABS.filter(t => t.key !== "edit" || hasModuleAccess(ACCESS, "update"));
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end" onClick={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="absolute inset-0 bg-black/40 backdrop-blur-sm" onClick={onClose} />
-      <div className="relative z-10 flex h-full w-full max-w-[92vw] flex-col bg-ink-50 dark:bg-ink-900 shadow-2xl overflow-hidden">
+    <div className="flex h-full">
 
-        {/* Header */}
-        <div className="shrink-0 bg-ink-900 dark:bg-ink-950 px-6 pt-5 pb-4">
-          <div className="flex items-start justify-between mb-3">
-            <span className="text-xs font-bold tracking-widest text-white/40 uppercase">{String(roleData.roleId ?? "")}</span>
-            <button onClick={onClose} className="size-8 rounded-full bg-white/10 hover:bg-white/25 text-white flex items-center justify-center transition-colors">
-              <X className="size-4" />
-            </button>
+      {/* ── LEFT COLUMN ── breadcrumb + header + tabs + content */}
+      <div className="w-[550px] shrink-0 flex flex-col border-r border-ink-200 dark:border-white/[0.08] bg-white dark:bg-ink-900">
+
+        {/* Breadcrumb / back bar */}
+        <div className="flex items-center gap-3 px-4 py-3 border-b border-ink-200 dark:border-white/10 bg-ink-50 dark:bg-ink-900 shrink-0">
+          <button onClick={onBack}
+            className="inline-flex items-center gap-1.5 text-xs font-bold text-ink-500 hover:text-ink-900 dark:hover:text-white transition-colors">
+            <ArrowLeft className="size-4" /> Open Roles
+          </button>
+          <span className="text-ink-300 dark:text-white/20">/</span>
+          <span className="text-xs font-bold text-ink-900 dark:text-white truncate">{String(roleData.title ?? "")}</span>
+        </div>
+
+        {/* Role identity header */}
+        <div className="shrink-0 bg-ink-900 dark:bg-ink-950 px-5 py-3">
+          <div className="flex flex-col gap-1.5">
+            <div className="flex items-center gap-2 min-w-0 flex-wrap">
+              <span className="text-xs font-bold tracking-widest text-white/40 uppercase shrink-0">{String(roleData.roleId ?? "")}</span>
+              <span className="text-white/20">·</span>
+              <h2 className="text-sm font-black text-white leading-tight truncate">{String(roleData.title ?? "")}</h2>
+            </div>
+            <p className="text-xs text-white/50">{String(roleData.department ?? "")} · {String(roleData.location ?? "")}</p>
+            <div>
+              <span className={cn("inline-flex items-center px-2.5 py-0.5 text-xs font-bold rounded-full", STATUS_PILL[status] ?? STATUS_PILL.OPEN)}>
+                {status.replace("_", " ")}
+              </span>
+            </div>
           </div>
-          <h2 className="text-xl font-black text-white leading-tight">{String(roleData.title ?? "")}</h2>
-          <p className="text-sm text-white/50 mt-1">{String(roleData.department ?? "")} · {String(roleData.location ?? "")}</p>
-          <span className={cn("inline-flex items-center mt-3 px-3 py-1 text-xs font-bold rounded-full", STATUS_PILL[status] ?? STATUS_PILL.OPEN)}>
-            {status.replace("_", " ")}
-          </span>
         </div>
 
         {/* Tabs */}
-        <TabBar tabs={ROLE_DRAWER_TABS.filter((t) => t.key !== "edit" || hasModuleAccess(ACCESS, "update"))} active={tab} onChange={setTab} />
+        <TabBar tabs={DETAIL_TABS} active={tab} onChange={setTab} />
 
-        {/* Body */}
-        <div className={cn("flex-1 min-h-0", tab === "details" ? "overflow-hidden flex flex-col" : "overflow-y-auto")}>
+        {/* Tab content — scrollable */}
+        <div className="flex-1 min-h-0 overflow-y-auto">
 
-          {/* ── DETAILS: two-column ── */}
+          {/* ── DETAILS ── */}
           {tab === "details" && (
-            <div className="flex flex-1 min-h-0 overflow-hidden">
-              {/* Left: role info */}
-              <div className="w-80 shrink-0 overflow-y-auto border-r border-ink-200 dark:border-white/[0.08] px-5 py-5 space-y-4">
-                <div className="bg-white dark:bg-ink-800 border border-ink-200 dark:border-white/[0.08] divide-y divide-ink-100 dark:divide-white/[0.06]">
+            <div className="px-5 py-5">
+                <div className="bg-ink-50 dark:bg-ink-800 border border-ink-200 dark:border-white/[0.08] divide-y divide-ink-100 dark:divide-white/[0.06]">
                   {!!roleData.openings && (
                     <div className="flex items-center gap-3 px-4 py-3">
                       <Users className="size-4 text-ink-400 shrink-0" />
@@ -566,24 +575,12 @@ function RoleDrawer({ roleData, onClose, onStatusChange, onDeleted, onJdUpdated,
                     </div>
                   )}
                 </div>
-              </div>
-
-              {/* Right: JD viewer full height */}
-              <div className="flex-1 relative overflow-hidden">
-                <JdViewer
-                  jdPath={jdPath}
-                  roleId={Number(roleData.id)}
-                  onUpdated={path => onJdUpdated?.(Number(roleData.id), path)}
-                  fullHeight
-                />
-              </div>
             </div>
           )}
 
           {/* ── EDIT ── */}
           {tab === "edit" && (
-            <div className="px-6 py-5 space-y-5">
-              {/* Status change */}
+            <div className="px-5 py-5 space-y-5 w-full">
               <div>
                 <p className="text-[10px] font-bold uppercase tracking-widest text-ink-400 mb-2">Change Status</p>
                 <div className="flex gap-2">
@@ -601,14 +598,20 @@ function RoleDrawer({ roleData, onClose, onStatusChange, onDeleted, onJdUpdated,
                   ))}
                 </div>
               </div>
-
               <div className="border-t border-ink-100 dark:border-white/[0.06]" />
-
               <div className="grid grid-cols-1 gap-4">
                 <div className="flex flex-col gap-1.5">
                   <label className="text-[10px] font-semibold uppercase tracking-widest text-ink-400">Role Title *</label>
                   <input value={editTitle} onChange={e => setEditTitle(e.target.value)}
                     className="w-full border border-ink-200 dark:border-white/10 bg-white dark:bg-ink-700 text-ink-900 dark:text-white px-3 py-2 text-sm rounded focus:outline-none focus:ring-2 focus:ring-brand-500" />
+                </div>
+                <div className="flex flex-col gap-1.5">
+                  <label className="text-[10px] font-semibold uppercase tracking-widest text-ink-400">Department</label>
+                  <select value={editDept} onChange={e => setEditDept(e.target.value)}
+                    className="w-full border border-ink-200 dark:border-white/10 bg-white dark:bg-ink-700 text-ink-900 dark:text-white px-3 py-2 text-sm rounded focus:outline-none focus:ring-2 focus:ring-brand-500">
+                    <option value="">—</option>
+                    {deptOptions.map(d => <option key={d} value={d}>{d}</option>)}
+                  </select>
                 </div>
                 <div className="grid grid-cols-2 gap-3">
                   <div className="flex flex-col gap-1.5">
@@ -624,15 +627,26 @@ function RoleDrawer({ roleData, onClose, onStatusChange, onDeleted, onJdUpdated,
                       className="w-full border border-ink-200 dark:border-white/10 bg-white dark:bg-ink-700 text-ink-900 dark:text-white px-3 py-2 text-sm rounded focus:outline-none focus:ring-2 focus:ring-brand-500" />
                   </div>
                 </div>
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="flex flex-col gap-1.5">
-                    <label className="text-[10px] font-semibold uppercase tracking-widest text-ink-400">Experience</label>
-                    <select value={editExp} onChange={e => setEditExp(e.target.value)}
-                      className="w-full border border-ink-200 dark:border-white/10 bg-white dark:bg-ink-700 text-ink-900 dark:text-white px-3 py-2 text-sm rounded focus:outline-none focus:ring-2 focus:ring-brand-500">
-                      <option value="">—</option>
-                      {["0–1 years", "1–3 years", "3–5 years", "5–8 years", "8+ years"].map(o => <option key={o} value={o}>{o}</option>)}
-                    </select>
+                <div className="flex flex-col gap-1.5">
+                  <label className="text-[10px] font-semibold uppercase tracking-widest text-ink-400">Experience</label>
+                  <div className="flex items-center gap-2">
+                    <div className="flex-1 flex flex-col gap-1">
+                      <span className="text-[10px] text-ink-400">Min yrs</span>
+                      <input type="number" value={editExpMin} min={0} placeholder="e.g. 2"
+                        onChange={e => setEditExpMin(e.target.value)}
+                        className="w-full border border-ink-200 dark:border-white/10 bg-white dark:bg-ink-700 text-ink-900 dark:text-white px-3 py-2 text-sm rounded focus:outline-none focus:ring-2 focus:ring-brand-500" />
+                    </div>
+                    <span className="mt-5 text-ink-400 select-none">–</span>
+                    <div className="flex-1 flex flex-col gap-1">
+                      <span className="text-[10px] text-ink-400">Max yrs <span className="text-ink-300">(opt)</span></span>
+                      <input type="number" value={editExpMax} min={0} placeholder="e.g. 5"
+                        onChange={e => setEditExpMax(e.target.value)}
+                        className="w-full border border-ink-200 dark:border-white/10 bg-white dark:bg-ink-700 text-ink-900 dark:text-white px-3 py-2 text-sm rounded focus:outline-none focus:ring-2 focus:ring-brand-500" />
+                    </div>
                   </div>
+                  {(editExpMin || editExpMax) && <p className="text-[10px] text-ink-400">→ <span className="font-medium text-ink-600 dark:text-ink-200">{editExpMin ? (editExpMax ? `${editExpMin}-${editExpMax} years` : `${editExpMin}+ years`) : ""}</span></p>}
+                </div>
+                <div className="grid grid-cols-2 gap-3">
                   <div className="flex flex-col gap-1.5">
                     <label className="text-[10px] font-semibold uppercase tracking-widest text-ink-400">Type</label>
                     <select value={editType} onChange={e => setEditType(e.target.value)}
@@ -655,67 +669,26 @@ function RoleDrawer({ roleData, onClose, onStatusChange, onDeleted, onJdUpdated,
                   Cancel
                 </button>
               </div>
-
-              {/* ── Danger Zone ── */}
-              <div className="border-t border-rose-200 dark:border-rose-500/20 pt-5 mt-2 space-y-3">
-                <p className="text-[10px] font-bold uppercase tracking-widest text-rose-500">Danger Zone</p>
-
-                {/* Revoke */}
-                {status !== "REVOKED" && (
-                  <div className="flex flex-wrap items-center gap-3">
-                    {!confirmRevoke ? (
-                      <button onClick={() => setConfirmRevoke(true)}
-                        className="text-xs font-bold px-4 py-2 border border-purple-400 text-purple-600 dark:text-purple-400 rounded hover:bg-purple-50 dark:hover:bg-purple-500/10 transition-colors">
-                        Revoke Role
-                      </button>
-                    ) : (
-                      <div className="flex items-center gap-2">
-                        <span className="text-xs text-ink-600 dark:text-ink-300">Revoke &ldquo;{String(roleData?.title ?? "")}&rdquo;?</span>
-                        <button onClick={() => { changeStatus("REVOKED"); setConfirmRevoke(false); }}
-                          disabled={!!busy}
-                          className="text-xs font-bold px-3 py-1.5 bg-purple-600 text-white rounded hover:bg-purple-700 disabled:opacity-50 transition-colors">
-                          {busy === "REVOKED" ? "…" : "Yes, Revoke"}
-                        </button>
-                        <button onClick={() => setConfirmRevoke(false)} className="text-xs text-ink-400 hover:text-ink-700 dark:hover:text-ink-200">Cancel</button>
-                      </div>
-                    )}
-                    {!confirmRevoke && <p className="text-xs text-ink-400">Withdraws the role posting. Can be re-opened anytime.</p>}
-                  </div>
-                )}
-
-                {/* Delete */}
-                <div className={hasModuleAccess(ACCESS, "delete") ? "flex flex-wrap items-center gap-3" : "hidden"}>
-                  {!confirmDelete ? (
-                    <button onClick={() => setConfirmDelete(true)}
-                      className="text-xs font-bold px-4 py-2 border border-rose-400 text-rose-600 dark:text-rose-400 rounded hover:bg-rose-50 dark:hover:bg-rose-500/10 transition-colors">
-                      Delete Role
-                    </button>
-                  ) : (
-                    <div className="flex items-center gap-2">
-                      <span className="text-xs text-ink-600 dark:text-ink-300">Delete &ldquo;{String(roleData?.title ?? "")}&rdquo;?</span>
-                      <button onClick={handleSoftDelete} disabled={deleting}
-                        className="text-xs font-bold px-3 py-1.5 bg-rose-600 text-white rounded hover:bg-rose-700 disabled:opacity-50 transition-colors">
-                        {deleting ? "Deleting…" : "Yes, Delete"}
-                      </button>
-                      <button onClick={() => setConfirmDelete(false)} className="text-xs text-ink-400 hover:text-ink-700 dark:hover:text-ink-200">Cancel</button>
-                    </div>
-                  )}
-                  {!confirmDelete && <p className="text-xs text-ink-400">Soft-deletes — can be restored by an admin.</p>}
-                </div>
-              </div>
             </div>
           )}
 
-          {tab === "activity" && (
-            <div className="px-6 py-5">
-              <LogTimeline logs={logs} />
-            </div>
-          )}
-        </div>
+        </div>{/* end tab content */}
+      </div>{/* end left column */}
+
+      {/* ── RIGHT COLUMN ── JD document, full height */}
+      <div className="flex-1 overflow-hidden relative">
+        <JdViewer
+          jdPath={jdPath}
+          roleId={Number(roleData.id)}
+          onUpdated={path => onJdUpdated?.(Number(roleData.id), path)}
+          fullHeight
+        />
       </div>
+
     </div>
   );
 }
+
 
 const BASE = "/t2.0/authentificationUtilization/open-roles";
 
@@ -738,12 +711,12 @@ const CREATE_FORM: FormConfig = {
     { name: "title", label: "Role Title", type: "text", required: true, placeholder: "e.g. Senior Frontend Engineer" },
     { name: "department", label: "Department", type: "select", required: true, fetchOptions: "departments" },
     { name: "location", label: "Location", type: "select", required: true, options: ["Bangalore", "Mumbai", "Delhi", "Hyderabad", "Chennai", "Pune", "Remote", "Hybrid"] },
-    { name: "openings", label: "Number of Openings", type: "number", required: true, placeholder: "1" },
-    { name: "experience", label: "Experience", type: "select", options: ["0–1 years", "1–3 years", "3–5 years", "5–8 years", "8+ years"] },
-    { name: "employmentType", label: "Employment Type", type: "select", options: ["Full Time", "Part Time", "Contract", "Internship"] },
-    { name: "hiringManager", label: "Hiring Manager", type: "searchable-select", fetchOptions: "users", placeholder: "Search manager…" },
-    { name: "recruiter", label: "Recruiter", type: "select", fetchOptions: "talent-users" },
-    { name: "description", label: "Job Description", type: "file", full: true, hint: "PDF, DOC or DOCX · max 10 MB", accept: ".pdf,.doc,.docx" },
+    { name: "openings", label: "Number of Openings", type: "number", required: true, placeholder: "1", defaultValue: "1" },
+    { name: "experience", label: "Experience", type: "experience-range", required: true },
+    { name: "employmentType", label: "Employment Type", type: "select", required: true, options: ["Full Time", "Part Time", "Contract", "Internship"] },
+    { name: "hiringManager", label: "Hiring Manager", type: "searchable-select", required: true, fetchOptions: "users", placeholder: "Search manager…" },
+    { name: "recruiter", label: "Recruiter", type: "select", required: true, fetchOptions: "talent-users" },
+    { name: "description", label: "Job Description", type: "file", required: true, full: true, hint: "DOC or DOCX · max 10 MB", accept: ".doc,.docx" },
   ],
 };
 
@@ -771,6 +744,7 @@ export function OpenRoles() {
   const [selectedRole, setSelectedRole] = useState<RoleData | null>(null);
   const [pageView, setPageView] = useState("roles");
   const [showDeleted, setShowDeleted] = useState(false);
+  const [rowConfirm, setRowConfirm] = useState<{ type: "delete" | "revoke"; id: number; title: string } | null>(null);
 
   async function load(includeDeleted = false) {
     try {
@@ -807,6 +781,21 @@ export function OpenRoles() {
     }
   }
 
+  async function handleRowDelete(id: number) {
+    try {
+      await axios.delete(`${BASE}/${id}`)
+      toast.success("Role deleted.")
+      setRows(prev => prev.filter(r => String(r.id) !== String(id)))
+      setAllRoleData(prev => prev.filter(d => String(d.id) !== String(id)))
+    } catch {
+      toast.error("Failed to delete role.")
+    }
+  }
+
+  async function handleRowRevoke(id: number) {
+    await handleStatusChange(id, "REVOKED")
+  }
+
   async function handleCreate(values: Record<string, string | File>) {
     try {
       const fd = new FormData();
@@ -833,8 +822,31 @@ export function OpenRoles() {
   const stats = [
     { label: "Open Roles", value: String(activeRows.filter((r) => r.status === "OPEN").length) },
     { label: "On Hold", value: String(activeRows.filter((r) => r.status === "ON_HOLD").length) },
+    { label: "Revoked", value: String(activeRows.filter((r) => r.status === "REVOKED").length) },
     { label: "Total Posted", value: String(activeRows.length) },
   ];
+
+  // ── Detail page view (replaces the whole list view) ──
+  if (selectedRole) {
+    return (
+      <div className="-mx-6 -mt-6 flex flex-col overflow-hidden" style={{ height: "calc(100vh - 56px)" }}>
+        <RoleDetailPage
+          roleData={selectedRole}
+          onBack={() => setSelectedRole(null)}
+          onStatusChange={handleStatusChange}
+          onJdUpdated={(id, path) => {
+            setAllRoleData(prev => prev.map(d => String(d.id) === String(id) ? { ...d, description: path } : d));
+            setSelectedRole(prev => prev && String(prev.id) === String(id) ? { ...prev, description: path } : prev);
+          }}
+          onRoleUpdated={(updated) => {
+            setAllRoleData(prev => prev.map(d => String(d.id) === String(updated.id) ? updated : d));
+            setRows(prev => prev.map(r => String(r.id) === String(updated.id) ? toRow(updated) : r));
+            setSelectedRole(updated);
+          }}
+        />
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">
@@ -856,7 +868,7 @@ export function OpenRoles() {
       <PageTabBar
         tabs={[{ key: "roles", label: "Roles" }, { key: "activity", label: "Activity Log" }]}
         active={pageView}
-        onChange={v => { setPageView(v); setSelectedRole(null); }}
+        onChange={v => setPageView(v)}
       />
 
       {/* ── Roles view ── */}
@@ -868,10 +880,58 @@ export function OpenRoles() {
             rows={activeRows}
             tabsOn="status"
             onRowClick={r => setSelectedRole(allRoleData.find(d => String(d.id) === String(r.id)) ?? null)}
-            rowButton={{ label: "View", onClick: r => setSelectedRole(allRoleData.find(d => String(d.id) === String(r.id)) ?? null) }}
+            rowActionsMenu={r => {
+              const curStatus = String(r.status ?? "");
+              const id = Number(r.id);
+              const title = String(r.title ?? "Role");
+              return [
+                { label: "Set to Open",    disabled: curStatus === "OPEN",    onClick: () => handleStatusChange(id, "OPEN") },
+                { label: "Set to On Hold", disabled: curStatus === "ON_HOLD", onClick: () => handleStatusChange(id, "ON_HOLD") },
+                { label: "Set to Closed",  disabled: curStatus === "CLOSED",  onClick: () => handleStatusChange(id, "CLOSED") },
+                { label: "Revoke Role",    disabled: curStatus === "REVOKED", onClick: () => setRowConfirm({ type: "revoke", id, title }) },
+                { label: "", separator: true, onClick: () => {} },
+                { label: "Delete Role", danger: true, onClick: () => setRowConfirm({ type: "delete", id, title }) },
+              ];
+            }}
           />
 
-          {/* ── Deleted Roles (restoring needs create) ── */}
+          {/* ── Inline confirm dialog for row actions ── */}
+          {rowConfirm && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm" onClick={() => setRowConfirm(null)}>
+              <div className="bg-white dark:bg-ink-900 border border-ink-200 dark:border-white/10 rounded-xl shadow-2xl w-80 p-6 space-y-4" onClick={e => e.stopPropagation()}>
+                <div>
+                  <p className="text-sm font-bold text-ink-900 dark:text-white mb-1">
+                    {rowConfirm.type === "delete" ? "Delete Role" : "Revoke Role"}
+                  </p>
+                  <p className="text-xs text-ink-500 dark:text-ink-400">
+                    {rowConfirm.type === "delete"
+                      ? <>Soft-delete <strong>{rowConfirm.title}</strong>? It can be restored by an admin.</>
+                      : <>Withdraw <strong>{rowConfirm.title}</strong> from the public site? It can be re-opened anytime.</>}
+                  </p>
+                </div>
+                <div className="flex gap-2">
+                  <button
+                    onClick={async () => {
+                      const c = rowConfirm; setRowConfirm(null);
+                      if (c.type === "delete") await handleRowDelete(c.id);
+                      else await handleRowRevoke(c.id);
+                    }}
+                    className={cn("flex-1 py-2 text-xs font-bold rounded transition-colors",
+                      rowConfirm.type === "delete"
+                        ? "bg-rose-600 hover:bg-rose-700 text-white"
+                        : "bg-purple-600 hover:bg-purple-700 text-white")}>
+                    {rowConfirm.type === "delete" ? "Delete" : "Revoke"}
+                  </button>
+                  <button onClick={() => setRowConfirm(null)}
+                    className="flex-1 py-2 text-xs font-bold rounded border border-ink-200 dark:border-white/15 text-ink-700 dark:text-ink-200 hover:bg-ink-50 dark:hover:bg-white/5 transition-colors">
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* ── Deleted Roles ── */}
           {canCreate && (
             <div className="space-y-3">
               <button
@@ -880,12 +940,9 @@ export function OpenRoles() {
                 <span className={cn("size-2 rounded-full inline-block", showDeleted ? "bg-rose-500" : "bg-ink-300")} />
                 {showDeleted ? "Hide deleted roles" : "Show deleted roles"}
               </button>
-
               {showDeleted && (() => {
-                const deleted = allRoleData.filter(d => d.deletedAt)
-                if (!deleted.length) return (
-                  <p className="text-xs text-ink-400 pl-4">No deleted roles.</p>
-                )
+                const deleted = allRoleData.filter(d => d.deletedAt);
+                if (!deleted.length) return <p className="text-xs text-ink-400 pl-4">No deleted roles.</p>;
                 return (
                   <div className="border border-rose-200 dark:border-rose-500/20 rounded-lg overflow-hidden">
                     <div className="bg-rose-50 dark:bg-rose-500/10 px-4 py-2 border-b border-rose-200 dark:border-rose-500/20">
@@ -898,8 +955,7 @@ export function OpenRoles() {
                             <p className="text-sm font-semibold text-ink-900 dark:text-white line-through opacity-60">{String(d.title ?? "")}</p>
                             <p className="text-xs text-ink-400">{String(d.department ?? "")} · {String(d.location ?? "")}</p>
                           </div>
-                          <button
-                            onClick={() => handleRestore(Number(d.id))}
+                          <button onClick={() => handleRestore(Number(d.id))}
                             className="text-xs font-bold px-3 py-1.5 border border-brand-400 text-brand-600 dark:text-brand-400 rounded hover:bg-brand-50 dark:hover:bg-brand-500/10 transition-colors shrink-0">
                             Restore
                           </button>
@@ -907,29 +963,10 @@ export function OpenRoles() {
                       ))}
                     </div>
                   </div>
-                )
+                );
               })()}
             </div>
           )}
-
-          <RoleDrawer
-            roleData={selectedRole}
-            onClose={() => setSelectedRole(null)}
-            onStatusChange={handleStatusChange}
-            onDeleted={(id) => {
-              setAllRoleData(prev => prev.filter(d => String(d.id) !== String(id)))
-              setRows(prev => prev.filter(r => String(r.id) !== String(id)))
-            }}
-            onJdUpdated={(id, path) => {
-              setAllRoleData(prev => prev.map(d => String(d.id) === String(id) ? { ...d, description: path } : d));
-              setSelectedRole(prev => prev && String(prev.id) === String(id) ? { ...prev, description: path } : prev);
-            }}
-            onRoleUpdated={(updated) => {
-              setAllRoleData(prev => prev.map(d => String(d.id) === String(updated.id) ? updated : d));
-              setRows(prev => prev.map(r => String(r.id) === String(updated.id) ? toRow(updated) : r));
-              setSelectedRole(updated);
-            }}
-          />
         </>
       )}
 
@@ -944,7 +981,6 @@ export function OpenRoles() {
           onSubmit={handleCreate}
         />
       )}
-
     </div>
   );
 }

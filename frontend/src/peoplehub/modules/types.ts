@@ -17,7 +17,7 @@ export type Column = {
   align?: "left" | "right"
 }
 
-export type FieldType = "text" | "number" | "date" | "select" | "searchable-select" | "textarea" | "person" | "file" | "email"
+export type FieldType = "text" | "number" | "date" | "select" | "searchable-select" | "textarea" | "person" | "file" | "email" | "experience-range"
 
 export type Field = {
   name: string
@@ -44,6 +44,8 @@ export type FormConfig = {
   /** status given to the new row */
   status?: string
   success?: string
+  /** when set, ModulePage POSTs form values to this URL and refreshes the table */
+  apiEndpoint?: string
 }
 
 export type Row = { id: string } & Record<string, unknown>

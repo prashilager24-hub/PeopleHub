@@ -7,9 +7,9 @@ import type { FormConfig } from "@/peoplehub/modules/types";
 
 const FETCH_REGISTRY: Record<string, { url: string; extract: (data: unknown) => string[] }> = {
   departments: {
-    url: "/t2.0/authentificationUtilization/dept-mgmt/",
+    url: "/t2.0/authentificationUtilization/dept-mgmt/names",
     extract: (data: unknown) => {
-      const depts = (data as any)?.response?.departments;
+      const depts = (data as any)?.response;
       return Array.isArray(depts) ? depts.map((d: any) => d.name as string).filter(Boolean).sort() : [];
     },
   },
@@ -29,8 +29,8 @@ const FETCH_REGISTRY: Record<string, { url: string; extract: (data: unknown) => 
   },
 };
 
-function SearchableSelect({ id, name, options, defaultValue, placeholder, invalid }: {
-  id: string; name: string; options: string[]; defaultValue?: string; placeholder?: string; invalid?: boolean;
+function SearchableSelect({ id, name, options, defaultValue, placeholder, invalid, onValueChange }: {
+  id: string; name: string; options: string[]; defaultValue?: string; placeholder?: string; invalid?: boolean; onValueChange?: () => void;
 }) {
   const [query, setQuery] = useState(defaultValue ?? "");
   const [open, setOpen] = useState(false);
@@ -56,6 +56,7 @@ function SearchableSelect({ id, name, options, defaultValue, placeholder, invali
     setSelected(o);
     setQuery(o);
     setOpen(false);
+    onValueChange?.();
   }
 
   return (
@@ -92,12 +93,95 @@ function SearchableSelect({ id, name, options, defaultValue, placeholder, invali
   );
 }
 
+function ExperienceRange({ id, name, defaultValue, invalid }: {
+  id: string; name: string; defaultValue?: string; invalid?: boolean;
+}) {
+  // Parse existing "2-5 years" or "5+ years" into min/max
+  function parse(val: string): { min: string; max: string } {
+    if (!val) return { min: "", max: "" };
+    const rangeMatch = val.match(/^(\d+)\s*[-–]\s*(\d+)/);
+    if (rangeMatch) return { min: rangeMatch[1], max: rangeMatch[2] };
+    const plusMatch = val.match(/^(\d+)\s*\+/);
+    if (plusMatch) return { min: plusMatch[1], max: "" };
+    return { min: "", max: "" };
+  }
+
+  const parsed = parse(defaultValue ?? "");
+  const [min, setMin] = useState(parsed.min);
+  const [max, setMax] = useState(parsed.max);
+
+  useEffect(() => {
+    const p = parse(defaultValue ?? "");
+    setMin(p.min);
+    setMax(p.max);
+  }, [defaultValue]);
+
+  const combined = min ? (max ? `${min}-${max} years` : `${min}+ years`) : "";
+
+  return (
+    <div className="space-y-1.5">
+      <input type="hidden" name={name} value={combined} />
+      <div className="flex items-center gap-2">
+        <div className="flex-1 space-y-1">
+          <span className="text-xs text-ink-400">Min years</span>
+          <TextInput
+            id={id}
+            type="number"
+            value={min}
+            min={0}
+            placeholder="e.g. 2"
+            aria-invalid={invalid}
+            className={invalid ? "border-rose-500" : undefined}
+            onChange={e => setMin(e.target.value)}
+          />
+        </div>
+        <span className="mt-5 text-ink-400 select-none">–</span>
+        <div className="flex-1 space-y-1">
+          <span className="text-xs text-ink-400">Max years <span className="text-ink-300">(optional)</span></span>
+          <TextInput
+            type="number"
+            value={max}
+            min={0}
+            placeholder="e.g. 5"
+            onChange={e => setMax(e.target.value)}
+          />
+        </div>
+      </div>
+      {combined && <p className="text-xs text-ink-400">Will be saved as: <span className="font-medium text-ink-600 dark:text-ink-200">{combined}</span></p>}
+    </div>
+  );
+}
+
 export function FormDialog({ config, open, onOpenChange, onSubmit }: {
   config: FormConfig; open: boolean; onOpenChange: (o: boolean) => void; onSubmit: (values: Record<string, string | File>) => void;
 }) {
   const [errors, setErrors] = useState<Record<string, boolean>>({});
   const [dynamicOptions, setDynamicOptions] = useState<Record<string, string[]>>({});
   const [fileNames, setFileNames] = useState<Record<string, string>>({});
+  // Controlled state for select/person fields — prevents browser auto-selecting the first option
+  const [selectValues, setSelectValues] = useState<Record<string, string>>({});
+
+  function clearErr(name: string) {
+    setErrors(prev => {
+      if (!prev[name]) return prev;
+      const { [name]: _, ...rest } = prev;
+      return rest;
+    });
+  }
+
+  // Reset all state when dialog opens/closes
+  useEffect(() => {
+    if (open) {
+      const init: Record<string, string> = {};
+      for (const f of config.fields) {
+        if (f.type === "select" || f.type === "person") init[f.name] = f.defaultValue ?? "";
+      }
+      setSelectValues(init);
+      setErrors({});
+      setFileNames({});
+      setDynamicOptions({});
+    }
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -122,10 +206,15 @@ export function FormDialog({ config, open, onOpenChange, onSubmit }: {
     const values: Record<string, string | File> = {};
     const errs: Record<string, boolean> = {};
     for (const f of config.fields) {
-      const v = data.get(f.name);
-      if (f.type === "file") {
+      if (f.type === "select" || f.type === "person") {
+        // Read from controlled state — FormData is unreliable for selects
+        // because the browser can auto-select the first enabled option.
+        values[f.name] = selectValues[f.name] ?? "";
+      } else if (f.type === "file") {
+        const v = data.get(f.name);
         values[f.name] = v instanceof File && v.size > 0 ? v : "";
       } else {
+        const v = data.get(f.name);
         values[f.name] = String(v ?? "").trim();
       }
       if (f.required && !values[f.name]) errs[f.name] = true;
@@ -140,9 +229,10 @@ export function FormDialog({ config, open, onOpenChange, onSubmit }: {
   const formKey = config.fields.map(f => f.defaultValue ?? "").join("|");
 
   return (
-    <Modal isOpen={open} onOpenChange={(o) => { setErrors({}); onOpenChange(o); }} size="2xl" scrollBehavior="inside">
+    <Modal isOpen={open} onOpenChange={onOpenChange} size="2xl" scrollBehavior="inside">
       <ModalContent>
-        <form key={formKey} onSubmit={handle} noValidate className="flex max-h-[90dvh] flex-col">
+        <form key={formKey} onSubmit={handle} noValidate className="flex max-h-[90dvh] flex-col"
+          onChange={(e) => { const n = (e.target as HTMLInputElement).name; if (n) clearErr(n); }}>
           <ModalHeader className="flex flex-col gap-1 border-b border-ink-200 dark:border-white/10">
             <span className="text-lg font-black uppercase tracking-title">{config.title}</span>
             {config.description && <span className="text-sm font-normal text-ink-500">{config.description}</span>}
@@ -152,12 +242,17 @@ export function FormDialog({ config, open, onOpenChange, onSubmit }: {
               const id = `f-${f.name}`;
               const invalid = errors[f.name];
               return (
-                <div key={f.name} className={cn("space-y-1.5", (f.full || f.type === "textarea" || f.type === "file") && "sm:col-span-2")}>
+                <div key={f.name} className={cn("space-y-1.5", (f.full || f.type === "textarea" || f.type === "file" || f.type === "experience-range") && "sm:col-span-2")}>
                   <Label htmlFor={id}>{f.label}{f.required && <span className="text-rose-600"> *</span>}</Label>
-                  {f.type === "searchable-select" ? (
-                    <SearchableSelect id={id} name={f.name} options={dynamicOptions[f.name] ?? f.options ?? []} defaultValue={f.defaultValue ?? ""} placeholder={f.placeholder} invalid={invalid} />
+                  {f.type === "experience-range" ? (
+                    <ExperienceRange id={id} name={f.name} defaultValue={f.defaultValue ?? ""} invalid={invalid} />
+                  ) : f.type === "searchable-select" ? (
+                    <SearchableSelect id={id} name={f.name} options={dynamicOptions[f.name] ?? f.options ?? []} defaultValue={f.defaultValue ?? ""} placeholder={f.placeholder} invalid={invalid} onValueChange={() => clearErr(f.name)} />
                   ) : f.type === "select" || f.type === "person" ? (
-                    <NativeSelect id={id} name={f.name} defaultValue={f.defaultValue ?? ""} aria-invalid={invalid} className={invalid ? "border-rose-500" : undefined}>
+                    <NativeSelect id={id} name={f.name}
+                      value={selectValues[f.name] ?? ""}
+                      onChange={e => { setSelectValues(prev => ({ ...prev, [f.name]: e.target.value })); clearErr(f.name); }}
+                      aria-invalid={invalid} className={invalid ? "border-rose-500" : undefined}>
                       <option value="" disabled>{f.placeholder ?? "Select…"}</option>
                       {(f.type === "person" ? PEOPLE.map((p) => p.name) : (dynamicOptions[f.name] ?? f.options ?? [])).map((o) => <option key={o}>{o}</option>)}
                     </NativeSelect>

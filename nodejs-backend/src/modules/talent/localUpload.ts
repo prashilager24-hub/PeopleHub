@@ -8,11 +8,12 @@ import path from 'path';
 
 export const UPLOADS_DIR = path.join(__dirname, '..', '..', '..', 'uploads');
 
-export function saveLocalUpload(folder: 'resumes' | 'jd', file: Express.Multer.File): string {
+export function saveLocalUpload(folder: 'resumes' | 'jd' | 'cover-letters', file: Express.Multer.File): string {
   const dir = path.join(UPLOADS_DIR, folder);
   if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
   const ext = path.extname(file.originalname).toLowerCase(); // already limited to .pdf / .doc / .docx by multer
-  const name = `${folder === 'jd' ? 'jd' : 'resume'}-${crypto.randomBytes(16).toString('hex')}${ext}`;
+  const prefix = folder === 'jd' ? 'jd' : folder === 'cover-letters' ? 'cover' : 'resume';
+  const name = `${prefix}-${crypto.randomBytes(16).toString('hex')}${ext}`;
   fs.writeFileSync(path.join(dir, name), file.buffer);
   return `/uploads/${folder}/${name}`;
 }

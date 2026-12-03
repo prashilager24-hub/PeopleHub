@@ -57,10 +57,11 @@ function computeSalary(annualCtc: string, variablePay: string): SalaryData {
   const variable = Number(variablePay) || 0
   const fixed = ctc - variable
   const basic = Math.round(fixed * 0.5)
-  const hra = Math.round(fixed * 0.25)
-  const conveyance = 30000
+  const hra = Math.round(basic * 0.5)
+  const conveyance = Math.round(basic * 0.15)
   const internet = 12000
   const mobile = 12000
+  // PF: 12% of monthly basic, capped at ₹3,000/month (wage ceiling ₹25,000) → max ₹36,000/year
   const pfEmployer = Math.min(Math.round(basic * 0.12), 36000)
   const specialAllowance = Math.max(0, fixed - basic - hra - conveyance - internet - mobile - pfEmployer)
   const totalA = basic + hra + conveyance + internet + mobile + specialAllowance
@@ -71,7 +72,7 @@ function computeSalary(annualCtc: string, variablePay: string): SalaryData {
   const gratuity = Math.round(basic / 12 * 15 / 26)
   const healthInsurance = 35000
   const accidentInsurance = 1800
-  const cafeteria = 39785
+  const cafeteria = 40000
   const totalD = gratuity + healthInsurance + accidentInsurance + cafeteria
   const totalCTC = gross + totalD
   return { ctc, variable, fixed, basic, hra, conveyance, internet, mobile, specialAllowance, totalA, pfEmployer, totalB, totalFixed, gross, gratuity, healthInsurance, accidentInsurance, cafeteria, totalD, totalCTC }
@@ -86,6 +87,17 @@ function ov(
 ) {
   page.drawRectangle({ x: x - 1, y: y - 2, width: clearW + 2, height: clearH, color: rgb(1, 1, 1) })
   page.drawText(text, { x, y, size, font, color: rgb(0, 0, 0) })
+}
+
+// White-out an empty placeholder area with a light dashed border
+function ovEmpty(page: PDFPage, x: number, y: number, w: number, h: number) {
+  page.drawRectangle({ x, y, width: w, height: h, color: rgb(1, 1, 1) })
+  const c = rgb(0.75, 0.75, 0.75)
+  const dash = [2, 3]
+  page.drawLine({ start: { x, y: y + h }, end: { x: x + w, y: y + h }, thickness: 0.5, color: c, dashArray: dash })
+  page.drawLine({ start: { x, y }, end: { x: x + w, y }, thickness: 0.5, color: c, dashArray: dash })
+  page.drawLine({ start: { x, y }, end: { x, y: y + h }, thickness: 0.5, color: c, dashArray: dash })
+  page.drawLine({ start: { x: x + w, y }, end: { x: x + w, y: y + h }, thickness: 0.5, color: c, dashArray: dash })
 }
 
 // Draw superscript (e.g. "th") elevated above baseline
@@ -142,40 +154,43 @@ async function generatePdf(params: {
     // Month year
     const supW = bold.widthOfTextAtSize(dp.ord, SZ * 0.65)
     p1.drawText(` ${dp.monthName} ${dp.year}`, { x: 29.5 + dayW + supW + 1, y: 685.4, size: SZ, font: bold, color: rgb(0, 0, 0) })
+  } else {
+    ovEmpty(p1, 28, 681, 160, 14)
   }
 
   // Candidate name line — "Sneha S," at x=29.5, y=659.5
   if (name) {
     ov(p1, bold, `${name},`, 29.5, 659.5, SZ, 160)
+  } else {
+    ovEmpty(p1, 28.5, 657.5, 162, 14)
   }
 
   // Guardian line — "D/O R Santhosh," at x=29.5, y=645.5
   if (relation && guardianName) {
     ov(p1, regular, `${relation} ${guardianName},`, 29.5, 645.5, SZ, 180)
   } else {
-    // blank out if not provided
-    p1.drawRectangle({ x: 28, y: 641, width: 180, height: 14, color: rgb(1, 1, 1) })
+    ovEmpty(p1, 28, 641, 180, 14)
   }
 
   // Address line 1 — "Flat no 11, Eshanya Apartment" at x=29.5, y=631.6
   if (addressLine1) {
     ov(p1, regular, addressLine1, 29.5, 631.6, SZ, 200)
   } else {
-    p1.drawRectangle({ x: 28, y: 627, width: 200, height: 14, color: rgb(1, 1, 1) })
+    ovEmpty(p1, 28, 627, 200, 14)
   }
 
   // Address line 2 — "Shettigere Village Road," at x=29.5, y=617.7
   if (addressLine2) {
     ov(p1, regular, `${addressLine2},`, 29.5, 617.7, SZ, 200)
   } else {
-    p1.drawRectangle({ x: 28, y: 613, width: 200, height: 14, color: rgb(1, 1, 1) })
+    ovEmpty(p1, 28, 613, 200, 14)
   }
 
   // City — "Bengaluru" at x=29.5, y=603.8
   if (city) {
     ov(p1, regular, city, 29.5, 603.8, SZ, 150)
   } else {
-    p1.drawRectangle({ x: 28, y: 599, width: 150, height: 14, color: rgb(1, 1, 1) })
+    ovEmpty(p1, 28, 599, 150, 14)
   }
 
   // State - Pincode — "Karnataka - 562157." at x=29.5, y=589.9
@@ -183,22 +198,28 @@ async function generatePdf(params: {
   if (statePinStr) {
     ov(p1, regular, `${statePinStr}.`, 29.5, 589.9, SZ, 160)
   } else {
-    p1.drawRectangle({ x: 28, y: 585, width: 160, height: 14, color: rgb(1, 1, 1) })
+    ovEmpty(p1, 28, 585, 160, 14)
   }
 
   // "Dear Sneha S," — name starts at x=57.1, y=542.6
   if (name) {
     ov(p1, bold, `${name},`, 57.1, 542.6, SZ, 160)
+  } else {
+    ovEmpty(p1, 56.1, 540.6, 162, 14)
   }
 
   // Designation — "Business Development Representative" at x=97.0, y=436.7
   if (desig) {
     ov(p1, bold, desig, 97.0, 436.7, SZ, 260)
+  } else {
+    ovEmpty(p1, 96, 434.7, 262, 14)
   }
 
   // Location — "Bangalore" at x=109.5, y=415.6
   if (loc) {
     ov(p1, bold, loc, 109.5, 415.6, SZ, 160)
+  } else {
+    ovEmpty(p1, 108.5, 413.6, 162, 14)
   }
 
   // CTC paragraph — complex inline bold values overlaid on existing text
@@ -226,9 +247,13 @@ async function generatePdf(params: {
       p1.drawRectangle({ x: 346, y: 377, width: 180, height: 14, color: rgb(1, 1, 1) })
       p1.drawText(varText, { x: 347.9, y: 381.2, size: SZ, font: bold, color: rgb(0, 0, 0) })
     } else {
-      // No variable pay — blank out the variable amount area
-      p1.drawRectangle({ x: 346, y: 377, width: 180, height: 14, color: rgb(1, 1, 1) })
+      ovEmpty(p1, 346, 377, 180, 14)
     }
+  } else {
+    ovEmpty(p1, 210, 390, 265, 14)
+    ovEmpty(p1, 514, 390, 65, 14)
+    ovEmpty(p1, 28, 377, 150, 14)
+    ovEmpty(p1, 346, 377, 180, 14)
   }
 
   // Joining date in cover letter — "Monday, 4th January 2026" at x=167.8, y=333.9
@@ -247,6 +272,8 @@ async function generatePdf(params: {
     ovSup(p1, bold, dp.ord, curX + dayW, 333.9, SZ)
     const supW = bold.widthOfTextAtSize(dp.ord, SZ * 0.65)
     p1.drawText(suffix, { x: curX + dayW + supW, y: 333.9, size: SZ, font: bold, color: rgb(0, 0, 0) })
+  } else {
+    ovEmpty(p1, 166, 329, 165, 15)
   }
 
   // ── PAGE 2: Joining date in COMMENCEMENT section ──────────────────────────
@@ -263,18 +290,26 @@ async function generatePdf(params: {
     ovSup(p2, bold, dp.ord, curX + dayW, 614.1, SZ)
     const supW = bold.widthOfTextAtSize(dp.ord, SZ * 0.65)
     p2.drawText(suffix, { x: curX + dayW + supW, y: 614.1, size: SZ, font: bold, color: rgb(0, 0, 0) })
+  } else {
+    ovEmpty(p2, 390, 610, 145, 14)
   }
 
   // ── PAGE 3: Annexure 1 salary table ──────────────────────────────────────
   // Meta table values (name, designation, annual gross)
   if (name) {
     ov(p3, bold, name, 231.5, 610.3, SZS, 200)
+  } else {
+    ovEmpty(p3, 230.5, 608.3, 202, 13)
   }
   if (desig) {
     ov(p3, bold, desig, 231.5, 598.8, SZS, 230)
+  } else {
+    ovEmpty(p3, 230.5, 596.8, 232, 13)
   }
   if (s.ctc > 0) {
     ov(p3, bold, fmt(s.ctc), 231.5, 583.9, SZS, 90)
+  } else {
+    ovEmpty(p3, 230.5, 581.9, 92, 13)
   }
 
   // Salary rows — Monthly at x=231.5, Annual at x=283.1
@@ -322,14 +357,14 @@ async function generatePdf(params: {
   if (s.variable > 0) {
     ov(p3, regular, fmt(s.variable), 283.1, 346.7, SZS, 70)
   } else {
-    p3.drawRectangle({ x: 282, y: 342, width: 72, height: 13, color: rgb(1, 1, 1) })
+    ovEmpty(p3, 282, 342, 72, 13)
   }
 
   // Total C — y=333.5
   if (s.variable > 0) {
     ov(p3, bold, fmt(s.variable), 283.1, 333.5, SZS, 70)
   } else {
-    p3.drawRectangle({ x: 282, y: 329, width: 72, height: 13, color: rgb(1, 1, 1) })
+    ovEmpty(p3, 282, 329, 72, 13)
   }
 
   // Gross Salary (A+B+C) — y=320.3
@@ -364,6 +399,8 @@ async function generatePdf(params: {
   // "I, Sneha S, have read..." — name at x=40.8, y=401.9
   if (name && p5) {
     ov(p5, bold, name, 40.8, 401.9, SZ, 160)
+  } else if (p5) {
+    ovEmpty(p5, 39.8, 399.9, 162, 14)
   }
 
   const outBytes = await pdfDoc.save()
@@ -380,6 +417,22 @@ router.post('/generate', async (req: Request, res: Response) => {
       designation = '', location = '', annualCtc = '', variablePay = '',
       joining = '',
     } = req.body as Record<string, string>
+
+    // BUG-003 & BUG-004: validate CTC before generating PDF
+    const ctcNum = Number(annualCtc);
+    if (!annualCtc || isNaN(ctcNum) || ctcNum < 1) {
+      res.status(400).json({ success: false, message: 'annualCtc must be a positive number (minimum 1).' });
+      return;
+    }
+    const varNum = Number(variablePay) || 0;
+    if (varNum < 0) {
+      res.status(400).json({ success: false, message: 'variablePay cannot be negative.' });
+      return;
+    }
+    if (varNum >= ctcNum) {
+      res.status(400).json({ success: false, message: 'variablePay must be less than annualCtc.' });
+      return;
+    }
 
     const s = computeSalary(annualCtc, variablePay)
 

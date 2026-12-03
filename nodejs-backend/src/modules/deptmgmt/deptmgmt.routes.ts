@@ -2,7 +2,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { authenticate } from '../../middlewares/auth';
-import { requireModule } from '../../middlewares/permission';
+import { requireModule, requireAnyModule } from '../../middlewares/permission';
 import { validate } from '../../middlewares/validate';
 import * as svc from './deptmgmt.service';
 
@@ -27,6 +27,8 @@ const SubPatch = Sub.partial().extend({ departmentId: z.number().int().positive(
 const People = z.object({ userIds: z.array(z.number().int().positive()).min(1).max(200) });
 const Mapping = z.object({ items: z.array(z.object({ subDepartmentId: z.number().int().positive(), departmentId: z.number().int().positive() })).min(1) });
 
+// Names only — for department dropdowns on other pages (no admin module required)
+router.get('/names', requireAnyModule(['deptmgmt', 'hub_talent_open_roles']), async (_req, res, next) => { try { ok(res, await svc.names()); } catch (e) { next(e); } });
 router.get('/', read, async (_req, res, next) => { try { ok(res, await svc.overview()); } catch (e) { next(e); } });
 
 router.get('/departments/:id', read, async (req, res, next) => { try { ok(res, await svc.department(id(req.params['id']))); } catch (e) { next(e); } });

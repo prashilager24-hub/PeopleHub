@@ -77,6 +77,12 @@ async function subs(where = '', params: unknown[] = []) {
   return rows.map(subOf);
 }
 
+/** Department names only, for dropdowns on other pages (no counts or settings) */
+export async function names() {
+  const [rows] = await pool.query<Row[]>('SELECT PrimaryDepartmentId, PrimaryDepartmentName FROM PrimaryDepartment WHERE IsActive = 1 ORDER BY PrimaryDepartmentName');
+  return rows.map((r) => ({ id: Number(r['PrimaryDepartmentId']), name: r['PrimaryDepartmentName'] as string }));
+}
+
 /** Every department and sub department with their counts (the list, table and hierarchy views) */
 export async function overview() {
   const all = await subs();

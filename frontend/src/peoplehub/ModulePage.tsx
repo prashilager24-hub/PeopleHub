@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
+import axios from "axios";
 import { Button, toast } from "@/peoplehub/ui";
 import { DataTable } from "@/peoplehub/blocks/data-table";
 import { DetailSheet } from "@/peoplehub/blocks/detail-sheet";
@@ -43,7 +44,24 @@ export function ModulePage({ id }: { id: ModuleId }) {
   }, [params]); // eslint-disable-line react-hooks/exhaustive-deps
   const stats = isEmployee && emp?.stats ? emp.stats : config.stats;
 
-  function submit(action: Action, values: Record<string, string | File>) {
+  async function submit(action: Action, values: Record<string, string | File>) {
+    const endpoint = action.form?.apiEndpoint;
+    if (endpoint) {
+      try {
+        const payload: Record<string, string> = {};
+        for (const f of action.form?.fields ?? []) {
+          const v = values[f.name];
+          if (!(v instanceof File)) payload[f.name] = String(v ?? "");
+        }
+        const r = await axios.post(endpoint, payload);
+        const row: Row = r.data?.data ?? { id: `NH-${Date.now()}`, ...payload, status: action.form?.status ?? "Delivered" };
+        setAdded((a) => [row, ...a]);
+        toast.success(action.form?.success ?? "Saved successfully");
+      } catch (err: any) {
+        toast.error(err?.response?.data?.message ?? "Failed to send notification. Please try again.");
+      }
+      return;
+    }
     const row: Row = { id: `NEW-${String(added.length + 1).padStart(3, "0")}`, status: action.form?.status ?? "Pending" };
     for (const f of action.form?.fields ?? []) { const v = values[f.name]; const s = v instanceof File ? v.name : String(v ?? ""); row[f.name] = f.type === "person" ? person(s) : f.type === "number" && s ? Number(s) : s; }
     // Employees submit for themselves

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, ChevronsUpDown, Download, Inbox, Search, Upload, X, ChevronDown, Check } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, ChevronsUpDown, Download, Inbox, Search, Upload, X, ChevronDown, Check, MoreHorizontal } from "lucide-react";
 import { Button, NativeSelect, cn, toast } from "@/peoplehub/ui";
 import type { Column, Row } from "@/peoplehub/modules/types";
 import { Cell, plain } from "./cell";
@@ -63,8 +63,62 @@ function parseCsv(text: string): Record<string, string>[] {
   });
 }
 
-export function DataTable({ title, description, columns, rows, tabsOn, filters = [], onRowClick, rowButton, exportExtras = [], onImport, searchExtras = [] }: {
-  title: string; description?: string; columns: Column[]; rows: Row[]; tabsOn?: string; filters?: { key: string; label: string }[]; onRowClick?: (row: Row) => void; rowButton?: { label: string; onClick: (row: Row) => void };
+type RowAction = { label: string; onClick: () => void; danger?: boolean; disabled?: boolean; separator?: boolean };
+
+function RowActionsMenu({ actions }: { actions: RowAction[] }) {
+  const [open, setOpen] = useState(false);
+  const [pos, setPos] = useState({ top: 0, right: 0 });
+  const btnRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    function close(e: MouseEvent) {
+      if (!menuRef.current?.contains(e.target as Node) && !btnRef.current?.contains(e.target as Node))
+        setOpen(false);
+    }
+    document.addEventListener("mousedown", close);
+    return () => document.removeEventListener("mousedown", close);
+  }, [open]);
+
+  function handleOpen(e: React.MouseEvent) {
+    e.stopPropagation();
+    if (open) { setOpen(false); return; }
+    const rect = btnRef.current!.getBoundingClientRect();
+    setPos({ top: rect.bottom + 4, right: window.innerWidth - rect.right });
+    setOpen(true);
+  }
+
+  return (
+    <>
+      <button ref={btnRef} onClick={handleOpen}
+        className="flex items-center justify-center size-7 rounded hover:bg-ink-100 dark:hover:bg-white/10 text-ink-400 dark:text-ink-500 hover:text-ink-700 dark:hover:text-ink-200 transition-colors">
+        <MoreHorizontal className="size-4" />
+      </button>
+      {open && (
+        <div ref={menuRef}
+          style={{ position: "fixed", top: pos.top, right: pos.right, zIndex: 9999 }}
+          className="min-w-[160px] bg-white dark:bg-ink-800 border border-ink-200 dark:border-white/10 rounded-lg shadow-lg py-1 overflow-hidden"
+          onClick={e => e.stopPropagation()}>
+          {actions.map((a, i) => a.separator
+            ? <div key={i} className="my-1 border-t border-ink-100 dark:border-white/[0.08]" />
+            : <button key={i} disabled={a.disabled}
+                onClick={() => { a.onClick(); setOpen(false); }}
+                className={cn("w-full text-left px-3 py-1.5 text-xs font-semibold transition-colors",
+                  a.disabled ? "opacity-40 cursor-default" :
+                  a.danger ? "text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10" :
+                  "text-ink-700 dark:text-ink-200 hover:bg-ink-50 dark:hover:bg-white/[0.06]")}>
+                {a.label}
+              </button>
+          )}
+        </div>
+      )}
+    </>
+  );
+}
+
+export function DataTable({ title, description, columns, rows, tabsOn, filters = [], onRowClick, rowButton, rowActionsMenu, exportExtras = [], onImport, searchExtras = [] }: {
+  title: string; description?: string; columns: Column[]; rows: Row[]; tabsOn?: string; filters?: { key: string; label: string }[]; onRowClick?: (row: Row) => void; rowButton?: { label: string; onClick: (row: Row) => void }; rowActionsMenu?: (row: Row) => RowAction[];
   exportExtras?: { key: string; label: string }[];
   onImport?: (parsedRows: Record<string, string>[]) => Promise<void>;
   searchExtras?: string[];
@@ -242,6 +296,7 @@ export function DataTable({ title, description, columns, rows, tabsOn, filters =
                   </th>
                 ))}
                 {rowButton && <th className="w-24" />}
+                {rowActionsMenu && <th className="w-10" />}
               </tr>
             </thead>
             <tbody>
@@ -260,6 +315,11 @@ export function DataTable({ title, description, columns, rows, tabsOn, filters =
                         className="px-3 py-1 text-xs font-semibold rounded border border-ink-200 dark:border-white/10 text-ink-600 dark:text-ink-300 hover:bg-ink-50 dark:hover:bg-white/[0.06] transition-colors">
                         {rowButton.label}
                       </button>
+                    </td>
+                  )}
+                  {rowActionsMenu && (
+                    <td className="px-2 py-2 text-right" onClick={(e) => e.stopPropagation()}>
+                      <RowActionsMenu actions={rowActionsMenu(r)} />
                     </td>
                   )}
                 </tr>

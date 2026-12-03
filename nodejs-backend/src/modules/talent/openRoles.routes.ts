@@ -8,13 +8,18 @@ import { addLog, getLogs } from './talentLogs.service';
 import { uploadToCDN, cdnConfigured } from './cdn.service';
 import { saveLocalUpload } from './localUpload';
 
-const ALLOWED_EXTS = ['.pdf', '.doc', '.docx'];
+const ALLOWED_EXTS = ['.doc', '.docx'];
 const MAX_SIZE_MB = 10;
 const MAX_SIZE_BYTES = MAX_SIZE_MB * 1024 * 1024;
 
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: MAX_SIZE_BYTES },
+  limits: {
+    fileSize: MAX_SIZE_BYTES,
+    fieldSize: 1 * 1024 * 1024, // 1 MB per text field
+    fields: 20,
+    files: 1,
+  },
   fileFilter: (_req, file, cb) => {
     const ext = path.extname(file.originalname).toLowerCase();
     if (ALLOWED_EXTS.includes(ext)) {
@@ -30,13 +35,16 @@ function handleUpload(field: string) {
     upload.single(field)(req, res, (err) => {
       if (err instanceof multer.MulterError) {
         if (err.code === 'LIMIT_FILE_SIZE') {
+          req.resume(); // BUG-007: drain remaining body to prevent connection reset
           res.status(400).json({ success: false, message: `File too large. Maximum allowed size is ${MAX_SIZE_MB} MB.` });
           return;
         }
+        req.resume();
         res.status(400).json({ success: false, message: err.message });
         return;
       }
       if (err) {
+        req.resume();
         res.status(400).json({ success: false, message: (err as Error).message });
         return;
       }
@@ -63,11 +71,11 @@ const CreateSchema = z.object({
   department: z.string().min(1),
   location: z.string().min(1),
   openings: z.coerce.number().int().positive().default(1),
-  experience: z.string().optional(),
-  employmentType: z.string().optional(),
-  description: z.string().optional(),
-  hiringManager: z.string().optional(),
-  recruiter: z.string().optional(),
+  experience: z.string().min(1),
+  employmentType: z.string().min(1),
+  description: z.string().min(1),
+  hiringManager: z.string().min(1),
+  recruiter: z.string().min(1),
 });
 
 const UpdateSchema = CreateSchema.partial().extend({
@@ -177,9 +185,11 @@ router.post('/:id/restore', async (req: Request, res: Response) => {
   res.json({ success: true, data: role });
 });
 
-// ── In-memory cache for public open roles (5-minute TTL) ─────────────────────
+// ── In-memory cache for public open roles (30-second TTL) ────────────────────
+// Short TTL ensures status changes appear on the careers site within ~30 s even
+// if invalidateOpenRolesCache() doesn't reach this process (multi-instance deploys).
 let rolesCache: { data: ReturnType<typeof svc.listPublic> extends Promise<infer T> ? T : never; expiresAt: number } | null = null;
-const ROLES_CACHE_TTL_MS = 5 * 60 * 1000;
+const ROLES_CACHE_TTL_MS = 30 * 1000;
 
 export function invalidateOpenRolesCache() {
   rolesCache = null;
@@ -210,7 +220,9 @@ function publicRateLimit(req: Request, res: Response, next: () => void) {
 
 // Public router: wide-open CORS, only OPEN roles
 export const publicOpenRolesRouter = Router();
-publicOpenRolesRouter.use(cors({ origin: '*', methods: ['GET', 'OPTIONS'] }));
+// BUG-005: remove credentials header set by the global CORS middleware before overriding with wildcard origin
+publicOpenRolesRouter.use((_req, res, next) => { res.removeHeader('Access-Control-Allow-Credentials'); next(); });
+publicOpenRolesRouter.use(cors({ origin: '*', credentials: false, methods: ['GET', 'OPTIONS'] }));
 publicOpenRolesRouter.get('/', publicRateLimit, async (_req: Request, res: Response) => {
   const now = Date.now();
   if (rolesCache && now < rolesCache.expiresAt) {

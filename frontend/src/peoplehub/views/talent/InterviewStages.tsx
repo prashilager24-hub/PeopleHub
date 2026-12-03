@@ -1,6 +1,8 @@
-import { useEffect, useMemo, useState, useCallback } from "react"
+import { useEffect, useMemo, useState, useCallback, useRef } from "react"
 import axios from "axios"
-import { CalendarDays, X, Activity, Mail, Phone, MapPin, Briefcase, Clock, Link2, FileText, Loader2, Users, ExternalLink, MessageSquare, AlertCircle, Send } from "lucide-react"
+import { renderAsync } from "docx-preview"
+import mammoth from "mammoth"
+import { CalendarDays, X, Activity, Mail, Phone, MapPin, Briefcase, Clock, Link2, FileText, Loader2, Users, ExternalLink, MessageSquare, AlertCircle, Send, ArrowLeft } from "lucide-react"
 import { NativeSelect, PageHeader, StatGrid } from "@/peoplehub/blocks/page"
 import { PersonAvatar } from "@/peoplehub/blocks/person-cell"
 import { cn, toast } from "@/peoplehub/ui"
@@ -662,7 +664,7 @@ function FeedbackModal({ app, roundNo, onClose, onSaved }: {
 }
 
 function CandidateDrawer({ app, onClose, onMoved, onAppUpdated, initialMoveTarget, roundsRefreshKey }: {
-  app: App | null; onClose: () => void
+  app: App; onClose: () => void
   onMoved: (id: number, stage: StageKey) => void
   onAppUpdated: (updated: App) => void
   initialMoveTarget?: StageKey
@@ -700,41 +702,90 @@ function CandidateDrawer({ app, onClose, onMoved, onAppUpdated, initialMoveTarge
 
   const F_BASE = "" // same site: /uploads/... goes through the Vite proxy / nginx
   const fileUrl = app.resumePath ? (app.resumePath.startsWith("http") ? app.resumePath : `${F_BASE}${app.resumePath}`) : null
+  const resumeExt = app.resumePath ? app.resumePath.toLowerCase().split(".").pop() ?? "" : ""
+  const resumeIsPdf = resumeExt === "pdf"
+  const resumeIsDocx = resumeExt === "docx"
+  const resumeIsDoc = resumeExt === "doc"
+  const [resumeBlobUrl, setResumeBlobUrl] = useState<string | null>(null)
+  const [resumeHtml, setResumeHtml] = useState<string | null>(null)
+  const [resumeLoading, setResumeLoading] = useState(false)
+  const [resumeFailed, setResumeFailed] = useState(false)
+  const resumeContainerRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (!fileUrl) return
+    setResumeBlobUrl(null); setResumeHtml(null); setResumeFailed(false); setResumeLoading(true)
+    if (resumeIsPdf) {
+      fetch(fileUrl)
+        .then(r => { if (!r.ok) throw new Error(); return r.blob(); })
+        .then(b => setResumeBlobUrl(URL.createObjectURL(b)))
+        .catch(() => setResumeFailed(true))
+        .finally(() => setResumeLoading(false))
+    } else if (resumeIsDocx) {
+      const timer = setTimeout(() => {
+        fetch(fileUrl)
+          .then(r => { if (!r.ok) throw new Error(); return r.arrayBuffer(); })
+          .then(async buf => {
+            const el = resumeContainerRef.current; if (!el) return
+            el.innerHTML = ""
+            await renderAsync(buf, el, undefined, { className: "docx-preview-wrap", inWrapper: true })
+            setResumeLoading(false)
+          })
+          .catch(() => { setResumeFailed(true); setResumeLoading(false) })
+      }, 0)
+      return () => clearTimeout(timer)
+    } else if (resumeIsDoc) {
+      fetch(fileUrl)
+        .then(r => { if (!r.ok) throw new Error(); return r.arrayBuffer(); })
+        .then(async buf => {
+          const result = await mammoth.convertToHtml({ arrayBuffer: buf })
+          setResumeHtml(result.value); setResumeLoading(false)
+        })
+        .catch(() => { setResumeFailed(true); setResumeLoading(false) })
+    } else {
+      setResumeLoading(false)
+    }
+  }, [fileUrl])
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end" onClick={e => e.target === e.currentTarget && onClose()}>
-      <div className="absolute inset-0 bg-black/40 backdrop-blur-sm" onClick={onClose} />
-      <div className="relative z-10 flex h-full w-full max-w-[92vw] flex-col bg-ink-50 dark:bg-ink-900 shadow-2xl overflow-hidden">
+    <div className="flex h-full">
 
-        {/* Header */}
-        <div className="shrink-0 bg-ink-900 dark:bg-ink-950 px-6 pt-5 pb-4">
-          <div className="flex items-center justify-between gap-4">
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="flex size-10 shrink-0 items-center justify-center rounded-full bg-ink-700 ring-2 ring-white/10 font-black text-white text-sm">
-                {app.fullName.trim().split(" ").slice(0, 2).map(w => w[0]?.toUpperCase()).join("")}
-              </div>
-              <div className="min-w-0">
-                <h2 className="text-base font-black text-white leading-tight truncate">{app.fullName}</h2>
-                <p className="text-xs text-white/50 mt-0.5 truncate">{app.roleTitle}</p>
-              </div>
-              {(() => {
-                const s = STAGES.find(st => st.key === app.interviewStage)
-                return s ? (
-                  <span className={cn("shrink-0 px-2.5 py-0.5 text-[10px] font-bold rounded-full text-white", s.color)}>{s.label}</span>
-                ) : null
-              })()}
-            </div>
-            <button onClick={onClose} className="shrink-0 size-8 rounded-full bg-white/10 hover:bg-white/25 text-white flex items-center justify-center transition-colors">
-              <X className="size-4" />
-            </button>
-          </div>
+      {/* ── LEFT COLUMN ── breadcrumb + header + info */}
+      <div className="w-[550px] shrink-0 flex flex-col border-r border-ink-200 dark:border-white/[0.08] bg-ink-50 dark:bg-ink-900">
+
+        {/* Breadcrumb */}
+        <div className="flex items-center gap-3 px-4 py-3 border-b border-ink-200 dark:border-white/10 bg-ink-50 dark:bg-ink-900 shrink-0">
+          <button onClick={onClose}
+            className="inline-flex items-center gap-1.5 text-xs font-bold text-ink-500 hover:text-ink-900 dark:hover:text-white transition-colors">
+            <ArrowLeft className="size-4" /> Pipeline
+          </button>
+          <span className="text-ink-300 dark:text-white/20">/</span>
+          <span className="text-xs font-bold text-ink-900 dark:text-white truncate">{app.fullName}</span>
         </div>
 
-        {/* Two-column body */}
-        <div className="flex flex-1 min-h-0 overflow-hidden">
+        {/* Applicant header */}
+        <div className="shrink-0 bg-ink-900 dark:bg-ink-950 px-5 pt-4 pb-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="flex size-9 shrink-0 items-center justify-center rounded-full bg-ink-700 ring-2 ring-white/10 font-black text-white text-sm">
+              {app.fullName.trim().split(" ").slice(0, 2).map(w => w[0]?.toUpperCase()).join("")}
+            </div>
+            <div className="min-w-0 flex-1">
+              <h2 className="text-sm font-black text-white leading-tight truncate">{app.fullName}</h2>
+              <p className="text-xs text-white/50 truncate">{app.roleTitle}</p>
+            </div>
+          </div>
+          {(() => {
+            const s = STAGES.find(st => st.key === app.interviewStage)
+            return s ? (
+              <div className="mt-2">
+                <span className={cn("inline-flex px-2.5 py-0.5 text-xs font-bold rounded-full text-white", s.color)}>{s.label}</span>
+              </div>
+            ) : null
+          })()}
+        </div>
 
-          {/* Left column — info */}
-          <div className="w-80 shrink-0 overflow-y-auto border-r border-ink-200 dark:border-white/[0.08] bg-ink-50 dark:bg-ink-900">
+        {/* Scrollable info content */}
+        <div className="flex-1 min-h-0 overflow-y-auto">
             <div className="px-5 py-4 space-y-4">
               {/* Offer stage: final status panel — shown first */}
               {app.interviewStage === "offer" && (
@@ -803,40 +854,63 @@ function CandidateDrawer({ app, onClose, onMoved, onAppUpdated, initialMoveTarge
                 </div>
               </div>
             </div>
-          </div>
+        </div>
+      </div>{/* end left column */}
 
-          {/* Right column — resume viewer */}
-          <div className="flex-1 relative overflow-hidden bg-ink-100 dark:bg-ink-950">
-            {fileUrl ? (
-              <>
-                <div className="absolute top-3 right-3 z-10 flex gap-2">
-                  <a href={fileUrl} download
-                    className="inline-flex items-center gap-1.5 bg-ink-900/80 backdrop-blur text-white px-3 py-1.5 text-xs font-bold rounded hover:bg-ink-900 transition-colors">
-                    Download
-                  </a>
-                  <a href={fileUrl} target="_blank" rel="noreferrer"
-                    className="inline-flex items-center gap-1.5 bg-ink-900/80 backdrop-blur text-white px-3 py-1.5 text-xs font-bold rounded hover:bg-ink-900 transition-colors">
-                    <ExternalLink className="size-3" /> Open
-                  </a>
-                </div>
-                <object data={fileUrl} type="application/pdf" className="w-full h-full block">
-                  <div className="flex flex-col items-center justify-center h-full gap-3 text-ink-400">
-                    <FileText className="size-10 opacity-30" />
-                    <p className="text-sm">PDF preview not available</p>
-                    <a href={fileUrl} target="_blank" rel="noreferrer" className="text-xs font-bold text-brand-600 hover:underline">Open in new tab</a>
-                  </div>
-                </object>
-              </>
-            ) : (
-              <div className="flex flex-col items-center justify-center h-full gap-3 text-ink-400">
-                <FileText className="size-12 opacity-20" />
-                <p className="text-sm font-medium">No resume uploaded</p>
+      {/* ── RIGHT COLUMN ── resume, full height */}
+      <div className="flex-1 relative overflow-hidden bg-ink-100 dark:bg-ink-950">
+            {fileUrl && (
+              <div className="absolute top-3 right-3 z-10 flex gap-2">
+                <a href={fileUrl} download
+                  className="inline-flex items-center gap-1.5 bg-ink-900/80 backdrop-blur text-white px-3 py-1.5 text-xs font-bold rounded hover:bg-ink-900 transition-colors">
+                  Download
+                </a>
+                <a href={fileUrl} target="_blank" rel="noreferrer"
+                  className="inline-flex items-center gap-1.5 bg-ink-900/80 backdrop-blur text-white px-3 py-1.5 text-xs font-bold rounded hover:bg-ink-900 transition-colors">
+                  <ExternalLink className="size-3" /> Open
+                </a>
               </div>
             )}
-          </div>
-
-        </div>
+            <div className="relative w-full h-full">
+              {resumeLoading && (
+                <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 text-ink-400 z-10">
+                  <FileText className="size-8 animate-pulse opacity-40" />
+                  <p className="text-xs">Loading resume…</p>
+                </div>
+              )}
+              {!resumeLoading && resumeFailed && (
+                <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 text-ink-400">
+                  <FileText className="size-10 opacity-30" />
+                  <p className="text-sm">Preview unavailable — use Download.</p>
+                </div>
+              )}
+              {/* DOCX — always mounted */}
+              <div ref={resumeContainerRef} className="w-full h-full overflow-auto bg-white p-2"
+                style={{ display: !resumeIsDocx || resumeLoading || resumeFailed ? "none" : undefined }} />
+              {/* DOC */}
+              {resumeIsDoc && !resumeLoading && !resumeFailed && resumeHtml !== null && (
+                <div className="w-full h-full overflow-auto bg-white p-6 prose prose-sm max-w-none"
+                  dangerouslySetInnerHTML={{ __html: resumeHtml }} />
+              )}
+              {/* PDF */}
+              {resumeIsPdf && !resumeLoading && !resumeFailed && resumeBlobUrl && (
+                <object data={`${resumeBlobUrl}#toolbar=0&navpanes=0&view=FitH`} type="application/pdf" className="w-full h-full block">
+                  <div className="flex flex-col items-center justify-center h-full gap-2 text-ink-400">
+                    <p className="text-sm">Cannot preview PDF.</p>
+                    <a href={resumeBlobUrl} target="_blank" rel="noreferrer" className="text-xs underline text-brand-600">Open file</a>
+                  </div>
+                </object>
+              )}
+              {/* No file */}
+              {!fileUrl && !resumeLoading && (
+                <div className="flex flex-col items-center justify-center h-full gap-3 text-ink-400">
+                  <FileText className="size-12 opacity-20" />
+                  <p className="text-sm font-medium">No resume uploaded</p>
+                </div>
+              )}
+            </div>
       </div>
+
     </div>
   )
 }
@@ -1049,6 +1123,29 @@ export function InterviewStages() {
     { label: "At Offer", value: String(apps.filter(a => a.interviewStage === "offer").length) },
   ]
 
+  if (selected) {
+    return (
+      <div className="-mx-6 -mt-6 flex flex-col overflow-hidden" style={{ height: "calc(100vh - 56px)" }}>
+        <CandidateDrawer
+          app={selected}
+          initialMoveTarget={drawerMoveTarget}
+          onClose={() => { setSelected(null); setDrawerMoveTarget(undefined) }}
+          onMoved={(id, stage) => { handleMoved(id, stage); setSelected(null); setDrawerMoveTarget(undefined) }}
+          onAppUpdated={handleAppUpdated}
+          roundsRefreshKey={roundsRefreshKey}
+        />
+        {feedbackTarget && (
+          <FeedbackModal
+            app={feedbackTarget.app}
+            roundNo={feedbackTarget.roundNo}
+            onClose={() => setFeedbackTarget(null)}
+            onSaved={(rounds, updatedApp) => { handleFeedbackSaved(rounds, updatedApp); setFeedbackTarget(null) }}
+          />
+        )}
+      </div>
+    )
+  }
+
   return (
     <div className="space-y-6">
       <PageHeader eyebrow="Talent Acquisition" title="Interview Tracker"
@@ -1208,17 +1305,6 @@ export function InterviewStages() {
             } finally { setMoveModalMoving(false) }
           }}
           onClose={() => setMoveModal(null)}
-        />
-      )}
-
-      {selected && (
-        <CandidateDrawer
-          app={selected}
-          initialMoveTarget={drawerMoveTarget}
-          onClose={() => { setSelected(null); setDrawerMoveTarget(undefined) }}
-          onMoved={(id, stage) => { handleMoved(id, stage); setSelected(null); setDrawerMoveTarget(undefined) }}
-          onAppUpdated={handleAppUpdated}
-          roundsRefreshKey={roundsRefreshKey}
         />
       )}
 
