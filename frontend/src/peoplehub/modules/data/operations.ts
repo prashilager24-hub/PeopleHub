@@ -393,6 +393,7 @@ export const talent: Record<string, ModuleConfig> = {
           submitLabel: "Send",
           status: "Delivered",
           success: "Notification sent to all selected teams",
+          apiEndpoint: "/t2.0/authentificationUtilization/new-hire-notifications",
           fields: [
             { name: "hire", label: "New hire", type: "text", required: true },
             { name: "role", label: "Role", type: "text", required: true },

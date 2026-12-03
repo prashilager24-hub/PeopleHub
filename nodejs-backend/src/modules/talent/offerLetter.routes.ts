@@ -418,6 +418,22 @@ router.post('/generate', async (req: Request, res: Response) => {
       joining = '',
     } = req.body as Record<string, string>
 
+    // BUG-003 & BUG-004: validate CTC before generating PDF
+    const ctcNum = Number(annualCtc);
+    if (!annualCtc || isNaN(ctcNum) || ctcNum < 1) {
+      res.status(400).json({ success: false, message: 'annualCtc must be a positive number (minimum 1).' });
+      return;
+    }
+    const varNum = Number(variablePay) || 0;
+    if (varNum < 0) {
+      res.status(400).json({ success: false, message: 'variablePay cannot be negative.' });
+      return;
+    }
+    if (varNum >= ctcNum) {
+      res.status(400).json({ success: false, message: 'variablePay must be less than annualCtc.' });
+      return;
+    }
+
     const s = computeSalary(annualCtc, variablePay)
 
     const buf = await generatePdf({

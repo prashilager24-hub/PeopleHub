@@ -46,6 +46,7 @@ import { publicOpenRolesRouter, adminOpenRolesRouter } from './modules/talent/op
 import { publicApplicationsRouter, adminApplicationsRouter } from './modules/talent/jobApplications.routes';
 import { getRecentAll } from './modules/talent/talentLogs.service';
 import { offerLetterRouter } from './modules/talent/offerLetter.routes';
+import { newHireNotificationRouter } from './modules/talent/newHireNotification.routes';
 import { getAllDepartments } from './modules/departments/departments.service';
 
 const app = express();
@@ -220,6 +221,9 @@ app.use(`${BASE}/applications`, authenticate, requireByMethod(APPLICANT_PAGES), 
 
 // ── Offer Letter Generation ───────────────────────────────────────────────────
 app.use(`${BASE}/offer-letter`, authenticate, requireAnyModule(TALENT_PAGES), offerLetterRouter);
+
+// ── New Hire Notifications ────────────────────────────────────────────────────
+app.use(`${BASE}/new-hire-notifications`, authenticate, requireAnyModule(TALENT_PAGES), newHireNotificationRouter);
 
 // ── Talent: department name list (for dropdowns — no admin module required) ───
 app.get(`${BASE}/talent/departments`, authenticate, requireAnyModule(TALENT_PAGES), async (_req, res) => {

@@ -14,7 +14,12 @@ const MAX_SIZE_BYTES = MAX_SIZE_MB * 1024 * 1024;
 
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: MAX_SIZE_BYTES },
+  limits: {
+    fileSize: MAX_SIZE_BYTES,
+    fieldSize: 1 * 1024 * 1024, // 1 MB per text field
+    fields: 20,
+    files: 1,
+  },
   fileFilter: (_req, file, cb) => {
     const ext = path.extname(file.originalname).toLowerCase();
     if (ALLOWED_EXTS.includes(ext)) {
@@ -30,13 +35,16 @@ function handleUpload(field: string) {
     upload.single(field)(req, res, (err) => {
       if (err instanceof multer.MulterError) {
         if (err.code === 'LIMIT_FILE_SIZE') {
+          req.resume(); // BUG-007: drain remaining body to prevent connection reset
           res.status(400).json({ success: false, message: `File too large. Maximum allowed size is ${MAX_SIZE_MB} MB.` });
           return;
         }
+        req.resume();
         res.status(400).json({ success: false, message: err.message });
         return;
       }
       if (err) {
+        req.resume();
         res.status(400).json({ success: false, message: (err as Error).message });
         return;
       }
@@ -212,7 +220,9 @@ function publicRateLimit(req: Request, res: Response, next: () => void) {
 
 // Public router: wide-open CORS, only OPEN roles
 export const publicOpenRolesRouter = Router();
-publicOpenRolesRouter.use(cors({ origin: '*', methods: ['GET', 'OPTIONS'] }));
+// BUG-005: remove credentials header set by the global CORS middleware before overriding with wildcard origin
+publicOpenRolesRouter.use((_req, res, next) => { res.removeHeader('Access-Control-Allow-Credentials'); next(); });
+publicOpenRolesRouter.use(cors({ origin: '*', credentials: false, methods: ['GET', 'OPTIONS'] }));
 publicOpenRolesRouter.get('/', publicRateLimit, async (_req: Request, res: Response) => {
   const now = Date.now();
   if (rolesCache && now < rolesCache.expiresAt) {

@@ -93,6 +93,13 @@ function toApplication(row: ApplicationRow) {
 /** Links are shown as clickable links: keep only http(s) ones (never javascript: / data:) */
 const webLink = (u?: string | null) => { const t = String(u ?? '').trim(); return /^https?:\/\//i.test(t) ? t.slice(0, 500) : null; };
 
+/** Strip HTML tags to prevent XSS when text is rendered in the admin UI */
+const stripHtml = (s?: string | null) => s ? String(s).replace(/<[^>]*>/g, '').trim() : s ?? null;
+
+export class DuplicateApplicationError extends Error {
+  constructor() { super('Duplicate application'); this.name = 'DuplicateApplicationError'; }
+}
+
 export async function submitApplication(data: {
   openRoleId?: number;
   roleTitle: string;
@@ -119,6 +126,24 @@ export async function submitApplication(data: {
   sourcedBy?: string;
   referralEmployeeId?: string;
 }) {
+  // BUG-002 / G-003: prevent duplicate applications for the same role
+  if (data.openRoleId) {
+    const [dup] = await pool.query<mysql.RowDataPacket[]>(
+      'SELECT id FROM JobApplications WHERE email = ? AND open_role_id = ? LIMIT 1',
+      [data.email.toLowerCase(), data.openRoleId]
+    );
+    if ((dup as mysql.RowDataPacket[]).length > 0) throw new DuplicateApplicationError();
+  }
+
+  // BUG-001: sanitize free-text fields to prevent XSS in the admin UI
+  const safeFullName = stripHtml(data.fullName) ?? data.fullName;
+  const safeCoverNote = stripHtml(data.coverNote);
+  const safeCurrentCompany = stripHtml(data.currentCompany);
+  const safeCurrentDesignation = stripHtml(data.currentDesignation);
+  const safeCurrentLocation = stripHtml(data.currentLocation);
+  const safePreferredLocation = stripHtml(data.preferredLocation);
+  const safeInternalNotes = stripHtml(data.internalNotes);
+
   const [result] = await pool.query<mysql.ResultSetHeader>(
     `INSERT INTO JobApplications
       (open_role_id, role_title, full_name, email, phone, current_location, preferred_location,
@@ -129,13 +154,13 @@ export async function submitApplication(data: {
     [
       data.openRoleId ?? null,
       data.roleTitle,
-      data.fullName,
+      safeFullName,
       data.email,
       data.phone,
-      data.currentLocation ?? null,
-      data.preferredLocation ?? null,
-      data.currentCompany ?? null,
-      data.currentDesignation ?? null,
+      safeCurrentLocation ?? null,
+      safePreferredLocation ?? null,
+      safeCurrentCompany ?? null,
+      safeCurrentDesignation ?? null,
       data.totalExperience ?? null,
       data.relevantExperience ?? null,
       data.currentCtc ?? null,
@@ -144,11 +169,11 @@ export async function submitApplication(data: {
       webLink(data.linkedinUrl),
       webLink(data.githubUrl),
       webLink(data.portfolioUrl),
-      data.coverNote ?? null,
+      safeCoverNote ?? null,
       data.resumePath ?? null,
       data.coverLetterPath ?? null,
       data.source ?? null,
-      data.internalNotes ?? null,
+      safeInternalNotes ?? null,
       data.sourcedBy ?? null,
       data.referralEmployeeId ?? null,
     ]
@@ -174,7 +199,17 @@ const WITH_ROUND = `
     END
 `;
 
-export async function listAll() {
+export async function listAll(page?: number, limit?: number): Promise<ReturnType<typeof toApplication>[] | { data: ReturnType<typeof toApplication>[]; total: number; page: number; limit: number }> {
+  if (page !== undefined && limit !== undefined) {
+    const offset = (page - 1) * limit;
+    const [countRows] = await pool.query<mysql.RowDataPacket[]>('SELECT COUNT(*) AS total FROM JobApplications');
+    const total = Number((countRows as mysql.RowDataPacket[])[0]?.total ?? 0);
+    const [rows] = await pool.query<ApplicationRow[]>(
+      `${WITH_ROUND} ORDER BY ja.applied_at DESC LIMIT ? OFFSET ?`,
+      [limit, offset]
+    );
+    return { data: rows.map(toApplication), total, page, limit };
+  }
   const [rows] = await pool.query<ApplicationRow[]>(
     `${WITH_ROUND} ORDER BY ja.applied_at DESC`
   );

@@ -6,6 +6,7 @@ import multer from 'multer';
 import { ocrPdf } from './ocrPdf';
 import { z } from 'zod';
 import * as svc from './jobApplications.service';
+import { DuplicateApplicationError } from './jobApplications.service';
 import { addLog, getLogs } from './talentLogs.service';
 import { sendApplicationEmails, sendInterviewScheduleEmail } from './mail.service';
 import { uploadToCDN, cdnConfigured } from './cdn.service';
@@ -20,7 +21,12 @@ const MAX_SIZE_BYTES = MAX_SIZE_MB * 1024 * 1024;
 
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: MAX_SIZE_BYTES },
+  limits: {
+    fileSize: MAX_SIZE_BYTES,
+    fieldSize: 1 * 1024 * 1024, // 1 MB per text field
+    fields: 30,
+    files: 2,
+  },
   fileFilter: (_req, file, cb) => {
     const ext = path.extname(file.originalname).toLowerCase();
     if (ALLOWED_EXTS.includes(ext)) {
@@ -31,19 +37,25 @@ const upload = multer({
   },
 });
 
+function replyUploadError(req: Request, res: Response, message: string) {
+  // Drain any remaining body so the connection is not left hanging (BUG-007)
+  req.resume();
+  res.status(400).json({ success: false, message });
+}
+
 function handleUpload(field: string) {
   return (req: Request, res: Response, next: NextFunction) => {
     upload.single(field)(req, res, (err) => {
       if (err instanceof multer.MulterError) {
         if (err.code === 'LIMIT_FILE_SIZE') {
-          res.status(400).json({ success: false, message: `File too large. Maximum allowed size is ${MAX_SIZE_MB} MB.` });
+          replyUploadError(req, res, `File too large. Maximum allowed size is ${MAX_SIZE_MB} MB.`);
           return;
         }
-        res.status(400).json({ success: false, message: err.message });
+        replyUploadError(req, res, err.message);
         return;
       }
       if (err) {
-        res.status(400).json({ success: false, message: (err as Error).message });
+        replyUploadError(req, res, (err as Error).message);
         return;
       }
       next();
@@ -56,14 +68,14 @@ function handleMultiUpload(fields: { name: string; maxCount: number }[]) {
     upload.fields(fields)(req, res, (err) => {
       if (err instanceof multer.MulterError) {
         if (err.code === 'LIMIT_FILE_SIZE') {
-          res.status(400).json({ success: false, message: `File too large. Maximum allowed size is ${MAX_SIZE_MB} MB.` });
+          replyUploadError(req, res, `File too large. Maximum allowed size is ${MAX_SIZE_MB} MB.`);
           return;
         }
-        res.status(400).json({ success: false, message: err.message });
+        replyUploadError(req, res, err.message);
         return;
       }
       if (err) {
-        res.status(400).json({ success: false, message: (err as Error).message });
+        replyUploadError(req, res, (err as Error).message);
         return;
       }
       next();
@@ -71,7 +83,7 @@ function handleMultiUpload(fields: { name: string; maxCount: number }[]) {
   };
 }
 
-async function storeFile(file: Express.Multer.File, folder: string): Promise<string> {
+async function storeFile(file: Express.Multer.File, folder: 'resumes' | 'jd' | 'cover-letters'): Promise<string> {
   if (cdnConfigured()) {
     try {
       const { cdnUrl } = await uploadToCDN(file.buffer, file.originalname, folder, file.mimetype);
@@ -107,7 +119,9 @@ const ApplySchema = z.object({
 
 // ── Public router (no auth, wide CORS) ───────────────────────────────────────
 export const publicApplicationsRouter = Router();
-publicApplicationsRouter.use(cors({ origin: '*', methods: ['GET', 'POST', 'OPTIONS'] }));
+// BUG-005: remove credentials header set by the global CORS middleware before overriding with wildcard origin
+publicApplicationsRouter.use((_req, res, next) => { res.removeHeader('Access-Control-Allow-Credentials'); next(); });
+publicApplicationsRouter.use(cors({ origin: '*', credentials: false, methods: ['GET', 'POST', 'OPTIONS'] }));
 
 publicApplicationsRouter.post('/', handleMultiUpload([{ name: 'resume', maxCount: 1 }, { name: 'coverNoteFile', maxCount: 1 }]), async (req: Request, res: Response) => {
   const body = { ...req.body };
@@ -128,7 +142,16 @@ publicApplicationsRouter.post('/', handleMultiUpload([{ name: 'resume', maxCount
   if (coverFile) {
     coverLetterPath = await storeFile(coverFile, 'cover-letters');
   }
-  const application = await svc.submitApplication({ ...parsed.data, resumePath, coverLetterPath, source: 'Website' });
+  let application: Awaited<ReturnType<typeof svc.submitApplication>>;
+  try {
+    application = await svc.submitApplication({ ...parsed.data, resumePath, coverLetterPath, source: 'Website' });
+  } catch (err) {
+    if (err instanceof DuplicateApplicationError) {
+      res.status(409).json({ success: false, message: 'You have already applied for this position. We will be in touch if your profile is a good match.' });
+      return;
+    }
+    throw err;
+  }
   if (application) {
     await addLog(
       'APPLICATION',
@@ -439,7 +462,9 @@ adminApplicationsRouter.post('/generate-meet', async (req: Request, res: Respons
     });
     res.json({ success: true, data: result });
   } catch (err) {
-    res.status(500).json({ success: false, message: (err as Error).message });
+    // BUG-006: log full error server-side only; never expose third-party error details to the client
+    console.error('[generate-meet] error:', (err as Error).message);
+    res.status(500).json({ success: false, message: 'Could not create meeting link. Please add it manually.' });
   }
 });
 
@@ -449,9 +474,17 @@ adminApplicationsRouter.get('/:id/logs', async (req: Request, res: Response) => 
   res.json({ success: true, data: logs });
 });
 
-// GET all applications
-adminApplicationsRouter.get('/', async (_req: Request, res: Response) => {
-  const data = await svc.listAll();
+// GET all applications — supports optional ?page=1&limit=50 for pagination (G-001)
+adminApplicationsRouter.get('/', async (req: Request, res: Response) => {
+  const pageParam = req.query.page ? Number(req.query.page) : undefined;
+  const limitParam = req.query.limit ? Math.min(Number(req.query.limit), 200) : undefined;
+  if (pageParam !== undefined && limitParam !== undefined && pageParam >= 1 && limitParam >= 1) {
+    const result = await svc.listAll(pageParam, limitParam) as { data: unknown[]; total: number; page: number; limit: number };
+    res.json({ success: true, data: result.data, total: result.total, page: result.page, limit: result.limit });
+    return;
+  }
+  const all = await svc.listAll();
+  const data = Array.isArray(all) ? all : (all as { data: unknown[] }).data;
   res.json({ success: true, data, total: data.length });
 });
 

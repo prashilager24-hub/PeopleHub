@@ -44,6 +44,8 @@ export type FormConfig = {
   /** status given to the new row */
   status?: string
   success?: string
+  /** when set, ModulePage POSTs form values to this URL and refreshes the table */
+  apiEndpoint?: string
 }
 
 export type Row = { id: string } & Record<string, unknown>
