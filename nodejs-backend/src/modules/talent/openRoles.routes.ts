@@ -8,7 +8,7 @@ import { addLog, getLogs } from './talentLogs.service';
 import { uploadToCDN, cdnConfigured } from './cdn.service';
 import { saveLocalUpload } from './localUpload';
 
-const ALLOWED_EXTS = ['.pdf', '.doc', '.docx'];
+const ALLOWED_EXTS = ['.doc', '.docx'];
 const MAX_SIZE_MB = 10;
 const MAX_SIZE_BYTES = MAX_SIZE_MB * 1024 * 1024;
 

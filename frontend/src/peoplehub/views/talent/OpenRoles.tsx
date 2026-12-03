@@ -134,7 +134,7 @@ function JdViewer({ jdPath, roleId, onUpdated, fullHeight }: { jdPath?: string |
           )}
           {!!roleId && hasModuleAccess("hub_talent_open_roles", "update") && (
             <>
-              <input ref={fileRef} type="file" accept=".pdf,.doc,.docx" className="sr-only" onChange={handleReplace} />
+              <input ref={fileRef} type="file" accept=".doc,.docx" className="sr-only" onChange={handleReplace} />
               <button onClick={() => fileRef.current?.click()} disabled={uploading}
                 className="inline-flex items-center gap-1.5 bg-black/50 hover:bg-black/70 text-white text-xs font-bold px-3 py-1.5 rounded-full backdrop-blur-sm transition-colors disabled:opacity-50">
                 <FileText className="size-3.5" /> {uploading ? "Uploading…" : fileUrl ? "Replace" : "Upload JD"}
@@ -180,7 +180,7 @@ function JdViewer({ jdPath, roleId, onUpdated, fullHeight }: { jdPath?: string |
         )}
         {!!roleId && hasModuleAccess("hub_talent_open_roles", "update") && (
           <>
-            <input ref={fileRef} type="file" accept=".pdf,.doc,.docx" className="sr-only" onChange={handleReplace} />
+            <input ref={fileRef} type="file" accept=".doc,.docx" className="sr-only" onChange={handleReplace} />
             <button onClick={() => fileRef.current?.click()} disabled={uploading}
               className="inline-flex items-center gap-1.5 border border-dashed border-ink-300 dark:border-white/20 px-3 py-1.5 text-xs font-bold text-ink-500 dark:text-ink-400 hover:border-brand-500 hover:text-brand-600 dark:hover:text-brand-400 transition-colors disabled:opacity-50">
               <FileText className="size-3.5" /> {uploading ? "Uploading…" : fileUrl ? "Replace JD" : "Upload JD"}
@@ -716,7 +716,7 @@ const CREATE_FORM: FormConfig = {
     { name: "employmentType", label: "Employment Type", type: "select", required: true, options: ["Full Time", "Part Time", "Contract", "Internship"] },
     { name: "hiringManager", label: "Hiring Manager", type: "searchable-select", required: true, fetchOptions: "users", placeholder: "Search manager…" },
     { name: "recruiter", label: "Recruiter", type: "select", required: true, fetchOptions: "talent-users" },
-    { name: "description", label: "Job Description", type: "file", required: true, full: true, hint: "PDF, DOC or DOCX · max 10 MB", accept: ".pdf,.doc,.docx" },
+    { name: "description", label: "Job Description", type: "file", required: true, full: true, hint: "DOC or DOCX · max 10 MB", accept: ".doc,.docx" },
   ],
 };
 
