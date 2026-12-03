@@ -689,6 +689,164 @@ export const misc: Record<string, ModuleConfig> = {
     },
   },
 
+  // Marketing & Events → CSR (sample data for now)
+  "marketing/csr/mixers": {
+    eyebrow: "Marketing & Events · CSR",
+    title: "CSR Mixers",
+    description: "Informal get-togethers that bring employees, partners and community groups together around a cause.",
+    employee: { title: "CSR Mixers", description: "Upcoming mixers. Register to join.", scope: "all" },
+    stats: [
+      { label: "Mixers this year", value: "9", icon: Users },
+      { label: "Participants", value: "612", delta: "+18%", trend: "up", icon: PartyPopper },
+      { label: "Partner organisations", value: "14", icon: Megaphone },
+      { label: "Budget used", value: "₹3.1L / ₹5L", hint: "62%", icon: Wallet },
+    ],
+    actions: [
+      { label: "Register", icon: CalendarDays, role: "employee", toast: "You're registered! A calendar invite is on its way." },
+      {
+        label: "Plan mixer",
+        icon: Plus,
+        role: "admin",
+        form: {
+          title: "Plan a CSR mixer",
+          submitLabel: "Create",
+          status: "Planned",
+          success: "Mixer created",
+          fields: [
+            { name: "mixer", label: "Name", type: "text", required: true, full: true },
+            { name: "cause", label: "Cause", type: "select", options: ["Education", "Environment", "Health", "Community", "Livelihood"], required: true },
+            { name: "date", label: "Date", type: "date", required: true },
+            { name: "venue", label: "Venue", type: "text" },
+            { name: "budget", label: "Budget (₹)", type: "number", required: true },
+          ],
+        },
+      },
+    ],
+    table: {
+      title: "Mixers",
+      tabsOn: "status",
+      columns: [
+        { key: "mixer", label: "Mixer" },
+        { key: "cause", label: "Cause", minor: true },
+        { key: "date", label: "Date", type: "date" },
+        { key: "venue", label: "Venue", minor: true },
+        { key: "registered", label: "Registered", type: "number", align: "right" },
+        { key: "budget", label: "Budget", type: "currency", align: "right", minor: true },
+        { key: "status", label: "Status", type: "status" },
+      ],
+      rows: [
+        ["Teach & Tea: school volunteers", "Education", "12 Dec 2026", "Koramangala Community Hall", 0, 45000, "Planned"],
+        ["Green Bengaluru tree-planting mixer", "Environment", "21 Nov 2026", "Cubbon Park", 84, 60000, "Completed"],
+        ["Health camp volunteers meet", "Health", "30 Oct 2026", "HQ Atrium", 62, 38000, "Completed"],
+        ["Skilling partners mixer", "Livelihood", "05 Sep 2026", "Indiranagar", 47, 52000, "Completed"],
+        ["Neighbourhood food drive", "Community", "18 Jan 2027", "Whitefield Office", 0, 30000, "Planned"],
+      ].map(([mixer, cause, date, venue, registered, budget, status], i) => ({ id: `MIX-${10 + i}`, mixer, cause, date, venue, registered, budget, status })),
+    },
+  },
+
+  "marketing/csr/webinars": {
+    eyebrow: "Marketing & Events · CSR",
+    title: "CSR Webinars",
+    description: "Talks and workshops on social causes, open to employees and invited guests.",
+    employee: { title: "CSR Webinars", description: "Upcoming webinars. Register to join.", scope: "all" },
+    stats: [
+      { label: "Webinars this year", value: "11", icon: Megaphone },
+      { label: "Registrations", value: "1,480", delta: "+22%", trend: "up", icon: Users },
+      { label: "Average attendance", value: "71%", icon: TrendingUp },
+      { label: "Recordings published", value: "8", icon: Play },
+    ],
+    actions: [
+      { label: "Register", icon: CalendarDays, role: "employee", toast: "You're registered! The joining link is on its way." },
+      {
+        label: "Schedule webinar",
+        icon: Plus,
+        role: "admin",
+        form: {
+          title: "Schedule a CSR webinar",
+          submitLabel: "Schedule",
+          status: "Scheduled",
+          success: "Webinar scheduled",
+          fields: [
+            { name: "webinar", label: "Title", type: "text", required: true, full: true },
+            { name: "speaker", label: "Speaker", type: "text", required: true },
+            { name: "date", label: "Date", type: "date", required: true },
+            { name: "link", label: "Joining link", type: "text", full: true },
+          ],
+        },
+      },
+    ],
+    table: {
+      title: "Webinars",
+      tabsOn: "status",
+      columns: [
+        { key: "webinar", label: "Webinar" },
+        { key: "speaker", label: "Speaker", minor: true },
+        { key: "date", label: "Date", type: "date" },
+        { key: "registrations", label: "Registered", type: "number", align: "right" },
+        { key: "attended", label: "Attended", type: "number", align: "right", minor: true },
+        { key: "status", label: "Status", type: "status" },
+      ],
+      rows: [
+        ["Women in tech: mentoring the next batch", "Dr. Ananya Rao", "10 Dec 2026", 210, 0, "Scheduled"],
+        ["Digital literacy for rural schools", "Mahesh Kulkarni", "19 Nov 2026", 340, 262, "Completed"],
+        ["Mental health at work", "Dr. Sunita Shah", "22 Oct 2026", 295, 214, "Completed"],
+        ["Plastic-free offices", "Rohan Mehta", "04 Sep 2026", 180, 129, "Completed"],
+        ["Volunteering 101", "CSR team", "14 Jan 2027", 40, 0, "Scheduled"],
+      ].map(([webinar, speaker, date, registrations, attended, status], i) => ({ id: `WEB-${20 + i}`, webinar, speaker, date, registrations, attended, status })),
+    },
+  },
+
+  "marketing/csr/podcasts": {
+    eyebrow: "Marketing & Events · CSR",
+    title: "CSR Podcasts",
+    description: "A podcast series on the people and organisations the company works with. Plan, record and publish episodes.",
+    employee: { title: "CSR Podcasts", description: "Published episodes. Suggest a guest.", scope: "all" },
+    stats: [
+      { label: "Episodes published", value: "14", icon: Play },
+      { label: "Total listens", value: "9.8K", delta: "+27%", trend: "up", icon: Users },
+      { label: "In production", value: "3", icon: Clock },
+      { label: "Average listen", value: "68%", icon: TrendingUp },
+    ],
+    actions: [
+      { label: "Suggest a guest", icon: Plus, role: "employee", toast: "Thanks! The CSR team will review your suggestion." },
+      {
+        label: "Add episode",
+        icon: Plus,
+        role: "admin",
+        form: {
+          title: "Add a podcast episode",
+          submitLabel: "Add",
+          status: "Planned",
+          success: "Episode added",
+          fields: [
+            { name: "episode", label: "Episode title", type: "text", required: true, full: true },
+            { name: "guest", label: "Guest", type: "text", required: true },
+            { name: "recorded", label: "Recording date", type: "date" },
+          ],
+        },
+      },
+    ],
+    table: {
+      title: "Episodes",
+      tabsOn: "status",
+      columns: [
+        { key: "episode", label: "Episode" },
+        { key: "guest", label: "Guest", minor: true },
+        { key: "recorded", label: "Recorded", type: "date", minor: true },
+        { key: "published", label: "Published", type: "date" },
+        { key: "listens", label: "Listens", type: "number", align: "right" },
+        { key: "status", label: "Status", type: "status" },
+      ],
+      rows: [
+        ["Seeds of change: a school garden story", "Kavita Joshi", "02 Dec 2026", "—", 0, "In production"],
+        ["From classroom to career", "Arjun Nair", "20 Nov 2026", "28 Nov 2026", 1240, "Published"],
+        ["The food bank that never closes", "Fatima Sheikh", "05 Nov 2026", "12 Nov 2026", 1810, "Published"],
+        ["Clean water, one village at a time", "Ramesh Gowda", "18 Oct 2026", "25 Oct 2026", 2260, "Published"],
+        ["Volunteering after work", "Priya Menon", "—", "—", 0, "Planned"],
+      ].map(([episode, guest, recorded, published, listens, status], i) => ({ id: `POD-${40 + i}`, episode, guest, recorded, published, listens, status })),
+    },
+  },
+
   admin: {
     eyebrow: "Admin",
     title: "Administration",

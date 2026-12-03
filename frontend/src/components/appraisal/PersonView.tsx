@@ -1,3 +1,4 @@
+import { useCrumbs } from "@/components/layout/crumbs";
 import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { Spinner } from "@heroui/react";
@@ -17,6 +18,7 @@ export default function PersonView() {
     const nav = useNavigate();
     const [v, setV] = useState<View | MyView | null>(null);
     useEffect(() => { appraisalApi.cycle(Number(cycleId)).then(setV).catch((e) => addToast({ title: "Could not open this appraisal", description: errorText(e), color: "danger" })); }, [cycleId]);
+    useCrumbs(v ? [{ label: v.cycle.employeeName }] : []);
     if (!v) return <div className="flex justify-center py-20"><Spinner /></div>;
     const c = v.cycle;
     const p = "allocation" in v ? v : null;
@@ -74,7 +76,7 @@ export default function PersonView() {
 
             <Panel title="Goals and targets by quarter">
                 <p className="mb-3 max-w-[72ch] text-sm text-ink-500 dark:text-ink-400">From EPA Review (PMS menu): each quarter's figures, the employee's comments, and the manager and HR feedback.</p>
-                <EpaQuarterTable rows={v.epa ?? []} empty="No quarters for this appraisal." />
+                <EpaQuarterTable rows={v.epa ?? []} total={v.epaTotal} empty="No quarters for this appraisal." />
             </Panel>
         </div>
     );

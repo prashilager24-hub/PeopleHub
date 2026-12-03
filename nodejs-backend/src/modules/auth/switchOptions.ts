@@ -12,8 +12,14 @@ export const SWITCH_TYPES = ['SUPER_ADMIN', 'ADMIN', 'FINANCE', 'HR', 'EL', 'FL'
 type SwitchType = (typeof SWITCH_TYPES)[number];
 const FINANCE_DEPT = 'Strategic Financial Management', HR_DEPT = 'HR Operations';
 
-export async function switchOptions(role: number) {
-  if (role !== 1) throw AppError.forbidden('Only admins can switch users');
+/** Switch User is for the Super Admin user type only (not the Admin role) */
+export async function assertSuperAdmin(userId: number) {
+  const [rows] = await pool.query<mysql.RowDataPacket[]>('SELECT r.UserType FROM Users u JOIN AMRole r ON r.RoleID = u.RoleID WHERE u.UserID = ?', [userId]);
+  if (rows[0]?.['UserType'] !== 'SUPER_ADMIN') throw AppError.forbidden('Only a Super Admin can switch users');
+}
+
+export async function switchOptions(userId: number) {
+  await assertSuperAdmin(userId);
   const [rows] = await pool.query<mysql.RowDataPacket[]>(
     `SELECT u.UserID, u.UserName, u.UserEmail, u.RoleID, r.RoleName, r.UserType,
             (SELECT GROUP_CONCAT(DISTINCT d.DepartmentName ORDER BY d.DepartmentName SEPARATOR ', ') FROM DepartmentUser du

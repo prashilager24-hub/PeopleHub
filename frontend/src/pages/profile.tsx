@@ -1,9 +1,11 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import axios from "axios";
 
 import { PageHeader, Segmented } from "@/components/layout/Page";
-import { addToast, BackButton } from "@/components/ui";
+import { addToast, BackButton, Button } from "@/components/ui";
+import { UserPhoto } from "@/components/common/UserPhoto";
+import { hasModuleAccess } from "@/lib/permissions";
 import { errorText } from "@/components/access/api";
 import { userRoleLabel, userTypeLabel } from "@/components/access/userTypes";
 import { ConnectedCell, DeviceTimeCell, IpCell, deviceName, type Connected, type GeoPoint, type IpInfo } from "@/components/common/GeoCells";
@@ -12,7 +14,7 @@ const API = "/t2.0/authentificationUtilization/profile";
 
 interface Person { userId: number; name: string; designation: string | null }
 interface Profile {
-    userId: number; name: string; email: string; employeeId: string | null;
+    userId: number; name: string; email: string; photo?: string | null; employeeId: string | null;
     designation: string | null; jobLevel: string | null; band: string | null;
     role: { id: number; name: string | null }; userType: string | null; userRole: string | null; secondaryRole: { id: number; name: string | null } | null;
     active: boolean; appraisalCycle: string | null; addedOn: string | null;
@@ -74,6 +76,26 @@ export default function ProfilePage() {
     const [days, setDays] = useState("30");
     const [view, setView] = useState<"sessions" | "events">("sessions");
     const [failed, setFailed] = useState("");
+    const fileInput = useRef<HTMLInputElement>(null);
+    const [savingPhoto, setSavingPhoto] = useState(false);
+    // your own photo, or (Access Management → update) anyone's
+    const canPhoto = !userId || hasModuleAccess("accessmgmt", "update");
+    const changePhoto = async (file: File | undefined) => {
+        if (fileInput.current) fileInput.current.value = "";
+        if (!file) return;
+        if (!/^image\/(jpeg|png|webp)$/.test(file.type)) { addToast({ title: "Use a JPEG, PNG or WebP picture", color: "warning" }); return; }
+        if (file.size > 3 * 1024 * 1024) { addToast({ title: "The picture is over 3 MB", description: "Choose a smaller one.", color: "warning" }); return; }
+        setSavingPhoto(true);
+        try {
+            const r = await axios.post(`${base}/photo`, file, { headers: { "Content-Type": file.type } });
+            setProfile((p) => (p ? { ...p, photo: r.data?.response?.photo ?? null } : p));
+            addToast({ title: "Photo updated", color: "success" });
+        } catch (e) { addToast({ title: "Could not save the photo", description: errorText(e), color: "danger" }); } finally { setSavingPhoto(false); }
+    };
+    const removePhoto = async () => {
+        setSavingPhoto(true);
+        try { await axios.delete(`${base}/photo`); setProfile((p) => (p ? { ...p, photo: null } : p)); } catch (e) { addToast({ title: "Could not remove the photo", description: errorText(e), color: "danger" }); } finally { setSavingPhoto(false); }
+    };
 
     useEffect(() => {
         setProfile(null); setFailed("");
@@ -95,13 +117,18 @@ export default function ProfilePage() {
 
             <section className="border border-ink-200 bg-white p-6 dark:border-white/10 dark:bg-ink-900">
                 <div className="mb-6 flex items-center gap-4">
-                    <span className="flex h-14 w-14 shrink-0 items-center justify-center bg-brand-600 text-lg font-bold text-white">
-                        {profile.name.split(" ").map((p) => p[0]).slice(0, 2).join("").toUpperCase()}
-                    </span>
+                    <UserPhoto userId={profile.userId} name={profile.name} photo={profile.photo} size={72} />
                     <div className="min-w-0">
                         <h2 className="truncate text-lg font-bold text-ink-900 dark:text-white">{profile.name}</h2>
                         <p className="truncate text-sm text-ink-500 dark:text-ink-400">{profile.designation || "Designation not set"} · {profile.email}</p>
                     </div>
+                    {canPhoto && (
+                        <div className="flex flex-wrap items-center gap-2">
+                            <input ref={fileInput} type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={(e) => changePhoto(e.target.files?.[0])} />
+                            <Button size="sm" variant="bordered" isLoading={savingPhoto} onPress={() => fileInput.current?.click()}>{profile.photo ? "Change photo" : "Add photo"}</Button>
+                            {profile.photo && <Button size="sm" variant="light" isDisabled={savingPhoto} onPress={removePhoto}>Remove</Button>}
+                        </div>
+                    )}
                     <span className={`ml-auto text-xs font-bold ${profile.active ? "text-emerald-600 dark:text-emerald-400" : "text-ink-500"}`}>{profile.active ? "Active" : "Inactive"}</span>
                 </div>
                 <div className="grid grid-cols-1 gap-x-8 gap-y-5 sm:grid-cols-2 lg:grid-cols-3">

@@ -16,7 +16,7 @@ import { hierarchyTeamOf } from '../access/hierarchy';
 import { VARIABLE_PCT, type EmployeeLevel } from '../appraisal/appraisal.calc';
 import { isFinance, isFinanceHead, pmsQuartersBetween } from '../appraisal/appraisal.service';
 import { performanceReport } from '../reports/performanceReport.service';
-import { epaRows, slotQuarter } from '../epa/epa.service';
+import { epaRows, epaTotal, slotQuarter } from '../epa/epa.service';
 import type { ReasonCode } from '../pms/pmsScore';
 
 type Row = mysql.RowDataPacket;
@@ -60,7 +60,7 @@ export function periodsFor(cycle: Cycle, on = today()) {
 }
 
 // ── Policy ──
-const DEFAULT_SLABS: Slab[] = [{ from: 0, to: 60, payout: 0 }, { from: 60, to: 75, payout: 50 }, { from: 75, to: 90, payout: 80 }, { from: 90, to: 100, payout: 100 }, { from: 100, to: null, payout: 100 }];
+const DEFAULT_SLABS: Slab[] = [{ from: 0, to: 40, payout: 0 }, { from: 40, to: 50, payout: 40 }, { from: 50, to: 60, payout: 50 }, { from: 60, to: 70, payout: 60 }, { from: 70, to: 80, payout: 70 }, { from: 80, to: 90, payout: 80 }, { from: 90, to: 100, payout: 90 }, { from: 100, to: null, payout: 100 }];
 export async function slabs(): Promise<Slab[]> {
   const [[r]] = await pool.query<Row[]>("SELECT SettingValue FROM AppSetting WHERE SettingKey = 'variablePaySlabs'");
   try { const s = JSON.parse(String(r?.['SettingValue'] ?? '')); if (Array.isArray(s) && s.length) return s; } catch { /* default */ }
@@ -82,7 +82,7 @@ export async function saveSlabs(list: Slab[]) {
   }
   if (sorted[0]?.from !== 0) throw AppError.badRequest('The first slab must start at 0%');
   const json = JSON.stringify(sorted.map((s) => ({ from: s.from, to: s.to, payout: s.payout, ...(s.payout == null ? { cap: s.cap ?? 120 } : {}) })));
-  if (json.length > 255) throw AppError.badRequest('Too many slabs');
+  if (json.length > 1000) throw AppError.badRequest('Too many slabs');
   await pool.query("INSERT INTO AppSetting (SettingKey, SettingValue) VALUES ('variablePaySlabs', ?) ON DUPLICATE KEY UPDATE SettingValue = VALUES(SettingValue)", [json]);
   return sorted;
 }
@@ -185,20 +185,19 @@ async function notify(users: (number | null | undefined)[], title: string, body:
 const inr = (v: number) => `₹${Math.round(v).toLocaleString('en-IN')}`;
 
 // ── Eligibility for a period: can this person appeal, and if not, why ──
-export interface Eligibility { eligible: boolean; reasons: string[]; short: string; minScore: number; gap: number | null }
+/** eligible = the PMS score reaches the first paying slab (40%); setUp = an amount exists to pay it out of (CTC), which is a separate matter */
+export interface Eligibility { eligible: boolean; setUp: boolean; reasons: string[]; short: string; minScore: number; gap: number | null }
 function eligibilityOf(p: Person, q: Awaited<ReturnType<typeof quote>>, list: Slab[]): Eligibility {
   const minScore = list.filter((s) => s.payout == null || s.payout > 0).map((s) => s.from).sort((a, b) => a - b)[0] ?? 0;
   const reasons: string[] = [];
-  if (p.annual == null) reasons.push('Your variable pay is not set up: HR has not added your CTC in Appraisal Setup (or an amount in Variable Pay → Eligibility).');
   if (!q.goalEntries && !q.targetEntries) reasons.push('There are no goal or target entries for you in this period, so there is no PMS score.');
   else if (q.score == null) reasons.push(`Your ${q.goalEntries ? 'target' : 'goal'} results aren't recorded for this period, so a PMS score can't be given (it needs both goal and target results).`);
   else if (q.slabPct <= 0) reasons.push(`Your PMS score is ${q.score?.toFixed(2) ?? '0'}%; variable pay starts at ${minScore}% (see the Variable Pay Policy).`);
   // one short line for the page (no long explanations)
-  const short = p.annual == null ? 'Your variable pay is not set up yet; HR adds it.'
-    : !q.goalEntries && !q.targetEntries ? 'No goal or target entries in this half year.'
+  const short = !q.goalEntries && !q.targetEntries ? 'No goal or target entries in this half year.'
     : q.score == null ? `Your ${q.goalEntries ? 'target' : 'goal'} results are missing for this half year.`
     : q.slabPct <= 0 ? `Your PMS score is ${q.score.toFixed(2)}%; variable pay starts at ${minScore}%.` : '';
-  return { eligible: !reasons.length, reasons, short, minScore, gap: q.score != null && q.score < minScore ? r2(minScore - q.score) : null };
+  return { eligible: !reasons.length, setUp: p.annual != null, reasons, short, minScore, gap: q.score != null && q.score < minScore ? r2(minScore - q.score) : null };
 }
 
 // ── My Variable Pay ──
@@ -257,7 +256,8 @@ export async function myPeriod(userId: number, periodKey: string) {
   });
   // the EPA Review rows of these quarters (figures, self comments, manager and HR feedback)
   const epa = await epaRows(userId, slots.map(slotQuarter));
-  return { period, quarters, pms, slots, epa };
+  const epaSum = await epaTotal(userId, slots.map(slotQuarter));
+  return { period, quarters, pms, slots, epa, epaTotal: epaSum };
 }
 
 async function financeHeadRef() {
@@ -281,6 +281,7 @@ export async function send(userId: number, periodKey: string, note: string | nul
   const q = await quote(p, period);
   const el = eligibilityOf(p, q, await slabs());
   if (!el.eligible) throw AppError.badRequest(`You are not eligible for this period: ${el.reasons.join(' ')}`);
+  if (!el.setUp) throw AppError.badRequest('You are eligible, but your variable pay amount is not set up yet: HR adds your CTC in Appraisal Setup (or an amount in Variable Pay → Eligibility). Then you can appeal.');
   const values = [period.start, period.end, period.cycle, p.departmentId, q.goalPct, q.targetPct, q.goalWeight, q.score, q.slabPct, q.targetAmount, q.computedAmount, q.computedAmount, note?.trim() || null, '[]', 'WITH_FINANCE'];
   let id: number;
   if (existing) {
@@ -306,6 +307,8 @@ export async function team(actorId: number, role: number) {
   if (!ids.length) return { people: [], requests: [] };
   const pp = await people(ids);
   const requests = await load('r.UserID IN (?)', [ids]);
+  // everyone's PMS score for their last finished period, appealed or not
+  const scores = await lastPeriodScores([...pp.values()]);
   const rows = [...pp.values()].map((p) => {
     const last = periodsFor(p.cycle).sendable[0]!;
     const mineReqs = requests.filter((r) => r.userId === p.userId);
@@ -315,7 +318,7 @@ export async function team(actorId: number, role: number) {
       lastPeriod: last.label, lastStatus: lastReq ? lastReq.status : 'NOT_APPEALED',
       appealed: mineReqs.reduce((a, r) => a + r.computedAmount, 0),
       paid: mineReqs.filter((r) => r.status === 'PAID').reduce((a, r) => a + (r.finalAmount ?? 0), 0),
-      lastScore: lastReq?.score ?? null, lastAmount: lastReq ? lastReq.finalAmount ?? lastReq.computedAmount : null,
+      lastScore: lastReq?.score ?? scores.get(p.userId)?.score ?? null, lastAmount: lastReq ? lastReq.finalAmount ?? lastReq.computedAmount : null,
     };
   }).sort((a, b) => a.name.localeCompare(b.name));
   return { people: rows, requests };

@@ -69,6 +69,16 @@ npm run db:migrate         # migrate.ts now lives in src/database/ (the npm scri
 | `045_fix_round_status_enum`, `048_open_roles_revoke_softdelete` | Talent; 045 moved here from `src/config/migrations`, 048 now runs on MySQL 8 and MariaDB |
 | `055_manager_lead_change_requests` | Appraisal → Change Requests for Managers and Leads (they already allocate) |
 | `056_daily_tasks` | PMS → Daily Tasks page access for every non-admin role |
+| `057_entry_period` | Target & Goals: `EntryPeriod` (Daily … Annually) on `UserWorkData` and `UserGoalData` |
+| `058_pms_quarter_weight` | PMS weightage per person and quarter (`PmsQuarterWeight`, standard 60 / 40) |
+| `059_variable_pay_slabs` | Variable Pay slabs: below 40% pays 0, then 40, 50 … 90, and 100% from 100 up |
+| `060_performance_bonus_access` | Every role opens Growth & Rewards → Performance Bonus |
+| `061_my_space_access` | Every role except Admin gets My Space (`hub_home`) |
+| `062_profile_photo` | `Users.ProfilePhoto` for profile photos |
+| `063_weightage_access` | Every role except Admin gets PMS → Weightage (`hub_taskly_weightage`) |
+| `064_earned_leave` | Adds the Earned Leave type (EL, 15 a year) and orders the leave types Earned, Casual, Sick, WFH, Comp-off |
+| `065_pms_weightage_el_only` | PMS Weightage: only EL roles keep it (read + update); other roles lose it |
+| `066_christmas_holiday` | Christmas (25 Dec 2026 and 2027) as a company holiday |
 
 **nginx must pass the visitor's IP** (for IP addresses and IP locations): in the API `location` block keep `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;` and `proxy_set_header X-Real-IP $remote_addr;`. Without them every sign-in shows the proxy's internal address (10.x / 172.x / 192.168.x) and no IP location.
 
@@ -122,6 +132,159 @@ cd nodejs-backend && npm install
 cd ../frontend && npm install
 ```
 Restart both. Then, only if needed, restore the backup from step 1. HRMS has an undo script: `nodejs-backend/src/database/migrations/down/045_hrms.down.sql`.
+
+---
+
+## 2026-12-02 — Variable Pay: eligible by PMS score, amount set up separately
+Summary: a person is eligible for variable pay when the PMS score reaches the first paying slab (40%); a missing CTC no longer makes them "Not set up / not eligible".
+### Frontend
+- Variable Pay Overview (Everyone): **Eligible** (with "Amount not set: HR adds the CTC before it can be appealed" where there is no CTC) or **Not eligible** with the reason; the "Not eligible" count and filter no longer skip people without a CTC. My Variable Pay: an eligible person without an amount sees the Apply button disabled with the reason
+### Backend
+- `eligibilityOf`: `eligible` depends on entries and the PMS score only; new `setUp` says whether an amount exists. Appealing without an amount is refused with a clear message (400)
+### Database – none
+### Notes       – nobody can appeal for ₹0: HR or an Admin adds CTC in Appraisal Setup (or an amount in Variable Pay → Eligibility)
+
+---
+
+## 2026-12-02 — Admin Team = company, Action columns, dropdowns for Budget Split and Team Allocation, HR Interaction, Appraisal Setup without joining date
+Summary: an Admin's "Team" shows the company (their own team only when they really lead people); disabled buttons say why; Appraisal pages use dropdowns; HR pages are grouped; Appraisal Setup asks for level, CTC and cycle.
+### Frontend
+- EPA Review (My and Team tables): "Waiting for figures / self review" is replaced by an **Action** column (pinned to the right edge) with the button disabled and the reason under it
+- Budget Split and Team Allocation: the row of department buttons is gone; **Appraisal cycle**, **Department** (and **Leader** for an Admin) dropdowns (`RoundPicker.tsx`). Team Allocation lists leaders whose team is still appealing in the same dropdowns instead of one panel each; for an Admin every department of the cycle is in the Department dropdown (a department with no Functional Leader team shows "Nothing to allocate here yet" with its status, appeals and EL)
+- Target & Goals, Add target / Add goal: the top tabs are **One entry**, **Bulk upload (Excel)** and, last, **Download template**; Bulk upload is a drag and drop zone plus Choose file. Same for targets and goals (`BulkEntryUpload.tsx`)
+- Weightage: no cards and no dropdowns; My Weightage is one table with a row per quarter. Team and Company Weightage are a plain list (one row per person with the weights of each quarter) and an **Update Weightage** button that opens a popup listing the person's quarters with the Goal weight and Target weight as inputs (either one can be edited, the other follows), then the PMS Score, which shows the newly calculated score while editing; the list's PMS Score is the average of the quarters; no reason is asked. The Goal weight can move at most 5 points either side of 60 (55–65), the rest goes to Target; a quarter can be changed until 5 days after it ends, then it is locked (shown in the popup)
+- One PMS calculation everywhere: a total over several quarters is one PMS Score worked out from the whole period's Goal % and Target % (the PMS Dashboard method), never an average of the quarters' scores. Weightage list column is now "PMS Score (all quarters)" (new `POST /target-goals/weightage/year`), My Weightage and the Goals-and-targets tables of Appraisal, Person view and Variable Pay end with a "Total" row (`epaTotal` in `epa.service.ts`). Ananthakrishna C N: Dashboard 89.17% = Weightage 89.17% (was 94.05% as an average).
+- My Space rebuilt to the whiteboard sketch (FE/BE/DB): dark hero with the TapMind mark, My Token card (employee id, logged in at, photo, check out), Add target / Add goal / Apply leave buttons, the Fair & Transparent strip, a month calendar with holidays where a clicked date asks to apply leave (opens Leave with that date, `?date=`), HR Activity (birthdays and work anniversaries, next 30 days, from `/hrms/home` `hr`), Team on leave (photo, type, dates; scrolls) and Leave Balance (Earned, Sick, WFH, Comp-off). Migration 064.
+- My Space follow-up (FE/BE): no Check out button, the TapMind logo as a large watermark in the greeting card, a Coming up card (holidays, your approved leave) beside Team on leave and Leave Balance, and HR Activity split into Birthdays and Work anniversaries (today and the next 60 days, everyone in the office).
+- My Space top (FE): big greeting on the page background at left; only the right half is the dark panel, with the orange quick buttons and My Tokens (dummy 500 with a small celebration coin, Employee ID, logged-in time) and the photo. Logo above the greeting removed.
+- My Space top, second pass (FE): much bigger greeting and name; the dark panel has an orange glow and the TapMind logo back as a large tilted watermark. PMS Weightage: a Year filter (2025 to next year); a quarter that has not started shows NA, and in a year with none started (2027) every weight and score is NA and Update is disabled ("Not open yet").
+- My Space greeting (FE): now a compact, content-rich block: date and live time, "GOOD MORNING, NAME", designation · department, who they report to, and an In / place / worked-so-far status line.
+- My Space (FE): the Fair & Transparent strip is one rounded card with a soft orange wash and rounded orange icon tiles; HR Activity is a single feed (birthdays, work anniversaries and company events in one list); HR Activity, Team on leave and Coming up are filled with sample entries until real ones exist (HR Activity marks them "sample entries").
+- Switch User (FE/BE): only the Super Admin user type gets it (the Admin role no longer does); the server checks the user type on /user/switch-options and /user/switch, and the sign-in now returns `userType`. Sign in again after this change for the button to show.
+- My Space My Tokens card redesigned (big glowing coin, 500 tokens, ID and sign-in chips, photo with an online dot); PMS Dashboard: the Working hours button and section are removed.
+- My Space HR Activity is a live ticker: the entries scroll up continuously, pause on hover and stand still (scrollable) when the device asks for reduced motion.
+- My Space sample entries (HR Activity, Team on leave) now use real people from the database (`/hrms/home` `sample`: names and photos); Christmas on 25 December is a company holiday and shows on the calendar (migration 066).
+- Fix: the menu hid PMS Weightage from the Super Admin too (a Super Admin signs in as role 1, like the Admin role); it now hides it only for the Admin user type.
+- EPA Review Summary (FE): every quarter of the chosen year is listed in order Q1 to Q4; View shows only when Goal %, Target % and PMS Score are all filled, otherwise the empty ones show NA and there is no View (2027 is all NA).
+- Validation messages (FE/BE): a refused form now says what is wrong ("Achieved must be 0 or more.", "Period has a value that is not allowed.") instead of "Validation failed"; the Add target / goal and Multiple forms mark a wrong Expected or Achieved under the field while typing.
+- My Space (FE/BE): a failed load now has a Retry button; a kept-signed-in session from an earlier day shows "Active today · place" instead of "Not signed in yet today". PMS Dashboard: the "Why your score is what it is" card is now "How is My Score Calculated".
+- PMS Dashboard (FE): cards and charts read "Goal %" and "Target %" (no Avg), the "View calculation" toggles are gone, no "All quarters" tab (with several quarters you get one quarter tab at a time, the last by default), and the three quarter charts now sit above "Why your score is what it is".
+- My PMS Dashboard (FE): the three charts sit below the cards and above the Q1–Q4 tabs, and follow the filters (period, dates), not the tab; the tabs only switch the "Why your score" section and the entries.
+- PMS Dashboard (FE): its buttons (How the score is calculated, Reset, Working hours, Download Excel) are dark with an orange hover.
+- PMS Dashboard (FE): the "What would raise it most" list is removed from the Why-your-score card.
+- One calculation on every entry (BE, supersedes the earlier "one score from the period's averages"): an entry's % → its month's average (entries added ÷ their number) → a quarter is (month 1 + month 2 + month 3) ÷ 3, a month with no entries counting as 0 (only months that have started count) → half year / year is the average of its quarters (Q1+Q2)/2, (Q1..Q4)/4, for Goal %, Target % and the PMS Score. The weightage is applied per quarter: each quarter's score = Goal^w × Target^(1−w) with that quarter's weights, and a longer period's score is the average of its quarters' scores. Same engine for the PMS Dashboard, Target & Goals, PMS Weightage, Appraisal and Variable Pay. PMS Dashboard: the Q1–Q4 tabs sit above the three charts.
+- PMS Weightage (FE/BE/DB, renamed): one page, no tabs; only for Executive Leaders (their own row first, then their team; they can change their own too), a Super Admin views, an Admin has no access (server check `weightScope` + menu). "Update Weightage" opens that person's quarters in the row (accordion) instead of a popup. Migration 065.
+- Target & Goals add forms (FE/BE): new "Multiple targets / goals" tab (build a list, preview, save together); the Excel template uses Emp ID, Sub Department and the target / goal name instead of IDs; bulk and multiple saves are checked for the person's own Emp ID and for an Expected value equal to the one stored in Department Management (nothing is saved if a row is wrong).
+- Appraisal menu: **HR Postponements** and **Appraisal Setup** sit under a small **HR Interaction** heading
+- Appraisal Setup: no joining date. Level, Current CTC and Appraisal cycle (April / October) are inputs (one by one and in the Excel template); the Appraisal column shows what is missing or where the appraisal stands
+### Backend
+- `access/hierarchy.ts` `teamOrCompany()`: for an Admin / Super Admin the Team view of Target & Goals, the PMS Dashboard, Weightage and the Performance Report is the whole company unless people report to them. Team Variable Pay (already everyone for an Admin) now shows every person's PMS score for the last finished period, appealed or not
+- Appraisal Setup: `PUT /appraisal/people/:id` and `/people/bulk` take `level`, `currentAnnualCtc` and `appraisalCycle` (no `dateOfJoining`); the cycle starts from `Users.AppraisalCycle` (else from a joining date, as before). Admins can now edit Appraisal Setup (`FULL_ACCESS` no longer limits `appr_setup` to read)
+### Database – none
+### Env / config – none
+### Notes       – Weightage: the server refuses a Goal weight outside 55–65 and a locked quarter (400); a reason is no longer required. People who had a cycle only through their joining date keep it (the cycle month is still worked out from it until one is chosen). Restart the backend and the frontend after pulling
+
+---
+
+## 2026-12-02 — My Space with photos, Team today and a week calendar; Weightage is its own page
+Summary: My Space gets profile photos (dummy ones until a person has theirs), a hero with check out and "Log today's activity", Team today for leaders, notifications and a week calendar. Weightage moves out of Target & Goals into its own PMS page and Access Management module.
+### Frontend
+- `MySpace.tsx` rebuilt: orange hero with the photo, "Check out · hh:mm" (time since the first sign-in today; it signs you out), "Log today's activity" (opens Add target in Target & Goals) and "Checked in 09:12 · Bengaluru" (first sign-in of the day and where from); beside it **Team today** (in / on leave / not in, who is where; a leader's team, for everyone else the colleagues under the same manager (the **Today** card only when there is nobody); leave balances and a **Leave taken** card (the cards, buttons and chips use the app's square style; only photos and dots are round); the person's role and department sit in the hero; a **week calendar** with Month view (company holidays, own leave, the team's leave, own birthday); **For you** (notifications, mark read); Coming up; My leave. No PMS figures
+- `components/common/UserPhoto.tsx` and `public/avatars/dummy-1…9.jpg`: a person without a photo gets one of the nine dummy photos, always the same one. **Profile** has Add / Change / Remove photo (yours, or anyone's with Access Management → update); **Access Management → Add user** has an optional photo field
+- **PMS → Weightage** is its own page (`/hub/taskly/weightage`): My Weightage, Team Weightage, Company Weightage. The Weightage tab is gone from Target & Goals. `/hub/taskly/goals?add=target` opens the Add form
+### Backend
+- `GET /hrms/home` also returns the photo, `checkIn` (first session today, with its place), and `team` (in / leave / not in, places) and `teamLeave`: a leader's team, an Admin with no team everyone, else the person's colleagues (same reporting manager and the manager, else their department); people who are in come first
+- `POST /profile/photo`, `POST /profile/:userId/photo`, `DELETE …/photo` (raw JPEG, PNG or WebP up to 3 MB, checked by content); files in `uploads/avatars`, served at `/uploads/avatars`. Profile returns `photo`
+- Weightage endpoints use their own module `hub_taskly_weightage` (and `GET /target-goals/weightage/context`); Access Management catalog lists it under PMS
+### Database
+- `062_profile_photo.sql` (`Users.ProfilePhoto`) and `063_weightage_access.sql` (every role except Admin gets Weightage, read). Run `npm run db:migrate`
+### Env / config
+- nginx: `/uploads/` must already reach the API (see the Talent step); `nodejs-backend/uploads/` stays in backups: it now holds the profile photos too
+### Notes       – Check out signs the person out (there is no separate punch). "Not in" means no sign-in today. Restart the backend and the frontend after pulling
+
+---
+
+## 2026-12-02 — CSR under Marketing & Events, Variable Pay Overview columns, My Space in Access Management, test data removed
+Summary: Marketing & Events is now a section with Events and a CSR group (Mixers, Webinars, Podcasts); Variable Pay Overview loses its Target and Expected columns; My Space becomes a normal Access Management page; the appraisal test people are removed.
+### Frontend
+- `nav.ts`: **Marketing & Events** is a section: Events (`/hub/marketing`, unchanged) and, under a **CSR** heading, Mixers, Webinars and Podcasts (`/hub/marketing/csr/…`). A page can now carry a `group` heading; the breadcrumb reads "Marketing & Events / CSR / Mixers"; `findNav` picks the longest matching page. The three CSR pages use sample data like the other Marketing pages (`modules/data/operations.ts`)
+- Variable Pay Overview: the **Target** column (both tables) and the **Expected** column are gone. The policy text now says the Goal weight is 60% unless a manager set another
+- `permissions.ts`: My Space is gated by `hub_home` like any page (no hidden "always open" list)
+### Backend
+- `access/catalog.ts`: new `hub_home` (My Space), and `hubg_marketing_events` with `hub_marketing` (Events), `hub_marketing_csr_mixers`, `hub_marketing_csr_webinars`, `hub_marketing_csr_podcasts`
+### Database
+- `061_my_space_access.sql`: every role except Admin gets My Space. The CSR pages are given to nobody by default (Admins only, like the other sample pages): grant them in Access Management
+- Dev database only: `appraisalTest.ts remove` and a clean-up deleted the "Appraisal Cycle Test" people, department and roles and the three "QA Test" users. Nothing to do on the server
+### Env / config – none
+### Notes       – Restart the backend and the frontend after pulling and run `npm run db:migrate`
+
+---
+
+## 2026-12-02 — Appeals open as pages, breadcrumbs, totals, override for ELs, new payout slabs
+Summary: Appraisal and Variable Pay appeals open as their own page with breadcrumbs (no more "Hide" button); breadcrumbs follow the same pattern across the main modules; quarter tables show the months and an average row; only an EL or an Admin can set a custom variable pay; the Finance Head opens a department only when every appeal is in; Variable Pay pays by the new slabs and thanks the person after appealing.
+### Frontend
+- New `components/layout/crumbs.tsx` (`useCrumbs`) and `Topbar.tsx`: "Section / Page / step / step", each step but the last links back. Used by My Appraisal and My Variable Pay ("Appeal …"), Department Budgets (department), Employee appraisal (person), EPA Review (tab, person, quarter), Target & Goals (tab, Weightage) and the PMS Dashboard
+- `MyAppraisal.tsx`, `VariablePay.tsx` (My Variable Pay): the appeal is `?open=1`, a page of its own; the Hide buttons are gone; the browser Back button returns to the card
+- `EpaQuarterTable.tsx`: months under each quarter (Jan – Mar …); a read-only table (Appraisal, Variable Pay) ends with an **Average of the quarters** row for Goal %, Target % and PMS Score. The Variable Pay calculation table shows the months too
+- Variable Pay: after appealing, a message ("Congratulations! You have appealed … you are getting 100% …"; between 40% and 99% an encouraging one). Above 120% it also offers Apply for Performance Bonus
+- `Departments.tsx`: a department shows Open / Set budget only when every appeal is in; before that "Waiting for N appeals"
+- "Variable pay override" (appraisal hike fields) shows only for an EL or an Admin (`useCanOverride`)
+- Each Appraisal and Variable Pay page shows **For: who** under its title (`PageTitle who`)
+- Appraisal → **Overview** is removed (menu, route redirects to Department Budgets, component deleted): Department Budgets already shows every department. PMS → Worklog (parked) is hidden
+### Backend
+- `appraisal.routes.ts`: a hike or allocation with a custom variable pay is refused (403) unless the person is an EL or an Admin; `GET /appraisal/availability` returns `canOverride`
+- `variablePay.service.ts`: default slabs below 40% pay 0, 40–50 pay 40, 50–60 pay 50 … 90–100 pay 90, 100% and above pay 100 (also above 120%); `AppSetting.SettingValue` widened to hold 8 slabs
+### Database
+- `059_variable_pay_slabs.sql` (replaces the saved slabs, so a slab edited in the Policy window is reset; undo in `down/`) and `060_performance_bonus_access.sql` (every role except Admin gets Growth & Rewards → Performance Bonus, read and create). Run `npm run db:migrate`
+### Env / config – none
+### Notes       – Variable pay already appealed or approved keeps its saved amount. Restart the backend and the frontend after pulling
+
+---
+
+## 2026-12-02 — Weightage tab (60 / 40 per quarter) and Performance Report
+Summary: the PMS score now uses a Goal / Target weightage of 60 / 40 by default, which a leader can change per teammate and per quarter in Target & Goals → Weightage. "Performance Overview" is now **Performance Report** with My / My Team / Company tabs, like the PMS Dashboard.
+### Frontend
+- New tab **Weightage** in Target & Goals (`Weightage.tsx`): the PMS Dashboard cards (Avg Goal %, Avg Target %, PMS Score, People) for the chosen year and quarter, then one row per teammate: figures, Goal weight %, Target weight % (always 100 together), a reason, the score the new weights would give, Save / Reset. Employees see their own weightage read only
+- `performanceReport.tsx`: renamed **Performance Report**; tabs My Performance Report, My Team Performance Report (leaders and Admins) and Company Performance Report (Admins); the department / sub department / associate filters are hidden in "My"; the page opens for anyone with Access Management → Performance Report (before: Admins only in the code; every role has it by default, so everyone now sees My Performance Report); its own combined-score calculator now starts at 60 / 40. The headline cards are now the PMS Dashboard's three (Avg Goal %, Avg Target %, PMS Score, with the working behind "View calculation") instead of the four weighted and average cards; the same figures from the same server worker. Menu, Access Management label and titles renamed
+- `ScoreGuide.tsx` and the "why this score" working use 60 / 40 (examples recalculated); `EpaQuarterTable` unchanged
+### Backend
+- `pmsScore.ts`: `goalWeight` input (a fixed Goal weight replaces the Model X 70 / 50 weights and the ±5% shift); the reason text now says "set the weights to X% Goal and Y% Target". `performanceReport.service.ts` reads `PmsQuarterWeight` (per quarter; over several quarters the average of those quarters' weights; none set = 60 / 40). Everything that shows a PMS score (PMS Dashboard, EPA Review, Appraisal, Variable Pay) follows
+- `POST /target-goals/weightage` and `PUT /target-goals/weightage/:userId/:year/:quarter` (an Admin anyone, a leader their team by the Hierarchy, never yourself; a reason is required for anything but 60 / 40; the quarter must have started). The old `PUT /shift/:userId` (±5% a year) is removed
+- `GET /performance-report/context`; `POST /performance-report` and `/options` take `view` (mine, team, company) and use the Hierarchy; Company is Admins only
+### Database
+- `058_pms_quarter_weight.sql`: table `PmsQuarterWeight` (undo: `down/058_pms_quarter_weight.down.sql`). `PmsWeightage` (the old yearly shift) is no longer read. Run `npm run db:migrate`
+### Env / config – none
+### Notes       – **PMS scores change for everyone**: the base weights are 60 / 40 instead of 70 / 30 (Goal ahead) or 50 / 50, so every score, Variable Pay slab and appraisal figure is worked out again with the new weights. Restart the backend and the frontend after pulling
+
+---
+
+## 2026-12-02 — EPA Review: Summary tab, Update button, Team table with statuses
+Summary: EPA Review has three tabs. Summary shows only the quarter figures; My EPA Review is the full table with an Update button once the figures are there; Team EPA Review is one table of the team with Self review / Manager feedback / HR feedback marked Completed or Pending.
+### Frontend
+- `EpaReview.tsx`: new first tab **Summary** (Avg % Goals, Avg % Targets, PMS Score per quarter; **View** shows the comments and feedback, read only). **My EPA Review**: "Edit" is now **Update**, shown only when Goal %, Target % and PMS Score are all there (otherwise "Waiting for figures"). **Team EPA Review**: year and quarter filter, each person's figures, self comments, biggest achievement, biggest failure, then three Completed / Pending statuses; the feedback button opens once the self review is complete (all three self fields written). Clicking a name still opens that person's quarters
+- `EpaQuarterTable.tsx`: `canOpen` and `notReady` props (Appraisal and Variable Pay use it read only, unchanged)
+### Backend
+- `GET /epa/team/:year/:quarter` (one report for the whole team, not one per person); `PUT .../self` is refused (400) while the quarter's Goal %, Target % or PMS Score is missing
+### Database – none
+### Env / config – none
+### Notes       – the default tab is Summary. Self review counts as Completed when self comments, biggest achievement and biggest failure are all written. Restart the backend and the frontend after pulling
+
+---
+
+## 2026-12-02 — My Space home page; Target & Goals period; Admin gets My / Team / Company
+Summary: every person lands on My Space (own details, leave, calendar only). Target & Goals entries carry a period instead of a typed date, targets and goals share one form for everyone, and an Admin sees three views.
+### Frontend
+- New `peoplehub/views/home/MySpace.tsx` at `/hub/home`, first item of the menu; `homePath()` (sign-in, Switch User, logo, No access) returns it (Profile for a role without it). Greeting, birthday / work-anniversary / next-holiday note, profile card, leave balances, month calendar (holidays, own leave), coming up, own leave requests. No PMS or work figures
+- `TargetGoals.tsx` / `BulkEntryUpload.tsx`: Add target and Add goal are the same form (Target or Goal, Period, Expected, Achieved, Remarks / Comment, documents); no date picker; Expected is filled from the target value in Department Management when one is picked; Associate field and "Admins only" wording removed; bulk Excel has Period instead of Date (and no Associate for goals); "Sub departments" card removed; new Period column in the tables
+- Admin / Super Admin: My, Team (the people under them by the Hierarchy) and Company tabs in Target & Goals and in the PMS Dashboard
+### Backend
+- `GET /hrms/home` (own details, balances, leave requests, holidays; no module needed)
+- `/target-goals`: `POST /target` and `POST /goal` take `period` (DAILY, WEEKLY, MONTHLY, QUARTERLY, ANNUALLY), are dated the day they are saved and are always the signed-in person's own; `/goal` and `/goal/bulk` no longer Admin only; `/add-options` lists the person's own targets and goals; `/context` and `/report` accept `scope=team` (Admin only, ignored for others) and `viewer.admin`; rows carry `entryPeriod`
+- `access/hierarchy.ts`: `teamOfPerson()`; goals saved again with the same period on the same day replace the value (`form.service.ts`)
+### Database
+- `057_entry_period.sql`: `EntryPeriod` on `UserWorkData` and `UserGoalData` (undo: `down/057_entry_period.down.sql`). Run `npm run db:migrate`
+### Env / config – none
+### Notes       – old entries show Period "Daily". Restart the backend and the frontend after pulling
 
 ---
 

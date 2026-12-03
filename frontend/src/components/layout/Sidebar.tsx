@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import axios from "axios";
 import { showOnboarding } from "@/lib/onboarding";
-import { homePath, seesEverything } from "@/lib/permissions";
+import { homePath, isAdminUser, seesEverything } from "@/lib/permissions";
 import { appraisalApi, type Availability } from "@/components/appraisal/api";
 import { NAV as HUB_NAV, FLAT_NAV as HUB_FLAT, hubGroupAccess, hubPageAccess } from "@/peoplehub/nav";
 import {
@@ -55,11 +55,13 @@ interface MenuItem {
   children?: MenuItem[];
   onlyNewJoiners?: boolean;
   /** Appraisal pages appear only while there is something for this person (from /appraisal/availability) */
-  avail?: keyof Omit<Availability, "any">;
+  avail?: Exclude<keyof Availability, "any" | "canOverride">;
   /** Stays highlighted on its sub-pages, e.g. appraisal/team/12 */
   prefix?: boolean;
   /** People Hub: feature parked by the business (shown greyed out with a "Hold" tag) */
   hold?: boolean;
+  /** People Hub: a small heading in its section the page sits under (Marketing & Events → CSR → Mixers) */
+  group?: string;
 }
 
 export const MENU: MenuItem[] = [
@@ -71,7 +73,7 @@ export const MENU: MenuItem[] = [
     children: [
       { icon: LayoutDashboard, label: "Taskly", href: "dashboard", module: "dashboard" },
       { icon: TrendingUp, label: "Performance Management System", href: "pms/dashboard", module: "pms_dashboard" },
-      { icon: BarChart3, label: "Performance Overview", href: "dashboard/performance-report", module: "perf_report" },
+      { icon: BarChart3, label: "Performance Report", href: "dashboard/performance-report", module: "perf_report" },
     ],
   },
   {
@@ -93,13 +95,12 @@ export const MENU: MenuItem[] = [
     module: "appraisal",
     children: [
       { icon: Award, label: "My Appraisal", href: "appraisal", module: "appraisal", avail: "my" },
-      { icon: LayoutGrid, label: "Overview", href: "appraisal/overview", module: "appraisal", avail: "overview" },
       { icon: Building2, label: "Department Budgets", href: "appraisal/departments", module: "appraisal", avail: "departments", prefix: true },
       { icon: Wallet, label: "Budget Split", href: "appraisal/split", module: "appraisal", avail: "split" },
       { icon: UserCheck, label: "Team Allocation", href: "appraisal/allocation", module: "appraisal", avail: "allocation" },
       { icon: GitPullRequestArrow, label: "Change Requests", href: "appraisal/requests", module: "appraisal", avail: "requests" },
-      { icon: ShieldCheck, label: "HR Postponements", href: "appraisal/hr", module: "appraisal", avail: "hr" },
-      { icon: UserCog, label: "Appraisal Setup", href: "appraisal/setup", module: "appraisal", avail: "setup" },
+      { icon: ShieldCheck, label: "HR Postponements", href: "appraisal/hr", module: "appraisal", avail: "hr", group: "HR Interaction" },
+      { icon: UserCog, label: "Appraisal Setup", href: "appraisal/setup", module: "appraisal", avail: "setup", group: "HR Interaction" },
     ],
   },
   { icon: ClipboardList, label: "Daily Activity", href: "daily-activity", module: "dataentry" },
@@ -163,7 +164,7 @@ export const HUB_MENU: MenuItem[] = HUB_NAV.map((m) => ({
   label: m.title,
   href: m.children ? `hub:${m.title}` : norm(m.href!),
   module: m.children ? hubGroupAccess(m.title) : hubPageAccess(m.href!),
-  children: m.children?.filter((c) => !c.hidden).map((c) => ({ icon: m.icon, label: c.title, href: norm(c.href), module: hubPageAccess(c.href), hold: c.hold })),
+  children: m.children?.filter((c) => !c.hidden).map((c) => ({ icon: m.icon, label: c.title, href: norm(c.href), module: hubPageAccess(c.href), hold: c.hold, group: c.group })),
 }));
 
 // Pages reached from inside other pages, not from the menu
@@ -171,6 +172,11 @@ const EXTRA_PAGES: Record<string, { section: string; label: string }> = {
   "activity-log": { section: "Workspace", label: "Activity Log" },
   "hr-feedback": { section: "Support", label: "HR Feedback" },
   support: { section: "Support", label: "Support" },
+};
+
+// Pages that open from another page and have their own address
+const PREFIX_PAGES: Record<string, { section: string; label: string }> = {
+  "appraisal/person": { section: "Appraisal", label: "Employee appraisal" },
 };
 
 /** Section + title for the page at `pathname`, for the top bar */
@@ -182,7 +188,8 @@ export function pageMeta(pathname: string): { section: string; label: string } {
     if (child) return { section: item.label, label: child.label };
   }
   const hub = HUB_FLAT.find((i) => norm(i.href) === path);
-  if (hub) return { section: hub.module === hub.title ? "People Hub" : hub.module, label: hub.title };
+  if (hub) return { section: hub.module === hub.title ? "People Hub" : hub.group ? `${hub.module} / ${hub.group}` : hub.module, label: hub.title };
+  for (const [prefix, m] of Object.entries(PREFIX_PAGES)) if (path.startsWith(`${prefix}/`)) return m;
   return EXTRA_PAGES[path] ?? { section: "Taskly", label: "" };
 }
 
@@ -215,7 +222,8 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, toggleSidebar, current
 
   // Admin / Super Admin see every module in the menu, whether or not it applies to them (e.g. My Appraisal, team pages)
   const seesAll = seesEverything();
-  const hasAccess = (module: string, permission = "read") => seesAll || rolePermissions?.[module]?.includes(permission);
+  // PMS Weightage is for Executive Leaders (a Super Admin views it): an Admin does not get it
+  const hasAccess = (module: string, permission = "read") => (module === "hub_taskly_weightage" && isAdminUser() && authUserLD?.userType === "ADMIN" ? false : seesAll || rolePermissions?.[module]?.includes(permission));
 
   // Appraisal follows each person's cycle: ask the server what is open for them whenever they move to another page
   const [avail, setAvail] = useState<Availability | null>(null);
@@ -272,13 +280,13 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, toggleSidebar, current
   });
   // Parts of the existing app shown in the main menu instead of under Taskly (same pages, same access rules):
   //  - Appraisal, right below People Hub's PMS (order: PMS → Appraisal → Variable Pay → Growth & Rewards)
-  //  - Performance Overview (from Taskly → Dashboard), inside People Hub's PMS, for Admins only
+  //  - Performance Report (from Taskly → Dashboard), inside People Hub's PMS, for whoever has access to it
   //  - Admin, HR Experience and Support, at the end of the main menu
   const APPRAISAL = "appraisal-group";
   const PERF_REPORT = "dashboard/performance-report";
   const AT_END = ["admin", "hr-experience", "support"];
   const MOVED = [APPRAISAL, ...AT_END];
-  const perfReport = seesAll ? menu.flatMap((m) => m.children ?? []).find((c) => c.href === PERF_REPORT) : undefined;
+  const perfReport = menu.flatMap((m) => m.children ?? []).find((c) => c.href === PERF_REPORT);
   const tasklyMenu = !SHOW_TASKLY ? [] : menu
     .filter((item) => !MOVED.includes(item.href))
     .map((item) => (item.children ? { ...item, children: item.children.filter((c) => c.href !== PERF_REPORT) } : item))
@@ -329,10 +337,11 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, toggleSidebar, current
                 <ul className="overflow-hidden">
                   <li className="ml-[22px] mt-0.5 border-l border-white/10 pb-1">
                     <ul>
-                      {item.children.map((child) => {
+                      {item.children.map((child, ci) => {
                         const on = isActive(child.href) && open;
                         return (
                           <li key={child.label}>
+                            {child.group && child.group !== item.children![ci - 1]?.group && <p className="px-4 pb-1 pt-3 text-[10px] font-semibold uppercase tracking-eyebrow text-ink-500">{child.group}</p>}
                             <Link to={`/${child.href}`} onClick={() => { setExpanded(item.href); if (isOpen) toggleSidebar(); }} tabIndex={open ? 0 : -1}
                               aria-current={on ? "page" : undefined}
                               className={`relative -ml-px flex items-center border-l py-2 pl-4 pr-2 text-[12.5px] transition-colors focus-ring ${on ? "border-brand-600 font-medium text-white" : "border-transparent text-ink-400 hover:border-white/30 hover:text-white"

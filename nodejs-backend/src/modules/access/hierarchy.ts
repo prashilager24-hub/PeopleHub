@@ -134,6 +134,21 @@ export async function hierarchyTeamOf(viewerId: number, role: number): Promise<'
   const me = c.people.get(viewerId);
   if (!me) return new Set();
   if (me.level === 'admin') return 'all';
+  return teamBelow(c, viewerId);
+}
+
+/** The people who really work under this person, by the Hierarchy, even when they are an Admin (the "Team" view of an Admin) */
+export async function teamOfPerson(viewerId: number): Promise<Set<number>> {
+  return teamBelow(await load(), viewerId);
+}
+
+/** An Admin's "Team": the people under them when they really work as an EL (people report to them), else the whole company */
+export async function teamOrCompany(userId: number): Promise<'all' | Set<number>> {
+  const t = await teamOfPerson(userId);
+  return t.size ? t : 'all';
+}
+
+function teamBelow(c: Awaited<ReturnType<typeof load>>, viewerId: number): Set<number> {
   const below = new Map<number, number[]>();
   for (const p of c.people.values()) {
     if (!p.active || p.userId === viewerId) continue;

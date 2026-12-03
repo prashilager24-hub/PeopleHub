@@ -41,7 +41,7 @@ export function RolesTab({ catalog, roles, onChanged }: { catalog: ModuleDef[]; 
     return (
         <div className="flex flex-col gap-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
-                <p className="max-w-2xl text-sm text-ink-500 dark:text-ink-400">A role decides which modules people can open and what they can do there. Each role belongs to a user type (Super Admin, Admin, EL, FL, Manager, Lead, Associate, Intern); people are shown by their user type. Add exceptions for one person from their Access panel.</p>
+                <p className=" text-sm text-ink-500 dark:text-ink-400">A role decides which modules people can open and what they can do there. Each role belongs to a user type (Super Admin, Admin, EL, FL, Manager, Lead, Associate, Intern); people are shown by their user type. Add exceptions for one person from their Access panel.</p>
                 <Button color="primary" startContent={<Plus size={14} />} onPress={() => setEdit({ open: true, role: null })}>New role</Button>
             </div>
             <div className="overflow-x-auto border border-ink-200 bg-white dark:border-white/10 dark:bg-ink-900">
@@ -111,7 +111,7 @@ export function DepartmentsTab({ catalog, departments, onChanged }: { catalog: M
 
     return (
         <div className="flex flex-col gap-4">
-            <p className="max-w-2xl text-sm text-ink-500 dark:text-ink-400">Department access is added on top of each person's role, for everyone who belongs to or leads that department. Use it when a whole team needs a module their role does not include.</p>
+            <p className=" text-sm text-ink-500 dark:text-ink-400">Department access is added on top of each person's role, for everyone who belongs to or leads that department. Use it when a whole team needs a module their role does not include.</p>
             <div className="overflow-x-auto border border-ink-200 bg-white dark:border-white/10 dark:bg-ink-900">
                 <table className="w-full text-sm">
                     <thead><tr className="border-b border-ink-200 bg-ink-50 dark:border-white/10 dark:bg-white/5">{["Department", "People", "Extra access", ""].map((h) => <th key={h} className="px-4 py-3 text-left">{h}</th>)}</tr></thead>

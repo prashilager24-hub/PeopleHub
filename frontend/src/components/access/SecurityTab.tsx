@@ -38,7 +38,7 @@ export default function SecurityTab({ onChanged }: { onChanged: () => void }) {
 
             <section className="border border-ink-200 bg-white p-5 dark:border-white/10 dark:bg-ink-900">
                 <h2 className="text-sm font-bold uppercase tracking-wide text-ink-900 dark:text-white">Two-factor sign-in</h2>
-                <p className="mt-1 max-w-2xl text-sm text-ink-500 dark:text-ink-400">
+                <p className="mt-1 text-sm text-ink-500 dark:text-ink-400">
                     When on, a correct password is followed by a 6-digit code emailed to the person. The default below applies to everyone. You can still turn it on or off for one person from the Users tab (Access → Sign-in security).
                 </p>
                 {sec && <div className="mt-4"><Segmented label="Two-factor default" value={sec.twoFactorDefault} onChange={change} options={[{ key: "on", label: "On for everyone" }, { key: "off", label: "Off by default" }]} /></div>}

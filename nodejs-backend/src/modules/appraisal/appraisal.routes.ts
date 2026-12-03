@@ -12,6 +12,7 @@ import { periodOf, todayIST } from './appraisal.calc';
 import { pool } from '../../config/db';
 import { AppError } from '../../utils/AppError';
 import { effectivePrivileges } from '../access/access.service';
+import { levelOf } from '../access/hierarchy';
 import type { Action, Privileges } from '../access/catalog';
 
 const router = Router();
@@ -83,7 +84,8 @@ const Respond = z.discriminatedUnion('decision', [
 const finalDecision = z.object({ decision: z.enum(['APPROVED', 'REJECTED']), comment: text.optional() });
 const RequestDecision = z.object({ designation: finalDecision.optional(), team: finalDecision.optional() });
 const HrDecision = z.object({ status: z.enum(['APPROVED', 'RETURNED']), comment: text.optional() });
-const Person = z.object({ dateOfJoining: date.nullable(), level: z.enum(['ASSOCIATE', 'MANAGER', 'HEAD_EL']).nullable(), currentAnnualCtc: amount.nullable() });
+// Appraisal Setup: level, current CTC and the appraisal cycle (April or October); no joining date is asked
+const Person = z.object({ level: z.enum(['ASSOCIATE', 'MANAGER', 'HEAD_EL']).nullable(), currentAnnualCtc: amount.nullable(), appraisalCycle: z.enum(['APRIL', 'OCTOBER']).nullable() });
 const Period = z.object({ period: date.optional() });
 const BudgetBody = z.object({ amount, comment: z.string().trim().min(1, 'Write why this budget is given').max(4000) });
 const BudgetResponse = z.object({ accept: z.boolean(), comment: text.optional(), amount: amount.nullable().optional() });
@@ -105,6 +107,15 @@ const Forward = z.object({ comment: text.optional(), recommend: z.boolean() });
 const People = z.object({ rows: z.array(Person.extend({ userId: z.number().int().positive() })).min(1).max(5000) });
 
 // ── Routes ────────────────────────────────────────────────────────────────────────────────────────
+
+// "Variable pay override" (a custom % or amount instead of the level's) is for an EL or an Admin only; nobody else may send one
+router.use((req, _res, next) => {
+  if (req.method === 'GET' || !req.body || typeof req.body !== 'object') { next(); return; }
+  const b = req.body as { expectedVariable?: unknown; targetVariable?: unknown; variable?: unknown; own?: { variable?: unknown } | null; direct?: { variable?: unknown }[]; items?: { variable?: unknown }[] };
+  const sent = [b.expectedVariable, b.targetVariable, b.variable, b.own?.variable, ...(b.direct ?? []).map((d) => d.variable), ...(b.items ?? []).map((i) => i.variable)].some(Boolean);
+  if (sent && !['admin', 'el'].includes(levelOf(roleOf(req)))) { next(AppError.forbidden('Only an EL or an Admin can set a custom variable pay')); return; }
+  next();
+});
 
 // Department, A1 / A2, level and CTC edits reach the appraisals nobody has decided yet before anyone reads or acts on them
 const SYNCED = ['/availability', '/overview', '/departments', '/departments/:departmentId/:period', '/departments/:departmentId/:period/budget', '/split', '/split/:departmentId/:period', '/split/:departmentId/:period/budget-response',

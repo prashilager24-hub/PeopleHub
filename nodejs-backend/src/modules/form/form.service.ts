@@ -26,6 +26,8 @@ export interface WorkEntryInput {
   isHalfDayLeave?: boolean | null;
   leaveType?: string | null;
   taskMeta?: number[] | null;
+  /** Target & Goals: what period the figure covers (Daily … Annually) */
+  entryPeriod?: string | null;
 }
 
 export interface GoalEntryInput {
@@ -39,6 +41,8 @@ export interface GoalEntryInput {
   goalType?: string | null;
   comment?: string | null;
   metaData?: Record<string, unknown>[] | null;
+  /** Target & Goals: what period the figure covers (Daily … Annually) */
+  entryPeriod?: string | null;
 }
 
 export interface WorkAndGoalInput {
@@ -98,17 +102,17 @@ export async function bulkCreateUserWorkData(entries: WorkEntryInput[]) {
     const [r] = await pool.execute<mysql.ResultSetHeader>(
       `INSERT INTO UserWorkData
          (TaskID, UserID, WorkDate, AllocatedTime, TimeTakenToWork, AchivedUnits, Units, IsForTarget,
-          LeaveType, DepartmentID, Remarks, TaskMeta, CreatedAt, UpdatedAt)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())`,
+          LeaveType, DepartmentID, Remarks, TaskMeta, EntryPeriod, CreatedAt, UpdatedAt)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())`,
       fullDay
         ? [null, e.userID ?? null, e.workDate ?? null, 0, 0, 0, 0, 0, 'FULL_DAY',
-           e.departmentID ?? null, e.remarks ?? null, e.taskMeta ? JSON.stringify(e.taskMeta) : null]
+           e.departmentID ?? null, e.remarks ?? null, e.taskMeta ? JSON.stringify(e.taskMeta) : null, null]
         : [
             // taskID 0 means "this row is a target" — Java stored targetID in the TaskID column
             e.taskID === 0 ? e.targetID ?? null : e.taskID ?? null,
             e.userID ?? null, e.workDate ?? null, e.totalTimePerSetup ?? 0, e.timeTakenToWork ?? 0,
             e.achivedUnits ?? 0, e.units ?? null, e.isForTarget == null ? null : e.isForTarget ? 1 : 0, leaveType,
-            e.departmentID ?? null, e.remarks ?? null, e.taskMeta ? JSON.stringify(e.taskMeta) : null,
+            e.departmentID ?? null, e.remarks ?? null, e.taskMeta ? JSON.stringify(e.taskMeta) : null, e.entryPeriod ?? null,
           ],
     );
     created.push(r.insertId);
@@ -122,8 +126,8 @@ export async function bulkUpsertUserGoalData(goals: GoalEntryInput[]) {
     if (g.departmentID == null || g.departmentID === 18) continue;
     const metaData = g.metaData?.length ? JSON.stringify(g.metaData) : undefined;
     const [existing] = await pool.query<mysql.RowDataPacket[]>(
-      'SELECT UserGoalDataID FROM UserGoalData WHERE WorkDate = ? AND UserID = ? AND GoalID = ? AND GoalType IS NULL LIMIT 1',
-      [g.workDate, g.userID, g.goalID],
+      'SELECT UserGoalDataID FROM UserGoalData WHERE WorkDate = ? AND UserID = ? AND GoalID = ? AND GoalType IS NULL AND (EntryPeriod <=> ?) LIMIT 1',
+      [g.workDate, g.userID, g.goalID, g.entryPeriod ?? null],
     );
     if (existing.length) {
       await pool.execute(
@@ -135,10 +139,10 @@ export async function bulkUpsertUserGoalData(goals: GoalEntryInput[]) {
       );
     } else {
       await pool.execute(
-        `INSERT INTO UserGoalData (WorkDate, UserID, DepartmentID, GoalID, FixedGoal, AchievedGoal, Comment, metadata)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO UserGoalData (WorkDate, UserID, DepartmentID, GoalID, FixedGoal, AchievedGoal, Comment, metadata, EntryPeriod)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [g.workDate ?? null, g.userID ?? null, g.departmentID, g.goalID ?? null, g.fixedGoal ?? null,
-         g.achievedGoal ?? null, g.comment ?? null, metaData ?? null],
+         g.achievedGoal ?? null, g.comment ?? null, metaData ?? null, g.entryPeriod ?? null],
       );
     }
   }

@@ -1,6 +1,7 @@
-import { Router } from 'express';
+import express, { Router } from 'express';
 import { authenticate } from '../../middlewares/auth';
 import { AppError } from '../../utils/AppError';
+import { can } from '../access/access.service';
 import * as svc from './profile.service';
 
 const router = Router();
@@ -23,6 +24,18 @@ router.get(['/activity', '/:userId/activity'], async (req, res, next) => {
     await svc.assertCanView(me, id);
     res.json(await svc.getActivity(id, Number(req.query['days'] ?? 90)));
   } catch (e) { next(e); }
+});
+
+// Profile photo: raw JPEG / PNG / WebP body. Your own, or (Access Management → update) anyone's, e.g. when adding a user.
+const image = express.raw({ type: ['image/jpeg', 'image/png', 'image/webp'], limit: '3mb' });
+async function mayChange(me: number, id: number) {
+  if (me !== id && !(await can(me, 'accessmgmt', 'update'))) throw AppError.forbidden('You can change only your own photo.');
+}
+router.post(['/photo', '/:userId/photo'], image, async (req, res, next) => {
+  try { const { me, id } = target(req); await mayChange(me, id); res.json({ status: true, response: { photo: await svc.savePhoto(id, req.body) } }); } catch (e) { next(e); }
+});
+router.delete(['/photo', '/:userId/photo'], async (req, res, next) => {
+  try { const { me, id } = target(req); await mayChange(me, id); await svc.removePhoto(id); res.json({ status: true, response: { photo: null } }); } catch (e) { next(e); }
 });
 
 // GET /profile  and  /profile/:userId

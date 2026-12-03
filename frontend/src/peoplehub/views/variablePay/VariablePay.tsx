@@ -4,7 +4,8 @@ import { AlertTriangle, Award, Check, CheckCircle2, ChevronDown, CornerUpLeft, F
 import {
   addToast, Button, Card, Checkbox, Chip, Input, Modal, ModalBody, ModalContent, ModalFooter, ModalHeader, Select, SelectItem, Spinner, Tab, Tabs, Textarea,
 } from "@/components/ui";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
+import { useCrumbs } from "@/components/layout/crumbs";
 import { hasModuleAccess } from "@/lib/permissions";
 import { hubPageAccess } from "@/peoplehub/nav";
 import { EpaQuarterTable, type EpaRow } from "@/components/pms/EpaQuarterTable";
@@ -27,7 +28,7 @@ interface Req {
   note: string; status: Status; submittedAt: string; paidOn: string | null; history: Review[];
 }
 interface Quote { goalPct: number | null; targetPct: number | null; goalWeight: number; score: number | null; goalEntries: number; targetEntries: number; slabPct: number; targetAmount: number | null; computedAmount: number | null }
-interface Elig { eligible: boolean; reasons: string[]; short: string; minScore: number; gap: number | null }
+interface Elig { eligible: boolean; setUp: boolean; reasons: string[]; short: string; minScore: number; gap: number | null }
 interface Slab { from: number; to: number | null; payout: number | null; cap?: number }
 interface Period { key: string; label: string; start: string; end: string; cycle: string }
 
@@ -52,13 +53,14 @@ const STATUS: Record<Status | "NOT_APPEALED", { label: string; color: "default" 
 };
 const StatusChip = ({ s }: { s: Status | "NOT_APPEALED" }) => <Chip size="sm" variant="flat" color={STATUS[s].color}>{STATUS[s].label}</Chip>;
 
-function Header({ title, sub, children }: { title: string; sub: React.ReactNode; children?: React.ReactNode }) {
+function Header({ title, sub, who, children }: { title: string; sub: React.ReactNode; who?: string; children?: React.ReactNode }) {
   return (
     <div className="flex flex-wrap items-end justify-between gap-3">
       <div>
         <p className="eyebrow">Variable Pay</p>
         <h1 className="text-2xl font-extrabold tracking-tight text-ink-900 dark:text-white">{title}</h1>
-        <p className="mt-1 max-w-3xl text-sm text-ink-500">{sub}</p>
+        <p className="mt-1 text-sm text-ink-500">{sub}</p>
+        {who && <p className="eyebrow mt-2">For: {who}</p>}
       </div>
       {children}
     </div>
@@ -144,7 +146,7 @@ interface Mine {
   requests: Req[];
 }
 interface QuarterCalc { quarter: string; year: number; start: string; end: string; goalPct: number | null; targetPct: number | null; score: number | null; goalEntries: number; targetEntries: number }
-interface Detail { period: Period; quarters: QuarterCalc[]; epa: EpaRow[] }
+interface Detail { period: Period; quarters: QuarterCalc[]; epa: EpaRow[]; epaTotal?: { goalPct: number | null; targetPct: number | null; score: number | null } | null }
 type Calc = { goalPct: number | null; targetPct: number | null; score: number | null; slabPct: number; targetAmount: number | null; computedAmount: number | null };
 
 const shortLabel = (label: string) => label.split(" (")[0]!;
@@ -180,6 +182,33 @@ function TopScore({ score, slabPct, half }: { score: number | null; slabPct: num
   );
 }
 
+/** Shown right after appealing: what was appealed and what it pays, in a friendly way; at 120% or more, the way to Performance Bonus too */
+function AppealedModal({ info, approver, onClose }: { info: { score: number | null; slabPct: number; amount: number | null; half: string } | null; approver: string | null; onClose: () => void }) {
+  const navigate = useNavigate();
+  const first = (() => { try { return String(JSON.parse(localStorage.getItem("authUserLD") || "{}").name ?? "").trim().split(/\s+/)[0] ?? ""; } catch { return ""; } })();
+  if (!info) return null;
+  const full = info.slabPct >= 100, bonus = (info.score ?? 0) > BONUS_ABOVE && hasModuleAccess(hubPageAccess(BONUS_PAGE));
+  return (
+    <Modal isOpen onOpenChange={(o) => { if (!o) onClose(); }} size="lg">
+      <ModalContent>
+        <ModalBody className="items-center gap-3 px-8 py-8 text-center">
+          <span className="flex h-16 w-16 items-center justify-center bg-brand-50 text-brand-600 dark:bg-brand-600/10">{full ? <PartyPopper size={32} /> : <CheckCircle2 size={32} />}</span>
+          <h2 className="text-2xl font-extrabold text-ink-900 dark:text-white">{full ? `Congratulations${first ? `, ${first}` : ""}!` : `Your appeal is in${first ? `, ${first}` : ""}`}</h2>
+          <p className="text-sm leading-relaxed text-ink-700 dark:text-ink-200">
+            You have appealed your variable pay for <b>{info.half}</b>. {info.score != null && <>Your PMS score is <b>{pct(info.score)}</b>, so </>}you are getting <b>{info.slabPct}%</b> of your variable pay{info.amount != null && <>: <b>{inr(info.amount)}</b></>}.
+          </p>
+          <p className="text-sm text-ink-500">{full ? "Outstanding work. That is the full variable pay for the half year." : "Every point you add to your score brings you closer to the full 100%."} It is with {approver ?? "the Finance Head"} now, and we will let you know as soon as it moves.</p>
+          {bonus && <p className="border border-brand-500/30 bg-brand-50/60 p-3 text-sm text-ink-700 dark:bg-brand-500/10 dark:text-ink-200">Your score is above {BONUS_ABOVE}%, so you can also apply for a <b>Performance Bonus</b>.</p>}
+        </ModalBody>
+        <ModalFooter className="justify-center gap-3 pb-6">
+          {bonus && <Button color="primary" variant="flat" startContent={<Award size={15} />} onPress={() => { onClose(); navigate(`${BONUS_PAGE}?${new URLSearchParams({ action: "apply", period: info.half, score: pct(info.score) })}`); }}>Apply for Performance Bonus</Button>}
+          <Button color="primary" onPress={onClose}>Done</Button>
+        </ModalFooter>
+      </ModalContent>
+    </Modal>
+  );
+}
+
 /** The slab a score falls in (same rule as the server) */
 const slabOf = (score: number | null, list: Slab[]) => (score == null ? null : list.find((s) => score >= s.from && (s.to == null || score < s.to)) ?? null);
 const slabPay = (s: Slab) => (s.payout == null ? `at the score, up to ${s.cap ?? 120}%` : `${s.payout}%`);
@@ -202,14 +231,14 @@ function CalcCard({ label, quarters, calc, slabs, children }: { label: string; q
           {quarters == null && <tr><td colSpan={4} className="px-3 py-3 text-center"><Spinner size="sm" /></td></tr>}
           {quarters?.map((q) => (
             <tr key={`${q.quarter}${q.year}`} className="border-t border-ink-100 dark:border-white/5">
-              <td className="px-3 py-2 font-semibold text-ink-700 dark:text-ink-200">{q.quarter} {q.year}</td>
+              <td className="px-3 py-2 font-semibold text-ink-700 dark:text-ink-200">{q.quarter} {q.year}<span className="block text-[11px] font-normal text-ink-500">{MON[Number(q.start.slice(5, 7)) - 1]} – {MON[Number(q.end.slice(5, 7)) - 1]}</span></td>
               <td className="px-3 py-2 text-right tabular-nums">{pct(q.goalPct)}</td>
               <td className="px-3 py-2 text-right tabular-nums">{pct(q.targetPct)}</td>
               <td className="px-3 py-2 text-right tabular-nums">{pct(q.score)}</td>
             </tr>
           ))}
           <tr className="border-t border-ink-200 bg-ink-50 font-bold text-ink-900 dark:border-white/10 dark:bg-ink-800 dark:text-white">
-            <td className="px-3 py-2">Half year</td>
+            <td className="px-3 py-2">Half year{quarters && quarters.length > 0 && <span className="block text-[11px] font-normal text-ink-500">{MON[Number(quarters[0]!.start.slice(5, 7)) - 1]} – {MON[Number(quarters[quarters.length - 1]!.end.slice(5, 7)) - 1]}</span>}</td>
             <td className="px-3 py-2 text-right tabular-nums">{pct(calc.goalPct)}</td>
             <td className="px-3 py-2 text-right tabular-nums">{pct(calc.targetPct)}</td>
             <td className="px-3 py-2 text-right tabular-nums text-brand-700 dark:text-brand-300">{pct(calc.score)}</td>
@@ -252,7 +281,12 @@ function CalcCard({ label, quarters, calc, slabs, children }: { label: string; q
 type VpTab = "goals" | "calc" | "status";
 export function MyVariablePay() {
   const { d, loading, error, load } = useLoad<Mine>(`${BASE}/me`);
-  const [showForm, setShowForm] = useState(false);
+  // "Appeal for Variable Pay" opens the half year as a page of its own (?open=1), reached again from the breadcrumbs
+  const [sp, setSp] = useSearchParams();
+  const showForm = sp.get("open") === "1";
+  const setShowForm = (v: boolean) => setSp((x) => { const n = new URLSearchParams(x); if (v) n.set("open", "1"); else n.delete("open"); return n; });
+  useCrumbs(showForm ? [{ label: "Appeal Variable Pay" }] : []);
+  const [thanks, setThanks] = useState<{ score: number | null; slabPct: number; amount: number | null; half: string } | null>(null);
   const [tab, setTab] = useState<VpTab>("goals");
   const [policy, setPolicy] = useState(false);
   const [note, setNote] = useState("");
@@ -272,7 +306,7 @@ export function MyVariablePay() {
     if (!p) return;
     setSending(true);
     axios.post(`${BASE}/me/send`, { periodKey: p.key, note: note.trim() || null })
-      .then(() => { addToast({ title: "Your variable pay appeal is submitted", description: `It is with ${d?.approver.name ?? "the Finance Head"} now.`, color: "success" }); setNote(""); setTab("status"); load(); })
+      .then(() => { setThanks({ score: p.quote?.score ?? null, slabPct: p.quote?.slabPct ?? 0, amount: p.quote?.computedAmount ?? null, half: shortLabel(p.label) }); setNote(""); setTab("status"); load(); })
       .catch((e) => addToast({ title: "Could not submit", description: errText(e, "Please try again."), color: "danger" }))
       .finally(() => setSending(false));
   };
@@ -312,7 +346,7 @@ export function MyVariablePay() {
 
   return (
     <section className="flex flex-col gap-6">
-      <Header title="My Variable Pay" sub="Your half-yearly variable pay: appeal for it, then see where it stands." />
+      <Header who="Everyone, for their own variable pay" title="My Variable Pay" sub="Your half-yearly variable pay: appeal for it, then see where it stands." />
       <Card className="p-0">
         <div className={showForm ? "flex flex-wrap items-center justify-between gap-4 p-5" : "flex flex-col items-center gap-5 px-4 py-12 text-center"}>
           <div className={showForm ? "flex items-center gap-4" : "flex flex-col items-center gap-5"}>
@@ -322,7 +356,7 @@ export function MyVariablePay() {
               <p className="text-sm text-ink-500 dark:text-ink-400">{text}</p>
             </div>
           </div>
-          {showForm ? <Button size="lg" variant="bordered" onPress={() => setShowForm(false)}>Hide variable pay</Button> : action}
+          {showForm ? null : action}
         </div>
       </Card>
 
@@ -334,7 +368,7 @@ export function MyVariablePay() {
                 <Tab key="goals" title="Goals and targets by quarter">
                   <div className="flex flex-col gap-6 pb-5 pt-3">
                     <p className="max-w-[72ch] text-sm text-ink-500 dark:text-ink-400">{p.label}. From EPA Review (PMS menu): each quarter's Goal %, Target % and PMS Score, your comments, biggest achievement and biggest failure, and the manager and HR feedback. To change your comments, use EPA Review.</p>
-                    {!detail ? <Spinner /> : <EpaQuarterTable rows={detail.epa ?? []} empty="No quarters in this half year." />}
+                    {!detail ? <Spinner /> : <EpaQuarterTable rows={detail.epa ?? []} total={detail.epaTotal} empty="No quarters in this half year." />}
                     <div className="flex justify-end border-t border-ink-200 pt-4 dark:border-white/10">
                       <Button color="primary" onPress={() => setTab("calc")}>Next: Variable pay calculation</Button>
                     </div>
@@ -366,8 +400,8 @@ export function MyVariablePay() {
                               <p className="mt-1 text-xs text-ink-500">PMS score {pct(calc.score)} → {calc.slabPct}% of {inr(calc.targetAmount)}</p>
                             </div>
                             <Textarea label="Note for the Finance Head (optional)" size="sm" minRows={2} value={note} onValueChange={setNote} />
-                            <Button size="lg" color="primary" startContent={<Send size={15} />} isLoading={sending} onPress={send}>{r ? "Apply again" : "Apply for Variable Pay"}</Button>
-                            <p className="text-[11px] text-ink-500">Goes straight to {approver}.</p>
+                            <Button size="lg" color="primary" startContent={<Send size={15} />} isLoading={sending} isDisabled={p.eligibility?.setUp === false} onPress={send}>{r ? "Apply again" : "Apply for Variable Pay"}</Button>
+                            <p className={`text-[11px] ${p.eligibility?.setUp === false ? "font-semibold text-amber-600" : "text-ink-500"}`}>{p.eligibility?.setUp === false ? "Your PMS score qualifies, but your variable pay amount is not set up yet. HR adds your CTC in Appraisal Setup, then you can appeal." : `Goes straight to ${approver}.`}</p>
                           </>
                         ) : (
                           <>
@@ -415,6 +449,7 @@ export function MyVariablePay() {
         </Card>
       )}
       <PolicyModal open={policy} onClose={() => setPolicy(false)} />
+      <AppealedModal info={thanks} approver={d.approver.name} onClose={() => setThanks(null)} />
     </section>
   );
 }
@@ -458,7 +493,7 @@ export function TeamVariablePay() {
   const count = (s: string) => (d?.people ?? []).filter((p) => p.lastStatus === s).length;
   return (
     <section className="flex flex-col gap-5">
-      <Header title="Team Variable Pay" sub="Where your team's variable pay stands. Appeals go straight to the Finance Head; you see the status only." />
+      <Header who="Managers and ELs (status of their team, read only)" title="Team Variable Pay" sub="Where your team's variable pay stands. Appeals go straight to the Finance Head; you see the status only." />
       {loading && !d && <Spinner />}
       {error && <p className="text-sm text-rose-600">{error}</p>}
       {d && !d.people.length && <Card className="p-10 text-center text-sm text-ink-500">Nobody is below you in the Hierarchy (Access Management → Hierarchy), so there is no team variable pay to show.</Card>}
@@ -583,7 +618,7 @@ export function FinanceVariablePay() {
 
   return (
     <section className="flex flex-col gap-5">
-      <Header title="Variable Pay Overview" sub="Every employee's variable pay: appealed, approved and paid, by year or quarter. Approve appeals (changing an amount needs a reason), send one back to the employee, and mark them paid.">
+      <Header who="the Finance Head (and Admins)" title="Variable Pay Overview" sub="Every employee's variable pay: appealed, approved and paid, by year or quarter. Approve appeals (changing an amount needs a reason), send one back to the employee, and mark them paid.">
         <Button variant="bordered" startContent={<FileText size={15} />} onPress={() => setPolicyOpen(true)}>Variable Pay Policy</Button>
       </Header>
       <PolicyModal open={policyOpen} onClose={() => setPolicyOpen(false)} />
@@ -642,8 +677,8 @@ export function FinanceVariablePay() {
           <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
             <Stat label="Calculated payout (all eligible)" value={inr(everyone.filter((p) => p.eligible).reduce((a, p) => a + (p.expected ?? 0), 0))} hint={`${everyone.filter((p) => p.eligible).length} eligible employees, before any appeal`} icon={CheckCircle2} />
             <Stat label="Eligible, not appealed yet" value={inr(everyone.filter((p) => p.eligible && p.lastStatus === "NOT_APPEALED").reduce((a, p) => a + (p.expected ?? 0), 0))} hint={`${everyone.filter((p) => p.eligible && p.lastStatus === "NOT_APPEALED").length} still to appeal`} icon={Send} />
-            <Stat label="Not eligible" value={String(everyone.filter((p) => !p.eligible && p.setUp).length)} hint="score below the minimum or no entries" icon={XCircle} />
-            <Stat label="Not set up" value={String(everyone.filter((p) => !p.setUp).length)} hint="no CTC: HR adds it" icon={AlertTriangle} />
+            <Stat label="Not eligible" value={String(everyone.filter((p) => !p.eligible).length)} hint="score below the minimum or no entries" icon={XCircle} />
+            <Stat label="Not set up" value={String(everyone.filter((p) => !p.setUp).length)} hint="no CTC: eligible people here cannot appeal until HR adds it" icon={AlertTriangle} />
           </div>
 
           <Tabs aria-label="Show" selectedKey={tab} onSelectionChange={(k) => { setTab(String(k)); setTabChosen(true); }}>
@@ -684,7 +719,7 @@ export function FinanceVariablePay() {
                     <div className="overflow-x-auto border border-ink-200 dark:border-white/10">
                       <table className="w-full text-sm">
                         <thead className="bg-ink-50 dark:bg-ink-800"><tr className="text-left">
-                          {["", "Employee", "Period", "PMS score", "Payout %", "Target", "Appealed", "Approved", "Status"].map((h, i) => <th key={i} className="whitespace-nowrap px-3 py-2.5">{h}</th>)}
+                          {["", "Employee", "Period", "PMS score", "Payout %", "Appealed", "Approved", "Status"].map((h, i) => <th key={i} className="whitespace-nowrap px-3 py-2.5">{h}</th>)}
                         </tr></thead>
                         <tbody>
                           {list.map((r) => (
@@ -694,7 +729,6 @@ export function FinanceVariablePay() {
                               <td className="px-3 py-2" title={r.periodLabel}>{shortLabel(r.periodLabel)}</td>
                               <td className="px-3 py-2 tabular-nums">{pct(r.score)}</td>
                               <td className="px-3 py-2 tabular-nums">{r.slabPct}%</td>
-                              <td className="px-3 py-2 tabular-nums">{inr(r.targetAmount)}</td>
                               <td className="px-3 py-2 tabular-nums">{inr(r.computedAmount)}</td>
                               <td className="px-3 py-2">
                                 {r.status === "WITH_FINANCE"
@@ -724,9 +758,9 @@ export function FinanceVariablePay() {
               </div>
               <div className="overflow-x-auto border border-ink-200 bg-white dark:border-white/10 dark:bg-ink-900">
                 <table className="w-full text-sm">
-                  <thead className="bg-ink-50 dark:bg-ink-800"><tr className="text-left">{["Employee", "Cycle · last period", "Goal %", "Target %", "PMS score", "Payout %", "Target", "Expected", "Eligible", "Status", "Appealed", "Paid"].map((h) => <th key={h} className="whitespace-nowrap px-3 py-2.5">{h}</th>)}</tr></thead>
+                  <thead className="bg-ink-50 dark:bg-ink-800"><tr className="text-left">{["Employee", "Cycle · last period", "Goal %", "Target %", "PMS score", "Payout %", "Eligible", "Status", "Appealed", "Paid"].map((h) => <th key={h} className="whitespace-nowrap px-3 py-2.5">{h}</th>)}</tr></thead>
                   <tbody>
-                    {everyone.filter((p) => eligF === "all" || (eligF === "eligible" && p.eligible) || (eligF === "waiting" && p.eligible && p.lastStatus === "NOT_APPEALED") || (eligF === "not" && !p.eligible && p.setUp) || (eligF === "setup" && !p.setUp)).map((p) => {
+                    {everyone.filter((p) => eligF === "all" || (eligF === "eligible" && p.eligible) || (eligF === "waiting" && p.eligible && p.lastStatus === "NOT_APPEALED") || (eligF === "not" && !p.eligible) || (eligF === "setup" && !p.setUp)).map((p) => {
                       const mine = (d.requests ?? []).filter((r) => r.userId === p.userId);
                       return (
                         <tr key={p.userId} className="border-t border-ink-100 align-top dark:border-white/5">
@@ -736,9 +770,9 @@ export function FinanceVariablePay() {
                           <td className="px-3 py-2 tabular-nums">{pct(p.targetPct)}</td>
                           <td className="px-3 py-2 font-semibold tabular-nums">{pct(p.score)}</td>
                           <td className="px-3 py-2 tabular-nums">{p.slabPct}%</td>
-                          <td className="px-3 py-2 tabular-nums">{inr(p.targetAmount)}</td>
-                          <td className="px-3 py-2 font-semibold tabular-nums">{inr(p.expected)}</td>
-                          <td className="px-3 py-2">{p.eligible ? <Chip size="sm" variant="flat" color="success">Eligible</Chip> : <span title={p.reasons.join(" ")}><Chip size="sm" variant="flat" color={p.setUp ? "danger" : "warning"}>{p.setUp ? "Not eligible" : "Not set up"}</Chip><p className="mt-1 max-w-[220px] text-[11px] text-ink-500">{p.reasons[p.setUp ? 0 : 0]}</p></span>}</td>
+                          <td className="px-3 py-2">{p.eligible
+                            ? <span><Chip size="sm" variant="flat" color="success">Eligible</Chip>{!p.setUp && <p className="mt-1 max-w-[220px] text-[11px] text-amber-600">Amount not set: HR adds the CTC before it can be appealed.</p>}</span>
+                            : <span title={p.reasons.join(" ")}><Chip size="sm" variant="flat" color="danger">Not eligible</Chip><p className="mt-1 max-w-[220px] text-[11px] text-ink-500">{p.reasons[0]}</p></span>}</td>
                           <td className="px-3 py-2"><StatusChip s={p.lastStatus} /></td>
                           <td className="px-3 py-2 tabular-nums">{inr(mine.reduce((a, r) => a + r.computedAmount, 0))}</td>
                           <td className="px-3 py-2 font-semibold tabular-nums">{inr(mine.filter((r) => r.status === "PAID").reduce((a, r) => a + (r.finalAmount ?? 0), 0))}</td>
@@ -831,7 +865,7 @@ export function PolicyModal({ open, onClose }: { open: boolean; onClose: () => v
               <p>Your yearly variable pay is your annual CTC × the variable % for your level: {Object.entries(d.levels).map(([k, v]) => `${LEVEL_NAME[k] ?? k} ${v}%`).join(", ")}. Half of it is for each half year. HR can set a different amount for a person.</p>
 
               <H n={4}>Your PMS score</H>
-              <p>The same score as your PMS Dashboard. Goal % and Target % average each goal and target first, so every one counts the same. The score is Goal %<sup>w</sup> × Target %<sup>1−w</sup>, where w is 70% when Goal % is ahead of Target %, otherwise 50%. Each side counts as at least 5% and at most 150%.</p>
+              <p>The same score as your PMS Dashboard. Goal % and Target % average each goal and target first, so every one counts the same. The score is Goal %<sup>w</sup> × Target %<sup>1−w</sup>, where w is the Goal weight: 60% for everyone unless your manager has set another for the quarter (Target &amp; Goals, Weightage). Each side counts as at least 5% and at most 150%.</p>
 
               <H n={5}>Payout slabs</H>
               <table className="w-full border border-ink-300 text-xs">
@@ -916,7 +950,7 @@ export function VariablePayEligibility() {
   const levelName: Record<string, string> = { ASSOCIATE: "Associate", MANAGER: "Manager", HEAD_EL: "Head / EL" };
   return (
     <section className="flex flex-col gap-5">
-      <Header title="Eligibility" sub="Each person's target variable, paid in two halves a year. It comes from their CTC and level (Appraisal Setup); set an annual amount here to use a different one." />
+      <Header who="HR and Admins" title="Eligibility" sub="Each person's target variable, paid in two halves a year. It comes from their CTC and level (Appraisal Setup); set an annual amount here to use a different one." />
       {loading && !d && <Spinner />}
       {error && <p className="text-sm text-rose-600">{error}</p>}
       {d && (

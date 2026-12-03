@@ -6,9 +6,10 @@ import { Hourglass, Send, Undo2 } from "lucide-react";
 
 import { Panel, SummaryBar } from "@/components/layout/Page";
 import { Button, Chip, Textarea, addToast } from "@/components/ui";
-import { appraisalApi, errorText, type FlShare, type FlWaiting } from "./api";
+import { appraisalApi, errorText, type FlShare, type FlWaiting, type Round } from "./api";
 import { LEVEL_LABEL, SHARE_COLOR, SHARE_LABEL, STATUS_LABEL, day, inr, periodLabel } from "./format";
-import { Banner, BudgetBar, HikeCell, HikeField, SplitTable, TextBox, ownFrom, ownInvalid, ownToSend, type OwnVariable } from "./parts";
+import { RoundPicker } from "./RoundPicker";
+import { RoundChip, Banner, BudgetBar, HikeCell, HikeField, SplitTable, TextBox, ownFrom, ownInvalid, ownToSend, type OwnVariable } from "./parts";
 
 const th = "px-4 py-2.5 text-left";
 /** People whose hike is already out (accepted, or on offer) are not decided again */
@@ -126,31 +127,65 @@ function ShareCard({ s, onDone }: { s: FlShare; onDone: () => void }) {
 // Team allocation (FL): the share the EL gave, turned into a hike for each team member and the FL's own, sent to the EL.
 export default function Allocation() {
     const admin = seesEverything();
-    const [data, setData] = useState<{ shares: FlShare[]; waiting: FlWaiting[] } | null>(null);
+    const [data, setData] = useState<{ shares: FlShare[]; waiting: FlWaiting[]; rounds: Round[] } | null>(null);
     const [pick, setPick] = useState(0);
     const load = useCallback(async () => {
-        try { setData(await appraisalApi.allocation()); }
-        catch (e) { addToast({ title: "Could not load your team budget", description: errorText(e), color: "danger" }); setData({ shares: [], waiting: [] }); }
-    }, []);
+        try {
+            const [a, rounds] = await Promise.all([appraisalApi.allocation(), admin ? appraisalApi.split().catch(() => [] as Round[]) : Promise.resolve([] as Round[])]);
+            setData({ ...a, rounds });
+        }
+        catch (e) { addToast({ title: "Could not load your team budget", description: errorText(e), color: "danger" }); setData({ shares: [], waiting: [], rounds: [] }); }
+    }, [admin]);
     useEffect(() => { load(); }, [load]);
     if (!data) return <div className="flex justify-center py-20"><Spinner /></div>;
-    const s = data.shares[pick];
+    // a leader's share to allocate, or a leader whose team is still appealing; for an Admin also every department of the
+    // cycle that has no Functional Leader team, so every department can be picked
+    const have = new Set([...data.shares.map((x) => `${x.department}|${x.period}`), ...data.waiting.map((x) => `${x.department}|${x.period}`)]);
+    const entries = [
+        ...data.shares.map((share) => ({ share, wait: null as FlWaiting | null, none: null as Round | null })),
+        ...data.waiting.map((wait) => ({ share: null as FlShare | null, wait, none: null as Round | null })),
+        ...data.rounds.filter((r) => !have.has(`${r.department}|${r.period}`)).map((none) => ({ share: null as FlShare | null, wait: null as FlWaiting | null, none })),
+    ];
+    const items = entries.map((e) => (e.share
+        ? { department: e.share.department, period: e.share.period, leader: e.share.share.name }
+        : e.wait ? { department: e.wait.department, period: e.wait.period, leader: e.wait.fl?.name } : { department: e.none!.department, period: e.none!.period }));
+    const cur = entries[Math.min(pick, entries.length - 1)];
+    const w = cur?.wait;
 
     return (
         <div className="flex flex-col gap-6">
-            {data.waiting.map((w) => (
-                <Panel key={`${w.department}-${w.period}-${w.fl?.userId ?? ""}`} title={`${admin && w.fl ? `${w.fl.name} · ` : ""}${w.department} · ${periodLabel(w.period)}`}>
+            <RoundPicker withLeader={admin} items={items} value={Math.min(pick, Math.max(0, entries.length - 1))} onChange={setPick} />
+            {cur?.share && <ShareCard key={`${cur.share.roundId}-${cur.share.share.status}`} s={cur.share} onDone={load} />}
+            {w && (
+                <Panel title={`${admin && w.fl ? `${w.fl.name} · ` : ""}${w.department} · ${periodLabel(w.period)}`}>
                     <div className="flex flex-col gap-4">
                         <div className="flex items-start gap-3">
                             <span className="flex h-10 w-10 shrink-0 items-center justify-center bg-brand-50 text-brand-600 dark:bg-brand-600/10"><Hourglass size={18} /></span>
-                            <div><p className="text-base font-bold text-ink-900 dark:text-white">{admin && w.fl ? `${w.fl.name}'s team appraisal is in progress` : "Your team's appraisal is in progress"}</p><p className="text-sm text-ink-500">We will let you know soon.</p></div>
+                            <div>
+                                <p className="text-base font-bold text-ink-900 dark:text-white">{admin && w.fl ? `${w.fl.name}'s team appraisal is in progress` : "Your team's appraisal is in progress"}</p>
+                                <p className="text-sm text-ink-500">The budget comes to {admin && w.fl ? "them" : "you"} once everyone in the team has appealed and {w.el?.name ?? "the EL"} has split the department's budget.</p>
+                            </div>
                         </div>
-                        <SummaryBar className="mb-0" items={[{ label: "In your team (and you)", value: w.team }, { label: "Appeals in", value: `${w.submitted} / ${w.team}` }]} />
+                        <SummaryBar className="mb-0" items={[{ label: "In the team (and the leader)", value: w.team }, { label: "Appeals in", value: `${w.submitted} / ${w.team}` }]} />
                     </div>
                 </Panel>
-            ))}
-            {data.shares.length > 1 && <div className="flex flex-wrap gap-2">{data.shares.map((x, i) => <Button key={x.roundId} size="sm" variant={i === pick ? "solid" : "bordered"} color={i === pick ? "primary" : "default"} onPress={() => setPick(i)}>{admin ? `${x.share.name} · ` : ""}{x.department} · {periodLabel(x.period)}</Button>)}</div>}
-            {s ? <ShareCard key={`${s.roundId}-${s.share.status}`} s={s} onDone={load} /> : !data.waiting.length && <Panel><p className="py-10 text-center text-sm text-ink-500">{admin ? "No FL has a team budget yet." : "You have no team budget yet."}</p></Panel>}
+            )}
+            {cur?.none && (
+                <Panel title={`${cur.none.department} · ${periodLabel(cur.none.period)}`}>
+                    <div className="flex flex-col gap-4">
+                        <div className="flex items-start gap-3">
+                            <span className="flex h-10 w-10 shrink-0 items-center justify-center bg-brand-50 text-brand-600 dark:bg-brand-600/10"><Hourglass size={18} /></span>
+                            <div>
+                                <p className="text-base font-bold text-ink-900 dark:text-white">Nothing to allocate here yet</p>
+                                <p className="text-sm text-ink-500">No Functional Leader has a team share in this department and cycle: either it has no Functional Leader, or the budget has not reached the leaders yet. Where the EL gives hikes directly, that is done in Budget Split.</p>
+                            </div>
+                            <span className="ml-auto"><RoundChip status={cur.none.status} /></span>
+                        </div>
+                        <SummaryBar className="mb-0" items={[{ label: "Appeals in", value: `${cur.none.totals.submitted} / ${cur.none.totals.people}` }, { label: "Executive Leader", value: cur.none.el?.name ?? "not set" }]} />
+                    </div>
+                </Panel>
+            )}
+            {!cur && <Panel><p className="py-10 text-center text-sm text-ink-500">{admin ? "No leader has a team budget yet." : "You have no team budget yet."}</p></Panel>}
         </div>
     );
 }

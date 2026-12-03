@@ -2,14 +2,15 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import axios from "axios";
 
 import { PageTitle } from "@/components/layout/Page";
-import { Autocomplete, AutocompleteItem, Button, Card, Checkbox, Pagination, Select, SelectItem, Spinner } from "@/components/ui";
+import { Autocomplete, AutocompleteItem, Button, Card, Checkbox, Pagination, Select, SelectItem, Spinner, Tab, Tabs } from "@/components/ui";
 import { ChevronDown } from "lucide-react";
 import DateRangeField from "@/components/common/DateRangeField";
 import AccessDenied from "@/components/layout/AccessDenied";
-import { isAdminUser } from "@/lib/permissions";
+import { hasModuleAccess, seesEverything } from "@/lib/permissions";
 
 /**
- * Performance Overview (was Dashboard → Performance Report), Admins only. Whole company first; picking a department, sub department or person narrows it.
+ * Performance Report (was Performance Overview), like the PMS Dashboard: My Performance Report, My Team Performance Report
+ * (people under you by the Hierarchy) and, for Admins, Company Performance Report. Picking a department, sub department or person narrows a team or company view.
  * All figures come from the server (/performance-report), worked out the way old Taskly does for one person and
  * averaged person → sub department → department → company above that.
  */
@@ -18,12 +19,17 @@ const BASE = "/t2.0/authentificationUtilization/performance-report";
 export type Grain = "day" | "month" | "quarter" | "year";
 interface Options { departments: { id: number; name: string }[]; subDepartments: { id: number; name: string; departmentId: number }[]; people: { id: number; name: string; subDepartmentId: number }[]; allCompany: boolean }
 interface Cards { avgTargetPct: number | null; avgGoalPct: number | null; avgWorkingHrs: number | null; avgAllocatedHrs: number | null; dayRows: number; dayRowsBeforeExclude: number; targetEntries: number; daysWithTarget: number; goalEntries: number; weightedTarget: Weighted; weightedGoal: Weighted; people: number }
-export interface TargetRow { id: number; date: string; period: string; userId: number; associate: string; subDepartment: string; department: string; targetName: string; frequency: string | null; expected: number | null; achieved: number | null; pct: number | null; days: number; allocatedHrs: number | null; takenHrs: number | null; remarks: string }
-export interface GoalRow { id: number; date: string; period: string; userId: number; associate: string; subDepartment: string; department: string; goalName: string; frequency: string | null; expected: number | null; achieved: number | null; pct: number | null; entries: number; remarks: string }
+export interface TargetRow { entryPeriod?: string | null; id: number; date: string; period: string; userId: number; associate: string; subDepartment: string; department: string; targetName: string; frequency: string | null; expected: number | null; achieved: number | null; pct: number | null; days: number; allocatedHrs: number | null; takenHrs: number | null; remarks: string }
+export interface GoalRow { entryPeriod?: string | null; id: number; date: string; period: string; userId: number; associate: string; subDepartment: string; department: string; goalName: string; frequency: string | null; expected: number | null; achieved: number | null; pct: number | null; entries: number; remarks: string }
 interface GoalBreakdown { value: number | null; quarters: { quarter: string; value: number; months: { month: string; value: number; goals: { name: string; pct: number; entries: number }[] }[] }[] }
 export interface QuarterRow { quarter: string; partial: boolean; target: number | null; goal: number | null; targetEntries: number; goalEntries: number }
 export interface Weighted { pct: number | null; sum: number | null; entries: number }
-interface Report { level: "person" | "sub" | "dept" | "company"; goalBreakdown: GoalBreakdown | null; quarters: QuarterRow[]; cards: Cards; charts: { target: { period: string; value: number }[]; goal: { period: string; value: number }[] }; targetTable: TargetRow[]; goalTable: GoalRow[] }
+/** The PMS Dashboard figures (same server worker): Avg Goal %, Avg Target % and the PMS Score */
+interface PmsLite {
+    goalPct: number | null; targetPct: number | null; score: number | null; goalMetrics: number; targetMetrics: number; goalEntries: number; targetEntries: number; people: number;
+    person: { result: { score: number | null; goalPct: number | null; targetPct: number | null; goalWeight: number | null; goalCredited: number | null; targetCredited: number | null; reasonCode: string; reasonFlags: string[] }; goalMetrics: number; targetMetrics: number; goalEntries: number; targetEntries: number } | null;
+}
+interface Report { pms: PmsLite; level: "person" | "sub" | "dept" | "company"; goalBreakdown: GoalBreakdown | null; quarters: QuarterRow[]; cards: Cards; charts: { target: { period: string; value: number }[]; goal: { period: string; value: number }[] }; targetTable: TargetRow[]; goalTable: GoalRow[] }
 
 export const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 export const pad = (n: number) => String(n).padStart(2, "0");
@@ -74,7 +80,7 @@ export function BarChart({ points, grain, empty }: { points: { period: string; v
 }
 
 /** Combined score goal weight the page opens with (management's 70 % goal / 30 % target) */
-export const DEFAULT_GOAL_W = 70;
+export const DEFAULT_GOAL_W = 60;
 
 /** The % against 100%: fills to 100, then shows how far over it is */
 export function Meter({ v, weighted }: { v: number | null; weighted: boolean }) {
@@ -164,6 +170,13 @@ export function DataTable<T extends object>({ title, note, cols, rows, csvName, 
 
 function PerformanceReportView() {
     const now = new Date();
+    // My / My Team / Company, like the PMS Dashboard: everyone has "My"; leaders add "My Team"; Admins add "Company"
+    const [view, setView] = useState<"mine" | "team" | "company">("mine");
+    const [who, setWho] = useState<{ admin: boolean; kind: string } | null>(null);
+    useEffect(() => { axios.get(`${BASE}/context`).then((r) => setWho((r.data?.response ?? r.data?.data ?? r.data)?.viewer ?? null)).catch(() => setWho({ admin: false, kind: "employee" })); }, []);
+    const hasTeam = !!who && (who.admin || who.kind === "lead");
+    const own = view === "mine" || !hasTeam;
+    const sendView = hasTeam ? view : "mine";
     const [year, setYear] = useState(now.getFullYear());
     const [qs, setQs] = useState<number[]>(ALL_Q);   // chosen quarters of the year
     const [custom, setCustom] = useState(false);     // From / To typed by hand
@@ -210,9 +223,9 @@ function PerformanceReportView() {
 
     // filter lists for the date range (only what the viewer may see)
     useEffect(() => {
-        if (!from || !to || from > to) return;
-        axios.get(`${BASE}/options`, { params: { from, to } }).then((r) => setOptions(r.data?.response ?? r.data?.data ?? r.data)).catch(() => setOptions(null));
-    }, [from, to]);
+        if (!who || !from || !to || from > to) return;
+        axios.get(`${BASE}/options`, { params: { from, to, view: sendView } }).then((r) => setOptions(r.data?.response ?? r.data?.data ?? r.data)).catch(() => setOptions(null));
+    }, [from, to, sendView, who]);
 
     const subs = useMemo(() => (options?.subDepartments ?? []).filter((s) => dept === "" || String(s.departmentId) === dept), [options, dept]);
     const people = useMemo(() => {
@@ -226,14 +239,14 @@ function PerformanceReportView() {
     useEffect(() => { if (person && !people.some((p) => String(p.id) === person)) setPerson(""); }, [people, person]);
 
     const load = useCallback(() => {
-        if (!from || !to) return;
+        if (!who || !from || !to) return;
         if (from > to) { setError("The start date must be on or before the end date."); return; }
         setLoading(true); setError("");
-        axios.post(BASE, { from, to, quarters: custom || qs.length === 4 ? null : qs, departmentId: dept === "" ? null : Number(dept), subDepartmentId: sub ? Number(sub) : null, userId: person ? Number(person) : null, grain, excludeZero })
+        axios.post(BASE, { from, to, quarters: custom || qs.length === 4 ? null : qs, departmentId: dept === "" ? null : Number(dept), subDepartmentId: sub ? Number(sub) : null, userId: own ? null : person ? Number(person) : null, grain, excludeZero, view: sendView })
             .then((r) => setReport(r.data?.response ?? r.data?.data ?? r.data))
             .catch((e) => { setReport(null); setError(e?.response?.data?.message ?? "Could not load the report. Please try again."); })
             .finally(() => setLoading(false));
-    }, [from, to, qs, custom, dept, sub, person, grain, excludeZero]);
+    }, [who, sendView, own, from, to, qs, custom, dept, sub, person, grain, excludeZero]);
     useEffect(() => { load(); }, [load]);
 
     const reset = () => { setDept(""); setSub(""); setPerson(""); setGrain("quarter"); setExcludeZero(false); setYear(now.getFullYear()); pickQuarters(ALL_Q, now.getFullYear()); };
@@ -322,27 +335,31 @@ function PerformanceReportView() {
         const w = weightedOf(k); const label = k === "goal" ? "Weighted goal %" : "Weighted target %";
         return w && w.pct != null ? `${label} = ${(w.sum ?? 0).toFixed(2)} ÷ ${w.entries} entries = ${w.pct.toFixed(2)}` : `${label}: no data in these quarters`;
     };
-    const wWorking = (k: "target" | "goal"): string[] => {
-        const w = weightedOf(k); const n = k === "goal" ? "goalEntries" : "targetEntries";
-        if (!w || w.pct == null) return [`No ${k} entries in these quarters`];
-        const used = quartersUsed.filter((q) => q[k] != null && q[n] > 0);
-        return [`(${used.map((q) => `${qName(q)} ${q[k]!.toFixed(2)} × ${q[n]}`).join(" + ")}) ÷ ${w.entries}`, `= ${(w.sum ?? 0).toFixed(2)} ÷ ${w.entries} ${k} entries = ${w.pct.toFixed(2)}%`];
+    // the cards of the PMS Dashboard: Avg Goal %, Avg Target % and the PMS Score
+    const pm = report?.pms, one = pm?.person ?? null;
+    const many = (n: number, w: string) => `${n.toLocaleString("en-IN")} ${w}${n === 1 ? "" : "s"}`;
+    const pmsAvgLines = (k: "goal" | "target"): string[] => {
+        if (!pm) return [];
+        const metrics = k === "goal" ? (one ? one.goalMetrics : pm.goalMetrics) : (one ? one.targetMetrics : pm.targetMetrics);
+        const entries = k === "goal" ? (one ? one.goalEntries : pm.goalEntries) : (one ? one.targetEntries : pm.targetEntries);
+        const v = k === "goal" ? pm.goalPct : pm.targetPct;
+        if (v == null) return [`No ${k} entries in the selected quarters`];
+        return [`${many(metrics, k)} · ${many(entries, "entry")}`, `Each ${k}'s entries are averaged, then the ${k}s are averaged, so every ${k} counts the same.`, ...(one ? [] : ["Then each person's figure, averaged person → sub department → department → company."]), `= ${v.toFixed(2)}%`];
     };
-    const avgWorking = (k: "target" | "goal"): string[] => {
-        const count = k === "goal" ? c?.goalEntries ?? 0 : c?.targetEntries ?? 0;
-        return [avgLine(k), `${count} ${k} ${count === 1 ? "entry" : "entries"}, each quarter counts the same`];
+    const pmsScoreLines = (): string[] => {
+        if (!pm) return [];
+        if (!one) return pm.score == null ? ["Nobody has both goal and target figures in these quarters"] : [`Each person's PMS score, averaged person → sub department → department → company (${many(pm.people, "person")})`, `= ${pm.score.toFixed(2)}%`];
+        const r = one.result;
+        if (r.score == null) return ["No goal or target figures in these quarters, so there is no PMS score"];
+        const w = r.goalWeight!, std = Math.abs(w - 0.6) < 0.0005;
+        return [`Goal ${(r.goalPct! * 100).toFixed(2)}%, Target ${(r.targetPct! * 100).toFixed(2)}% → weights Goal ${Math.round(w * 1000) / 10}% / Target ${Math.round((1 - w) * 1000) / 10}% (${std ? "standard" : "set in Weightage, standard is 60 / 40"})`,
+            `Score = ${r.goalCredited!.toFixed(4)}^${w.toFixed(2)} × ${r.targetCredited!.toFixed(4)}^${(1 - w).toFixed(2)} = ${(r.score * 100).toFixed(2)}%`];
     };
-    // the 4 cards always shown
-    const qCount = (k: "target" | "goal") => quartersUsed.filter((q) => q[k] != null).length;
-    const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
-    const entriesText = (n: number) => `${n.toLocaleString("en-IN")} ${n === 1 ? "entry" : "entries"}`;
     const mainCards = [
-        { title: "Weighted Average % of Target Achieved", v: c?.weightedTarget?.pct ?? null, meta: c ? `${entriesText(c.weightedTarget?.entries ?? 0)} · ${plural(qCount("target"), "quarter")}` : "", lines: c ? wWorking("target") : [], weighted: true },
-        { title: "Weighted Average % of Goal Achieved", v: c?.weightedGoal?.pct ?? null, meta: c ? `${entriesText(c.weightedGoal?.entries ?? 0)} · ${plural(qCount("goal"), "quarter")}` : "", lines: c ? wWorking("goal") : [], weighted: true },
-        { title: "Avg % of Target Achieved", v: c?.avgTargetPct ?? null, meta: c ? `${plural(qCount("target"), "quarter")}, each counts the same` : "", lines: c ? avgWorking("target") : [], weighted: false },
-        { title: "Avg % of Goal Achieved", v: c?.avgGoalPct ?? null, meta: c ? `${plural(qCount("goal"), "quarter")}, each counts the same` : "", lines: c ? avgWorking("goal") : [], weighted: false },
-    ];
-    // the 6 cards behind "More detailed calculated performance": hours + the 4 combined scores
+        { title: "Avg Goal %", v: pm?.goalPct ?? null, meta: pm ? `${many(one ? one.goalMetrics : pm.goalMetrics, "goal")}, each counts the same` : "", lines: pmsAvgLines("goal"), weighted: false },
+        { title: "Avg Target %", v: pm?.targetPct ?? null, meta: pm ? `${many(one ? one.targetMetrics : pm.targetMetrics, "target")}, each counts the same` : "", lines: pmsAvgLines("target"), weighted: false },
+        { title: "PMS Score", v: pm?.score ?? null, meta: one?.result.goalWeight != null ? `Goal ${Math.round(one.result.goalWeight * 100)} / Target ${Math.round((1 - one.result.goalWeight) * 100)}` : pm && !one ? "PMS Goal + PMS Target" : "", lines: pmsScoreLines(), weighted: true },
+    ];    // the 6 cards behind "More detailed calculated performance": hours + the 4 combined scores
     // combined scores: rows = how the goal / target % is averaged, columns = the weights
     const comboRows = [
         { key: "w", label: "Weighted", note: "each quarter counts by its entries", g: c?.weightedGoal?.pct ?? null, t: c?.weightedTarget?.pct ?? null, gl: wLine("goal"), tl: wLine("target"), weighted: true },
@@ -368,7 +385,15 @@ function PerformanceReportView() {
 
     return (
         <section className="flex flex-col gap-5">
-            <PageTitle title="Performance Overview" subtitle={`${scopeName ?? "All company"} · ${custom || qs.length === 4 ? "" : `${periodText} ${year} · `}${fmtDate(from)} – ${fmtDate(to)}${c && c.people > 1 ? ` · ${c.people} people` : ""}`} />
+            <PageTitle title={own ? "My Performance Report" : view === "team" ? "My Team Performance Report" : "Company Performance Report"} subtitle={`${own ? "You" : scopeName ?? (view === "team" ? "You and your team" : "All company")} · ${custom || qs.length === 4 ? "" : `${periodText} ${year} · `}${fmtDate(from)} – ${fmtDate(to)}${c && c.people > 1 ? ` · ${c.people} people` : ""}`} />
+
+            {hasTeam && (
+                <Tabs aria-label="Performance report view" selectedKey={view} onSelectionChange={(k) => { setReport(null); setDept(""); setSub(""); setPerson(""); setView(String(k) as "mine" | "team" | "company"); }} color="primary">
+                    <Tab key="mine" title="My Performance Report" />
+                    <Tab key="team" title="My Team Performance Report" />
+                    {who?.admin ? <Tab key="company" title="Company Performance Report" /> : null}
+                </Tabs>
+            )}
 
             <Card className="p-5">
                 <div className="mb-3 flex items-center gap-3">
@@ -376,6 +401,8 @@ function PerformanceReportView() {
                     <Button size="sm" variant="light" className="ml-auto" onPress={reset}>Reset</Button>
                 </div>
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                    {!own && (
+                        <>
                     <Select label="Department" size="sm" selectedKeys={sel(dept)} disallowEmptySelection onSelectionChange={(k) => { setDept(val(k)); setSub(""); setPerson(""); }}>
                         {[{ id: "__all", name: options && !options.allCompany ? "All my departments" : "All departments" }, ...(options?.departments ?? []).map((d) => ({ id: String(d.id), name: d.name }))].map((d) => <SelectItem key={d.id}>{d.name}</SelectItem>)}
                     </Select>
@@ -385,6 +412,8 @@ function PerformanceReportView() {
                     <Autocomplete key={`${dept}-${sub}-${people.length}`} label="Associate" size="sm" placeholder="All associates — type a name" selectedKey={person || null} onSelectionChange={(k) => setPerson(k == null ? "" : String(k))} defaultItems={people.map((p) => ({ id: String(p.id), name: p.name }))}>
                         {(p: { id: string; name: string }) => <AutocompleteItem key={p.id}>{p.name}</AutocompleteItem>}
                     </Autocomplete>
+                        </>
+                    )}
                     <Select label="Year" size="sm" selectedKeys={new Set([String(year)])} disallowEmptySelection onSelectionChange={(k) => { const y = Number(Array.from(k)[0]); setYear(y); pickQuarters(custom ? ALL_Q : qs, y); }}>
                         {years.map((y) => <SelectItem key={String(y)}>{String(y)}</SelectItem>)}
                     </Select>
@@ -408,8 +437,8 @@ function PerformanceReportView() {
                 </div>
             </Card>
 
-            {/* the 4 headline cards: same height, numbers on one line, calculation behind a link */}
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            {/* the PMS Dashboard cards: same height, numbers on one line, calculation behind a link */}
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
                 {mainCards.map((k) => (
                     <Card key={k.title} className={`flex h-full flex-col border-t-[3px] p-5 ${k.weighted ? "border-t-brand-600" : "border-t-ink-900 dark:border-t-white"}`}>
                         <div className="flex items-start justify-between gap-2">
@@ -525,8 +554,8 @@ function PerformanceReportView() {
     );
 }
 
-/** Performance Overview is for Admins / Super Admins (role 1) only; the server checks the same */
+/** Performance Report: whoever has Access Management → Performance Report; the server checks the same */
 export default function PerformanceReport() {
-    if (!isAdminUser()) return <AccessDenied module="perf_report" />;
+    if (!seesEverything() && !hasModuleAccess("perf_report")) return <AccessDenied module="perf_report" />;
     return <PerformanceReportView />;
 }

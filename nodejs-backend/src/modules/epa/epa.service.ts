@@ -42,6 +42,42 @@ export async function teamList(v: Viewer) {
   return rows.map((r) => ({ id: Number(r['UserID']), name: String(r['UserName']), subDepartment: r['Subs'] ? String(r['Subs']) : '' }));
 }
 
+/**
+ * Team EPA Review for one quarter: every person the viewer can open, with their figures, what they wrote, and whether
+ * the Self review, the Manager feedback and the HR feedback are done. One report for the whole team, not one per person.
+ */
+export async function teamQuarter(v: Viewer, year: number, quarter: number) {
+  const people = await teamList(v);
+  if (!people.length || !quartersOf(year).includes(quarter)) return [];
+  const ids = people.map((p) => p.id);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const from = `${year}-${pad(quarter * 3 - 2)}-01`, to = `${year}-${pad(quarter * 3)}-${pad(new Date(year, quarter * 3, 0).getDate())}`;
+  const [report, [saved]] = await Promise.all([
+    performanceReport({ from, to, grain: 'quarter', excludeZero: false }, v.hr ? null : new Set(ids)),
+    pool.query<DbRow[]>(
+      `SELECT e.*, m.UserName AS ManagerName, h.UserName AS HrName FROM EpaReview e
+       LEFT JOIN Users m ON m.UserID = e.ManagerBy LEFT JOIN Users h ON h.UserID = e.HrBy
+       WHERE e.PeriodYear = ? AND e.Quarter = ? AND e.UserID IN (?)`, [year, quarter, ids]),
+  ]);
+  const fig = new Map(report.people.map((p) => [p.userId, p.pms]));
+  const mine = new Map(saved.map((r) => [Number(r['UserID']), r]));
+  const text = (r: DbRow | undefined, k: string) => (r?.[k] == null ? '' : String(r[k]).trim());
+  return people.map((p) => {
+    const f = fig.get(p.id), r = mine.get(p.id);
+    const row = {
+      ...p, year, quarter,
+      goalPct: f?.goalPct ?? null, targetPct: f?.targetPct ?? null, score: f?.score ?? null,
+      selfComments: text(r, 'SelfComments'), biggestAchievement: text(r, 'BiggestAchievement'), biggestFailure: text(r, 'BiggestFailure'),
+      managerFeedback: text(r, 'ManagerFeedback'), hrFeedback: text(r, 'HrFeedback'),
+    };
+    return {
+      ...row,
+      done: { self: !!(row.selfComments && row.biggestAchievement && row.biggestFailure), manager: !!row.managerFeedback, hr: !!row.hrFeedback },
+      can: { manager: leads(v, p.id), hr: v.hr },
+    };
+  });
+}
+
 /** Quarters of a year that have started (the current year stops at the current quarter) */
 function quartersOf(year: number): number[] {
   const now = new Date(), y = now.getFullYear(), q = Math.ceil((now.getMonth() + 1) / 3);
@@ -77,6 +113,22 @@ export async function epaRows(userId: number, list: { year: number; quarter: num
     };
   });
 }
+/**
+ * The total of several quarters, worked out the way the PMS Dashboard does it: one PMS Score from the Goal % and Target %
+ * of the whole period (and the average of the quarters' weights) - never an average of the quarters' scores.
+ */
+export async function epaTotal(userId: number, list: { year: number; quarter: number }[]) {
+  if (!list.length) return null;
+  const key = (x: { year: number; quarter: number }) => x.year * 10 + x.quarter;
+  const sorted = [...list].sort((a, b) => key(a) - key(b));
+  const first = sorted[0], last = sorted[sorted.length - 1];
+  const from = `${first.year}-${String((first.quarter - 1) * 3 + 1).padStart(2, '0')}-01`;
+  const endMonth = last.quarter * 3;
+  const to = `${last.year}-${String(endMonth).padStart(2, '0')}-${endMonth === 6 || endMonth === 9 ? '30' : '31'}`;
+  const report = await performanceReport({ from, to, grain: 'quarter', userId, excludeZero: false }, null);
+  const { goalPct, targetPct, score } = report.pms;
+  return { goalPct: goalPct ?? null, targetPct: targetPct ?? null, score: score ?? null };
+}
 /** "Q3" / 2026 → { year, quarter } (appraisal and variable pay slots) */
 export const slotQuarter = (s: { quarter: string; year: number }) => ({ year: s.year, quarter: Number(String(s.quarter).replace(/\D/g, '')) });
 
@@ -101,6 +153,8 @@ const clean = (s: unknown) => { const t = String(s ?? '').trim(); return t ? t.s
 export async function saveSelf(v: Viewer, userId: number, year: number, quarter: number, b: { selfComments?: string | null; biggestAchievement?: string | null; biggestFailure?: string | null }) {
   if (userId !== v.id) throw AppError.forbidden('Only the employee writes their own comments');
   checkQuarter(year, quarter);
+  const [fig] = await epaRows(userId, [{ year, quarter }]);
+  if (!fig || fig.goalPct == null || fig.targetPct == null || fig.score == null) throw AppError.badRequest('Your Goal %, Target % and PMS Score for this quarter are not ready yet, so it cannot be updated');
   await pool.query(
     `INSERT INTO EpaReview (UserID, PeriodYear, Quarter, SelfComments, BiggestAchievement, BiggestFailure, SelfUpdatedAt) VALUES (?, ?, ?, ?, ?, ?, NOW())
      ON DUPLICATE KEY UPDATE SelfComments = VALUES(SelfComments), BiggestAchievement = VALUES(BiggestAchievement), BiggestFailure = VALUES(BiggestFailure), SelfUpdatedAt = NOW()`,
