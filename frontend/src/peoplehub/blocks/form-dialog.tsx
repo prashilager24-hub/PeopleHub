@@ -4,6 +4,7 @@ import { Modal, ModalBody, ModalContent, ModalFooter, ModalHeader } from "@/comp
 import { Button, Label, NativeSelect, TextArea, TextInput, cn } from "@/peoplehub/ui";
 import { PEOPLE } from "@/peoplehub/mocks/people";
 import type { FormConfig } from "@/peoplehub/modules/types";
+import { COUNTRY_LIST, COUNTRIES_CITIES, SPECIAL_LOCATIONS, parseLocation, formatLocation } from "@/peoplehub/data/countryCity";
 
 const FETCH_REGISTRY: Record<string, { url: string; extract: (data: unknown) => string[] }> = {
   departments: {
@@ -152,6 +153,113 @@ function ExperienceRange({ id, name, defaultValue, invalid }: {
   );
 }
 
+function CountryCitySelect({ id, name, defaultValue, invalid, onValueChange }: {
+  id: string; name: string; defaultValue?: string; invalid?: boolean; onValueChange?: () => void;
+}) {
+  const parsed = parseLocation(defaultValue ?? "");
+  const [country, setCountry] = useState(parsed.country);
+  const [city, setCity] = useState(parsed.city);
+  const [countryQuery, setCountryQuery] = useState(parsed.country);
+  const [cityQuery, setCityQuery] = useState(parsed.city);
+  const [countryOpen, setCountryOpen] = useState(false);
+  const [cityOpen, setCityOpen] = useState(false);
+  const countryRef = useRef<HTMLDivElement>(null);
+  const cityRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const p = parseLocation(defaultValue ?? "");
+    setCountry(p.country); setCity(p.city);
+    setCountryQuery(p.country); setCityQuery(p.city);
+  }, [defaultValue]);
+
+  useEffect(() => {
+    function handleClick(e: MouseEvent) {
+      if (countryRef.current && !countryRef.current.contains(e.target as Node)) setCountryOpen(false);
+      if (cityRef.current && !cityRef.current.contains(e.target as Node)) setCityOpen(false);
+    }
+    document.addEventListener("mousedown", handleClick);
+    return () => document.removeEventListener("mousedown", handleClick);
+  }, []);
+
+  const isSpecial = SPECIAL_LOCATIONS.includes(country);
+  const cityOptions = (!isSpecial && country && COUNTRIES_CITIES[country]) ? COUNTRIES_CITIES[country] : [];
+  const filteredCountries = [...SPECIAL_LOCATIONS, ...COUNTRY_LIST].filter(c => c.toLowerCase().includes(countryQuery.toLowerCase()));
+  const filteredCities = cityOptions.filter(c => c.toLowerCase().includes(cityQuery.toLowerCase()));
+
+  function pickCountry(c: string) {
+    setCountry(c); setCountryQuery(c);
+    setCity(""); setCityQuery("");
+    setCountryOpen(false);
+    onValueChange?.();
+  }
+
+  function pickCity(c: string) {
+    setCity(c); setCityQuery(c);
+    setCityOpen(false);
+    onValueChange?.();
+  }
+
+  const combined = formatLocation(country, city);
+
+  return (
+    <div className="space-y-2">
+      <input type="hidden" name={name} value={combined} />
+      {/* Country / Work Type */}
+      <div ref={countryRef} className="relative">
+        <div className={cn("flex items-center border bg-white dark:bg-ink-700 rounded", invalid && !country ? "border-rose-500" : "border-ink-300 dark:border-white/15")}>
+          <input id={id} type="text" value={countryQuery} placeholder="Search country…" autoComplete="off"
+            className="flex-1 bg-transparent px-3 py-2 text-sm text-ink-900 dark:text-white placeholder:text-ink-400 focus:outline-none"
+            onChange={e => { setCountryQuery(e.target.value); setCountry(""); setCity(""); setCityQuery(""); setCountryOpen(true); }}
+            onFocus={() => setCountryOpen(true)} />
+          <ChevronDown className={cn("size-4 mr-2 text-ink-400 shrink-0 transition-transform", countryOpen && "rotate-180")} />
+        </div>
+        {countryOpen && (
+          <div className="absolute z-50 mt-1 w-full max-h-52 overflow-y-auto border border-ink-200 dark:border-white/10 bg-white dark:bg-ink-800 shadow-lg rounded">
+            {filteredCountries.length === 0 ? (
+              <p className="px-3 py-2 text-xs text-ink-400">No matches</p>
+            ) : (
+              filteredCountries.map(c => (
+                <button key={c} type="button" onMouseDown={() => pickCountry(c)}
+                  className={cn("w-full text-left px-3 py-2 text-sm transition-colors", c === country ? "bg-brand-50 dark:bg-brand-500/20 text-brand-700 dark:text-brand-300 font-semibold" : "text-ink-900 dark:text-white hover:bg-ink-50 dark:hover:bg-white/5",
+                    SPECIAL_LOCATIONS.includes(c) && "font-medium text-brand-600 dark:text-brand-400")}>
+                  {c}
+                </button>
+              ))
+            )}
+          </div>
+        )}
+      </div>
+      {/* City — only shown when a real country is selected */}
+      {country && !isSpecial && (
+        <div ref={cityRef} className="relative">
+          <div className={cn("flex items-center border bg-white dark:bg-ink-700 rounded", invalid && !city ? "border-rose-500" : "border-ink-300 dark:border-white/15")}>
+            <input type="text" value={cityQuery} placeholder="Search city…" autoComplete="off"
+              className="flex-1 bg-transparent px-3 py-2 text-sm text-ink-900 dark:text-white placeholder:text-ink-400 focus:outline-none"
+              onChange={e => { setCityQuery(e.target.value); setCity(""); setCityOpen(true); }}
+              onFocus={() => setCityOpen(true)} />
+            <ChevronDown className={cn("size-4 mr-2 text-ink-400 shrink-0 transition-transform", cityOpen && "rotate-180")} />
+          </div>
+          {cityOpen && (
+            <div className="absolute z-50 mt-1 w-full max-h-52 overflow-y-auto border border-ink-200 dark:border-white/10 bg-white dark:bg-ink-800 shadow-lg rounded">
+              {filteredCities.length === 0 ? (
+                <p className="px-3 py-2 text-xs text-ink-400">No cities found</p>
+              ) : (
+                filteredCities.map(c => (
+                  <button key={c} type="button" onMouseDown={() => pickCity(c)}
+                    className={cn("w-full text-left px-3 py-2 text-sm transition-colors", c === city ? "bg-brand-50 dark:bg-brand-500/20 text-brand-700 dark:text-brand-300 font-semibold" : "text-ink-900 dark:text-white hover:bg-ink-50 dark:hover:bg-white/5")}>
+                    {c}
+                  </button>
+                ))
+              )}
+            </div>
+          )}
+        </div>
+      )}
+      {combined && <p className="text-xs text-ink-500">→ <span className="font-medium text-ink-700 dark:text-ink-200">{combined}</span></p>}
+    </div>
+  );
+}
+
 export function FormDialog({ config, open, onOpenChange, onSubmit }: {
   config: FormConfig; open: boolean; onOpenChange: (o: boolean) => void; onSubmit: (values: Record<string, string | File>) => void;
 }) {
@@ -174,7 +282,7 @@ export function FormDialog({ config, open, onOpenChange, onSubmit }: {
     if (open) {
       const init: Record<string, string> = {};
       for (const f of config.fields) {
-        if (f.type === "select" || f.type === "person") init[f.name] = f.defaultValue ?? "";
+        if (f.type === "select" || f.type === "person" || f.type === "location") init[f.name] = f.defaultValue ?? "";
       }
       setSelectValues(init);
       setErrors({});
@@ -210,6 +318,10 @@ export function FormDialog({ config, open, onOpenChange, onSubmit }: {
         // Read from controlled state — FormData is unreliable for selects
         // because the browser can auto-select the first enabled option.
         values[f.name] = selectValues[f.name] ?? "";
+      } else if (f.type === "location") {
+        // CountryCitySelect writes the combined value to a hidden input — FormData captures it
+        const v = data.get(f.name);
+        values[f.name] = String(v ?? "").trim();
       } else if (f.type === "file") {
         const v = data.get(f.name);
         values[f.name] = v instanceof File && v.size > 0 ? v : "";
@@ -242,9 +354,11 @@ export function FormDialog({ config, open, onOpenChange, onSubmit }: {
               const id = `f-${f.name}`;
               const invalid = errors[f.name];
               return (
-                <div key={f.name} className={cn("space-y-1.5", (f.full || f.type === "textarea" || f.type === "file" || f.type === "experience-range") && "sm:col-span-2")}>
+                <div key={f.name} className={cn("space-y-1.5", (f.full || f.type === "textarea" || f.type === "file" || f.type === "experience-range" || f.type === "location") && "sm:col-span-2")}>
                   <Label htmlFor={id}>{f.label}{f.required && <span className="text-rose-600"> *</span>}</Label>
-                  {f.type === "experience-range" ? (
+                  {f.type === "location" ? (
+                    <CountryCitySelect id={id} name={f.name} defaultValue={f.defaultValue ?? ""} invalid={invalid} onValueChange={() => clearErr(f.name)} />
+                  ) : f.type === "experience-range" ? (
                     <ExperienceRange id={id} name={f.name} defaultValue={f.defaultValue ?? ""} invalid={invalid} />
                   ) : f.type === "searchable-select" ? (
                     <SearchableSelect id={id} name={f.name} options={dynamicOptions[f.name] ?? f.options ?? []} defaultValue={f.defaultValue ?? ""} placeholder={f.placeholder} invalid={invalid} onValueChange={() => clearErr(f.name)} />

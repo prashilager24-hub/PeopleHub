@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import axios from "axios";
+import { COUNTRY_LIST, COUNTRIES_CITIES, SPECIAL_LOCATIONS, parseLocation, formatLocation } from "@/peoplehub/data/countryCity";
 import { Plus, Activity, Briefcase, Users, Clock, User, FileText, Download, ExternalLink, ArrowLeft } from "lucide-react";
 import { renderAsync } from "docx-preview";
 import mammoth from "mammoth";
@@ -420,7 +421,15 @@ function RoleDetailPage({ roleData, onBack, onStatusChange, onJdUpdated, onRoleU
   const [editTitle, setEditTitle] = useState(String(roleData.title ?? ""));
   const [editDept, setEditDept] = useState(String(roleData.department ?? ""));
   const [deptOptions, setDeptOptions] = useState<string[]>([]);
-  const [editLocation, setEditLocation] = useState(String(roleData.location ?? ""));
+  const _parsedLoc = parseLocation(String(roleData.location ?? ""));
+  const [editCountry, setEditCountry] = useState(_parsedLoc.country);
+  const [editCity, setEditCity] = useState(_parsedLoc.city);
+  const [editCountryQuery, setEditCountryQuery] = useState(_parsedLoc.country);
+  const [editCityQuery, setEditCityQuery] = useState(_parsedLoc.city);
+  const [editCountryOpen, setEditCountryOpen] = useState(false);
+  const [editCityOpen, setEditCityOpen] = useState(false);
+  const editCountryRef = useRef<HTMLDivElement>(null);
+  const editCityRef = useRef<HTMLDivElement>(null);
   function parseExp(val: string) {
     const range = val.match(/^(\d+)\s*[-–]\s*(\d+)/);
     if (range) return { min: range[1], max: range[2] };
@@ -446,11 +455,22 @@ function RoleDetailPage({ roleData, onBack, onStatusChange, onJdUpdated, onRoleU
   }, []);
 
   useEffect(() => {
+    function handleClick(e: MouseEvent) {
+      if (editCountryRef.current && !editCountryRef.current.contains(e.target as Node)) setEditCountryOpen(false);
+      if (editCityRef.current && !editCityRef.current.contains(e.target as Node)) setEditCityOpen(false);
+    }
+    document.addEventListener("mousedown", handleClick);
+    return () => document.removeEventListener("mousedown", handleClick);
+  }, []);
+
+  useEffect(() => {
     setTab("details");
     setStatus(String(roleData.status ?? "OPEN"));
     setEditTitle(String(roleData.title ?? ""));
     setEditDept(String(roleData.department ?? ""));
-    setEditLocation(String(roleData.location ?? ""));
+    const rploc = parseLocation(String(roleData.location ?? ""));
+    setEditCountry(rploc.country); setEditCity(rploc.city);
+    setEditCountryQuery(rploc.country); setEditCityQuery(rploc.city);
     const rp = parseExp(String(roleData.experience ?? ""));
     setEditExpMin(rp.min);
     setEditExpMax(rp.max);
@@ -466,7 +486,7 @@ function RoleDetailPage({ roleData, onBack, onStatusChange, onJdUpdated, onRoleU
       const fd = new FormData();
       fd.append("title", editTitle);
       if (editDept) fd.append("department", editDept);
-      fd.append("location", editLocation);
+      fd.append("location", formatLocation(editCountry, editCity));
       const editExp = editExpMin ? (editExpMax ? `${editExpMin}-${editExpMax} years` : `${editExpMin}+ years`) : "";
       if (editExp) fd.append("experience", editExp);
       if (editType) fd.append("employmentType", editType);
@@ -616,10 +636,48 @@ function RoleDetailPage({ roleData, onBack, onStatusChange, onJdUpdated, onRoleU
                 <div className="grid grid-cols-2 gap-3">
                   <div className="flex flex-col gap-1.5">
                     <label className="text-[10px] font-semibold uppercase tracking-widest text-ink-400">Location</label>
-                    <select value={editLocation} onChange={e => setEditLocation(e.target.value)}
-                      className="w-full border border-ink-200 dark:border-white/10 bg-white dark:bg-ink-700 text-ink-900 dark:text-white px-3 py-2 text-sm rounded focus:outline-none focus:ring-2 focus:ring-brand-500">
-                      {["Bangalore", "Mumbai", "Delhi", "Hyderabad", "Chennai", "Pune", "Remote", "Hybrid"].map(o => <option key={o} value={o}>{o}</option>)}
-                    </select>
+                    {/* Country selector */}
+                    <div ref={editCountryRef} className="relative">
+                      <div className="flex items-center border border-ink-200 dark:border-white/10 bg-white dark:bg-ink-700 rounded">
+                        <input type="text" value={editCountryQuery} placeholder="Country…" autoComplete="off"
+                          className="flex-1 bg-transparent px-3 py-2 text-sm text-ink-900 dark:text-white placeholder:text-ink-400 focus:outline-none"
+                          onChange={e => { setEditCountryQuery(e.target.value); setEditCountry(""); setEditCity(""); setEditCityQuery(""); setEditCountryOpen(true); }}
+                          onFocus={() => setEditCountryOpen(true)} />
+                        <svg className={`size-4 mr-2 text-ink-400 shrink-0 transition-transform${editCountryOpen ? " rotate-180" : ""}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="m6 9 6 6 6-6"/></svg>
+                      </div>
+                      {editCountryOpen && (
+                        <div className="absolute z-50 mt-1 w-full max-h-48 overflow-y-auto border border-ink-200 dark:border-white/10 bg-white dark:bg-ink-800 shadow-lg rounded text-sm">
+                          {[...SPECIAL_LOCATIONS, ...COUNTRY_LIST].filter(c => c.toLowerCase().includes(editCountryQuery.toLowerCase())).map(c => (
+                            <button key={c} type="button" onMouseDown={() => { setEditCountry(c); setEditCountryQuery(c); setEditCity(""); setEditCityQuery(""); setEditCountryOpen(false); }}
+                              className={`w-full text-left px-3 py-2 transition-colors ${c === editCountry ? "bg-brand-50 dark:bg-brand-500/20 text-brand-700 dark:text-brand-300 font-semibold" : "text-ink-900 dark:text-white hover:bg-ink-50 dark:hover:bg-white/5"}${SPECIAL_LOCATIONS.includes(c) ? " font-medium text-brand-600 dark:text-brand-400" : ""}`}>
+                              {c}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                    {/* City selector — shown only when a real country is selected */}
+                    {editCountry && !SPECIAL_LOCATIONS.includes(editCountry) && (
+                      <div ref={editCityRef} className="relative mt-1">
+                        <div className="flex items-center border border-ink-200 dark:border-white/10 bg-white dark:bg-ink-700 rounded">
+                          <input type="text" value={editCityQuery} placeholder="City…" autoComplete="off"
+                            className="flex-1 bg-transparent px-3 py-2 text-sm text-ink-900 dark:text-white placeholder:text-ink-400 focus:outline-none"
+                            onChange={e => { setEditCityQuery(e.target.value); setEditCity(""); setEditCityOpen(true); }}
+                            onFocus={() => setEditCityOpen(true)} />
+                          <svg className={`size-4 mr-2 text-ink-400 shrink-0 transition-transform${editCityOpen ? " rotate-180" : ""}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="m6 9 6 6 6-6"/></svg>
+                        </div>
+                        {editCityOpen && (
+                          <div className="absolute z-50 mt-1 w-full max-h-48 overflow-y-auto border border-ink-200 dark:border-white/10 bg-white dark:bg-ink-800 shadow-lg rounded text-sm">
+                            {(COUNTRIES_CITIES[editCountry] ?? []).filter(c => c.toLowerCase().includes(editCityQuery.toLowerCase())).map(c => (
+                              <button key={c} type="button" onMouseDown={() => { setEditCity(c); setEditCityQuery(c); setEditCityOpen(false); }}
+                                className={`w-full text-left px-3 py-2 transition-colors ${c === editCity ? "bg-brand-50 dark:bg-brand-500/20 text-brand-700 dark:text-brand-300 font-semibold" : "text-ink-900 dark:text-white hover:bg-ink-50 dark:hover:bg-white/5"}`}>
+                                {c}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
                   </div>
                   <div className="flex flex-col gap-1.5">
                     <label className="text-[10px] font-semibold uppercase tracking-widest text-ink-400">Openings</label>
@@ -710,7 +768,7 @@ const CREATE_FORM: FormConfig = {
   fields: [
     { name: "title", label: "Role Title", type: "text", required: true, placeholder: "e.g. Senior Frontend Engineer" },
     { name: "department", label: "Department", type: "select", required: true, fetchOptions: "departments" },
-    { name: "location", label: "Location", type: "select", required: true, options: ["Bangalore", "Mumbai", "Delhi", "Hyderabad", "Chennai", "Pune", "Remote", "Hybrid"] },
+    { name: "location", label: "Location", type: "location", required: true },
     { name: "openings", label: "Number of Openings", type: "number", required: true, placeholder: "1", defaultValue: "1" },
     { name: "experience", label: "Experience", type: "experience-range", required: true },
     { name: "employmentType", label: "Employment Type", type: "select", required: true, options: ["Full Time", "Part Time", "Contract", "Internship"] },
