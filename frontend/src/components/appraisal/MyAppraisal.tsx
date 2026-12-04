@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Spinner } from "@heroui/react";
+import { useSearchParams } from "react-router-dom";
+import { useCrumbs } from "@/components/layout/crumbs";
 import { cn } from "@heroui/theme";
 import { Award, BadgeCheck, Check, CheckCircle2, Clock, Gift, Hourglass, PartyPopper, Sparkles, Users } from "lucide-react";
 
@@ -129,7 +131,11 @@ function ownRow(view: MyView): RoundPerson {
 export default function MyAppraisal() {
     const [view, setView] = useState<MyView | null>(null);
     const [loading, setLoading] = useState(true);
-    const [showForm, setShowForm] = useState(false);
+    // "Appeal Appraisal" opens the appraisal as a page of its own (?open=1), reached again from the breadcrumbs
+    const [sp, setSp] = useSearchParams();
+    const showForm = sp.get("open") === "1";
+    const setShowForm = (v: boolean, replace = false) => setSp((p) => { const n = new URLSearchParams(p); if (v) n.set("open", "1"); else n.delete("open"); return n; }, { replace });
+    useCrumbs(showForm ? [{ label: "Appeal Appraisal" }] : []);
     const [tab, setTab] = useState<TabKey>("goals");
     const [acceptOpen, setAcceptOpen] = useState(false);
     const [rejectOpen, setRejectOpen] = useState(false);
@@ -154,7 +160,7 @@ export default function MyAppraisal() {
                 setExpectedOwn(ownOf(v.expected));
                 setTargetOwn(ownOf(v.target));
                 // once the hike is ready, the page opens straight on the Proposed hike tab
-                if (v.cycle.status === "OFFERED" && !jumped.current) { jumped.current = true; setShowForm(true); setTab("proposed"); }
+                if (v.cycle.status === "OFFERED" && !jumped.current) { jumped.current = true; setShowForm(true, true); setTab("proposed"); }
             }
         } catch (e) { addToast({ title: "Could not load your appraisal", description: errorText(e), color: "danger" }); }
         finally { setLoading(false); }
@@ -294,7 +300,7 @@ export default function MyAppraisal() {
                             <p className="text-sm text-ink-500 dark:text-ink-400">{text}</p>
                         </div>
                     </div>
-                    {showForm ? <Button size="lg" variant="bordered" onPress={() => setShowForm(false)}>Hide appraisal</Button> : action}
+                    {showForm ? null : action}
                 </div>
             </Panel>
 
@@ -306,12 +312,12 @@ export default function MyAppraisal() {
                                 <Tab key="goals" title="Goals and targets by quarter">
                                     <div className="flex flex-col gap-6 pb-5 pt-3">
                                         <p className="max-w-[72ch] text-sm text-ink-500 dark:text-ink-400">From EPA Review (PMS menu): each quarter's Goal %, Target % and PMS Score, your comments, biggest achievement and biggest failure, and the manager and HR feedback. To change your comments, use EPA Review.</p>
-                                        <EpaQuarterTable rows={view.epa ?? []} empty="No quarters for this appraisal." />
+                                        <EpaQuarterTable rows={view.epa ?? []} total={view.epaTotal} empty="No quarters for this appraisal." />
                                     </div>
                                 </Tab>
                                 <Tab key="hike" title="Hike proposal">
                                     <div className="flex flex-col gap-5 pb-5 pt-3">
-                                        <p className="max-w-[72ch] text-sm text-ink-500 dark:text-ink-400">Enter each amount as an <b>annual</b> figure. It is split into fixed and variable pay for your level. To set your own variable pay, tick Variable pay override and enter a percentage or an amount.</p>
+                                        <p className="max-w-[72ch] text-sm text-ink-500 dark:text-ink-400">Enter each amount as an <b>annual</b> figure. It is split into fixed and variable pay for your level.</p>
                                         {editable ? (
                                             <div className={COLS2}>
                                                 <HikeField label="Expected hike (per year)" value={expected} onChange={setExpected} level={c.level} own={expectedOwn} onOwn={setExpectedOwn} />

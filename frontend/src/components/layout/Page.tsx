@@ -8,11 +8,12 @@ import { cn } from "@heroui/theme";
 
 import { title as titleStyle } from "@/styles/primitives";
 
-export function PageTitle({ title, subtitle }: { title: ReactNode; subtitle?: ReactNode }) {
+export function PageTitle({ title, subtitle, who }: { title: ReactNode; subtitle?: ReactNode; /** who uses this page: shown as "For: …" so nobody has to guess */ who?: ReactNode }) {
     return (
         <div className="min-w-0">
             <h1 className={titleStyle({ size: "20px" })}>{title}</h1>
             {subtitle && <p className="mt-1 text-sm text-ink-500 dark:text-ink-400">{subtitle}</p>}
+            {who && <p className="eyebrow mt-2">For: {who}</p>}
         </div>
     );
 }

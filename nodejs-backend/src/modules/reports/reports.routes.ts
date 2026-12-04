@@ -9,6 +9,7 @@ import * as combined from './combined.service';
 import * as effSummary from './efficiencySummary.service';
 import { sendJava } from '../../utils/javaCompat';
 import * as perfReport from './performanceReport.service';
+import { hierarchyTeamOf, teamOrCompany } from '../access/hierarchy';
 import { requireModule } from '../../middlewares/permission';
 import { AppError } from '../../utils/AppError';
 
@@ -67,7 +68,7 @@ const RejectEntrySchema = z.object({
 
 const viewer = (req: { user?: { sub?: string | number; role?: number } }) => ({ id: Number(req.user?.sub), role: Number(req.user?.role) });
 
-// ── Dashboard → Performance Report ──
+// ── Dashboard → Performance Report (was Performance Overview): My / My Team / Company, like the PMS Dashboard ──
 const ymd = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use a date like 2026-01-31');
 const PerformanceReportSchema = z.object({
   from: ymd, to: ymd,
@@ -77,15 +78,36 @@ const PerformanceReportSchema = z.object({
   grain: z.enum(['day', 'month', 'quarter', 'year']).default('month'),
   excludeZero: z.boolean().default(false),
   quarters: z.array(z.coerce.number().int().min(1).max(4)).nullish(),
+  /** My (only me), My Team (me and the people under me by the Hierarchy), Company (everyone, Admins) */
+  view: z.enum(['mine', 'team', 'company']).default('company'),
 }).refine((f) => f.from <= f.to, { message: 'The start date must be on or before the end date', path: ['to'] });
+
+/** The people a Performance Report view covers: null = everyone. Same Hierarchy as the PMS Dashboard (Admins: Team = the people under them). */
+async function reportScope(v: { id: number; role: number }, view: 'mine' | 'team' | 'company') {
+  const team = await hierarchyTeamOf(v.id, v.role);
+  if (view === 'mine') return new Set([v.id]);
+  if (view === 'team') { const t = team === 'all' ? await teamOrCompany(v.id) : team; return t === 'all' ? null : new Set([v.id, ...t]); }
+  if (team !== 'all') throw AppError.forbidden('The Company Performance Report is for Admins only');
+  return null;
+}
+
+router.get('/performance-report/context', requireModule('perf_report', 'read'), async (req, res, next) => {
+  try {
+    const v = viewer(req);
+    const team = await hierarchyTeamOf(v.id, v.role);
+    sendSuccess(res, { viewer: { id: v.id, admin: team === 'all', kind: team === 'all' ? 'admin' : team.size ? 'lead' : 'employee' } });
+  } catch (e) { next(e); }
+});
 
 router.post('/performance-report', requireModule('perf_report', 'read'), validate(PerformanceReportSchema), async (req, res, next) => {
   try {
     const v = viewer(req);
-    if (v.role !== 1) throw AppError.forbidden('Performance Overview is for Admins only');
-    const scope = await perfReport.scopeOf(v.id, v.role);
-    if (scope && req.body.userId && !scope.has(req.body.userId)) throw AppError.forbidden('You can see only your own and your team’s performance');
-    sendSuccess(res, await perfReport.performanceReport(req.body, scope));
+    const view = req.body.view as 'mine' | 'team' | 'company';
+    const scope = await reportScope(v, view);
+    // "My" is always one person: the viewer
+    const body = view === 'mine' ? { ...req.body, userId: v.id, departmentId: null, subDepartmentId: null } : req.body;
+    if (scope && body.userId && !scope.has(body.userId)) throw AppError.forbidden('You can see only your own and your team’s performance');
+    sendSuccess(res, await perfReport.performanceReport(body, scope));
   } catch (e) { next(e); }
 });
 
@@ -93,9 +115,8 @@ router.get('/performance-report/options', requireModule('perf_report', 'read'), 
   try {
     const from = String(req.query['from'] ?? ''), to = String(req.query['to'] ?? '');
     if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) throw AppError.badRequest('from and to must be dates like 2026-01-31');
-    const v = viewer(req);
-    if (v.role !== 1) throw AppError.forbidden('Performance Overview is for Admins only');
-    sendSuccess(res, await perfReport.performanceReportOptions(from, to, await perfReport.scopeOf(v.id, v.role)));
+    const view = ['mine', 'team', 'company'].includes(String(req.query['view'])) ? String(req.query['view']) as 'mine' | 'team' | 'company' : 'company';
+    sendSuccess(res, await perfReport.performanceReportOptions(from, to, await reportScope(viewer(req), view)));
   } catch (e) { next(e); }
 });
 

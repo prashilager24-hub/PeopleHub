@@ -9,7 +9,9 @@ import { authenticate } from '../../middlewares/auth';
 import { requireModule } from '../../middlewares/permission';
 import { validate } from '../../middlewares/validate';
 import { AppError } from '../../utils/AppError';
-import { assertHr, isHr, who, wrap } from './hrms.common';
+import { pool } from '../../config/db';
+import { assessorsOf } from '../access/hierarchy';
+import { assertHr, isHr, personOf, today, who, wrap, ymd } from './hrms.common';
 import * as leave from './leave.service';
 import * as att from './attendance.service';
 import * as prob from './probation.service';
@@ -18,6 +20,7 @@ import * as docs from './documents.service';
 import * as onb from './onboarding.service';
 import * as people from './people.service';
 import * as rep from './reports.service';
+import * as home from './home.service';
 
 const router = Router();
 router.use(authenticate);
@@ -48,6 +51,25 @@ router.get('/dashboard', requireModule('hub_dashboard_hrms'), wrap((req) => rep.
 
 // ── Leave ──
 const L = 'hub_hrms_leave';
+// ── My Space (the home page): only the signed-in person's own leave and calendar, for everyone ──
+router.get('/home', wrap(async (req) => {
+  const v = who(req), year = yearOf(req.query['year']);
+  const [p, bal, mine, hol, [dob], a, extra] = await Promise.all([
+    personOf(v.id), leave.balances(v.id, year), leave.myRequests(v.id), leave.holidays(year),
+    pool.query<import('mysql2/promise').RowDataPacket[]>('SELECT DateOfBirth FROM HrmsEmployee WHERE UserID = ?', [v.id]),
+    assessorsOf(v.id), home.extras(v, year),
+  ]);
+  const t = today();
+  return {
+    today: t, year, person: { employeeId: p.employeeId, name: p.name, designation: p.designation, department: p.department, joinedOn: p.joinedOn, reportsTo: a.accessor1?.name ?? null },
+    birthday: dob?.[0]?.['DateOfBirth'] ? ymd(dob[0]['DateOfBirth'])!.slice(5) : null,
+    balances: bal.filter((b) => b.limited).map((b) => ({ code: b.code, name: b.name, color: b.color, granted: b.granted + b.adjusted, availed: b.availed, pending: b.pending, balance: b.balance })),
+    requests: mine.filter((r) => r.to >= `${year}-01-01` && r.from <= `${year}-12-31` && r.status !== 'CANCELLED' && r.status !== 'REJECTED')
+      .map((r) => ({ id: r.id, type: r.typeName, code: r.code, from: r.from, to: r.to, days: r.days, status: r.status })),
+    holidays: hol, ...extra,
+  };
+}));
+
 router.get('/leave/types', requireModule(L), wrap((req) => leave.types(req.query['all'] === '1')));
 router.put('/leave/types', requireModule(L, 'update'), validate(z.object({
   code: z.string().trim().regex(/^[A-Za-z]{2,6}$/, 'Use 2–6 letters'), name: text(60, 2), yearlyQuota: z.number().min(0).max(365).nullable(),

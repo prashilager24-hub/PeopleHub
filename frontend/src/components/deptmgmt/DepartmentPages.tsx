@@ -137,7 +137,7 @@ export function DepartmentPage({ id }: { id: number }) {
                     <div className="flex flex-wrap items-center gap-2"><CodeTag code={d.code} /><TypeTag type={d.type} /><StatusText on={d.active} /></div>
                     <h1 className="mt-2 text-[26px] font-black uppercase leading-tight tracking-tight text-ink-900 dark:text-white">{d.name}</h1>
                     <p className="mt-1 text-sm text-ink-500 dark:text-ink-400">Goal criteria <b className="text-ink-800 dark:text-ink-100">{criteriaLabel(d.goalCriteria)}</b> · Target criteria <b className="text-ink-800 dark:text-ink-100">{criteriaLabel(d.targetCriteria)}</b>{d.createdAt && <> · created {fmt(d.createdAt)}</>}</p>
-                    {d.description && <p className="mt-2 max-w-3xl text-sm text-ink-700 dark:text-ink-200">{d.description}</p>}
+                    {d.description && <p className="mt-2 text-sm text-ink-700 dark:text-ink-200">{d.description}</p>}
                 </div>
                 <div className="flex flex-wrap gap-2">
                     {canWrite && <Button variant="bordered" startContent={<Pencil size={14} />} onPress={() => setEditDept(true)}>Edit department</Button>}
@@ -287,7 +287,7 @@ export function SubDepartmentPage({ id }: { id: number }) {
                 </div>
                 <h1 className="mt-2 text-[26px] font-black uppercase leading-tight tracking-tight text-ink-900 dark:text-white">{s.name}</h1>
                 <p className="mt-1 text-sm text-ink-500 dark:text-ink-400">{d ? <>Goal and target criteria come from {d.name}: <b className="text-ink-800 dark:text-ink-100">{criteriaLabel(d.goalCriteria)} · {criteriaLabel(d.targetCriteria)}</b></> : "Place it in a department to give it goal and target criteria."}</p>
-                {s.description && <p className="mt-2 max-w-3xl text-sm text-ink-700 dark:text-ink-200">{s.description}</p>}
+                {s.description && <p className="mt-2 text-sm text-ink-700 dark:text-ink-200">{s.description}</p>}
             </div>
             {canWrite && (
                 <div className="flex flex-wrap gap-2">

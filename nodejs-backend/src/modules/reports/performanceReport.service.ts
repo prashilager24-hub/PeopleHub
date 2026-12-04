@@ -25,7 +25,7 @@ import { pool } from '../../config/db';
 import { EFFECTIVE_GOAL, OVER_TARGET_MINUS_10, dayTargetRule } from '../calculations/calculationLogic';
 import { teamOf } from '../access/team';
 import { enrichedDayRows } from './efficiencySummary.service';
-import { computePms, renderHumanReason, renderReason, type HumanReason, type MetricDetail, type PmsResult } from '../pms/pmsScore';
+import { STANDARD_GOAL_WEIGHT, computePms, renderHumanReason, renderReason, type HumanReason, type MetricDetail, type PmsResult } from '../pms/pmsScore';
 
 type DbRow = mysql.RowDataPacket;
 type Row = Record<string, any>;
@@ -125,7 +125,7 @@ export async function performanceReport(f: PerformanceReportRequest, scope: Set<
   if (f.subDepartmentId) { gConds.push('ug.DepartmentID = ?'); gParams.push(f.subDepartmentId); }
   const [goalRows] = await pool.query<DbRow[]>(
     `SELECT ug.UserGoalDataID, ug.UserID, u.UserName, ug.DepartmentID, ug.GoalID, DATE_FORMAT(ug.WorkDate,'%Y-%m-%d') AS WorkDate,
-            ${EFFECTIVE_GOAL} AS Goal, ug.AchievedGoal, ug.Comment, g.GoalName, g.GoalMetric, g.Frequency
+            ${EFFECTIVE_GOAL} AS Goal, ug.AchievedGoal, ug.Comment, ug.EntryPeriod, g.GoalName, g.GoalMetric, g.Frequency
      FROM UserGoalData ug JOIN Users u ON u.UserID = ug.UserID LEFT JOIN DepartmentGoal g ON g.GoalID = ug.GoalID
      WHERE ${gConds.join(' AND ')} ORDER BY ug.WorkDate, ug.UserGoalDataID`, gParams);
   const goals = goalRows
@@ -145,7 +145,7 @@ export async function performanceReport(f: PerformanceReportRequest, scope: Set<
   if (f.subDepartmentId) { tConds.push('w.DepartmentID = ?'); tParams.push(f.subDepartmentId); }
   const [targetRows] = await pool.query<DbRow[]>(
     `SELECT w.DailyTaskLogID, w.UserID, u.UserName, w.DepartmentID, w.TaskID, DATE_FORMAT(w.WorkDate,'%Y-%m-%d') AS WorkDate,
-            w.Units, w.AchivedUnits, w.Remarks, tg.TargetName, tg.TargetMetric, tg.Frequency
+            w.Units, w.AchivedUnits, w.Remarks, w.EntryPeriod, tg.TargetName, tg.TargetMetric, tg.Frequency
      FROM UserWorkData w JOIN Users u ON u.UserID = w.UserID LEFT JOIN DepartmentTarget tg ON tg.TargetID = w.TaskID
      WHERE ${tConds.join(' AND ')} ORDER BY w.WorkDate, w.DailyTaskLogID`, tParams);
   // Days whose target a department rule sets (time taken vs planned in Apr – Jun, TAM, …) or an EL-approved revised
@@ -171,10 +171,9 @@ export async function performanceReport(f: PerformanceReportRequest, scope: Set<
   const goalsOf = (u: FullUnit) => u.goals as E[];
 
   // ── Model X (People Hub PMS score, modules/pms/pmsScore.ts) ──
-  // Goal % / Target % for a period: average each metric's entries (each goal / target is one metric), then average the
-  // metrics, so every metric counts the same. Entries with nothing expected (0) are left out; the same entry twice
-  // (same metric, date and figures) counts once. Score = Goal^w × Target^(1−w), w = 0.70 when Goal % > Target %,
-  // else 0.50, plus the person's manager shift for the year the dates end in (±5%, PmsWeightage).
+  // Goal % / Target % on the individual entries: entry → month average → quarter (average of its months) → half year / year
+  // (average of its quarters). Each quarter's PMS Score = Goal^w × Target^(1−w) with that quarter's weightage (PmsQuarterWeight,
+  // standard 60%); a half year / year score is the average of its quarters' scores. Entries with nothing expected are left out.
   type MX = { date: string; metric: string; key: string; pct: number; name: string; unit: string; expected: number | null; achieved: number | null };
   /** The unit to talk in: the metric field when it names something ("No_Of_Meetings_Scheduled" → "meetings scheduled"),
    *  otherwise "units" (many metric fields hold "100%", "100" or "Time") */
@@ -201,21 +200,49 @@ export async function performanceReport(f: PerformanceReportRequest, scope: Set<
     push(mxG, unitFor(n(g['UserID']), String(g['UserName']), n(g['DepartmentID'])).key, { date, metric, key: `${metric}|${date}|${n(g['Goal'])}|${n(g['AchievedGoal'])}`, pct: n(g['pct']),
       name: String(g['GoalName'] ?? 'Goal'), unit: unitOf(g['GoalMetric'], g['GoalName']), expected: n(g['Goal']), achieved: n(g['AchievedGoal']) });
   }
+  // One side (Goal % or Target %) worked out on the individual entries: an entry's % → its MONTH's average (all the month's
+  // entries added and divided by their number) → a QUARTER is the average of its months → several quarters (half year, year)
+  // are the average of their quarters. The same entry twice (same metric, date and figures) counts once.
   const mxAvg = (list: MX[], keep: (e: MX) => boolean = () => true) => {
-    const seen = new Set<string>(); const by = new Map<string, number[]>();
-    for (const e of list) { if (!keep(e) || seen.has(e.key)) continue; seen.add(e.key); by.set(e.metric, [...(by.get(e.metric) ?? []), e.pct]); }
-    const ms = [...by.values()].map((v) => mean(v)!);
-    return { pct: mean(ms), metrics: ms.length, entries: seen.size };
+    const seen = new Set<string>(); const byMonth = new Map<string, number[]>(); const metrics = new Set<string>();
+    for (const e of list) { if (!keep(e) || seen.has(e.key)) continue; seen.add(e.key); metrics.add(e.metric); const m = periodOf(e.date, 'month'); byMonth.set(m, [...(byMonth.get(m) ?? []), e.pct]); }
+    const byQuarterMonths = new Map<string, number[]>();
+    for (const [m, v] of byMonth) { const q = periodOf(`${m}-01`, 'quarter'); byQuarterMonths.set(q, [...(byQuarterMonths.get(q) ?? []), mean(v)!]); }
+    // a quarter is (month 1 + month 2 + month 3) ÷ 3: a month with no entries counts as 0 ("they have not entered"). Only months that
+    // have started and fall inside the report's dates count, so a quarter still running is not held back by months to come.
+    // (A chart by month or day shows each slice's own average, so nothing is filled there.)
+    const fill = !keep || f.grain === 'quarter' || f.grain === 'year';
+    const nowIso = new Date().toISOString().slice(0, 10), lastDate = f.to < nowIso ? f.to : nowIso;
+    const monthsOf = (q: string) => {
+      const y = Number(q.slice(0, 4)), k = Number(q.slice(6)); let c = 0;
+      for (let mo = k * 3 - 2; mo <= k * 3; mo++) { const start = `${y}-${pad(mo)}-01`, end = `${y}-${pad(mo)}-${lastDayOf(y, mo)}`; if (end >= f.from && start <= lastDate) c++; }
+      return c;
+    };
+    const byQuarter = new Map([...byQuarterMonths].map(([q, v]) => [q, v.reduce((x, y) => x + y, 0) / (fill ? Math.max(v.length, monthsOf(q)) : v.length)] as const));
+    return { pct: mean([...byQuarter.values()]), byQuarter, metrics: metrics.size, entries: seen.size };
   };
   const shiftYear = Number(f.to.slice(0, 4));
   const mxUserIds = [...new Set([...units.values()].map((u) => u.userId))];
-  const [shiftRows] = mxUserIds.length
-    ? await pool.query<DbRow[]>('SELECT UserID, GoalShift FROM PmsWeightage WHERE PeriodYear = ? AND UserID IN (?)', [shiftYear, mxUserIds])
+  // Goal weight per person and quarter (Target & Goals → Weightage); no row = the standard 60 / 40
+  const [weightRows] = mxUserIds.length
+    ? await pool.query<DbRow[]>('SELECT UserID, PeriodYear, Quarter, GoalWeight FROM PmsQuarterWeight WHERE UserID IN (?) AND PeriodYear BETWEEN ? AND ?', [mxUserIds, Number(f.from.slice(0, 4)), Number(f.to.slice(0, 4))])
     : [[] as DbRow[]];
-  const shiftOf = new Map(shiftRows.map((r) => [n(r['UserID']), n(r['GoalShift'])]));
+  const weightOf = new Map(weightRows.map((r) => [`${n(r['UserID'])}|${n(r['PeriodYear'])}-Q${n(r['Quarter'])}`, n(r['GoalWeight']) / 100]));
+  /** The Goal weight for the entries in play: that quarter's weight, or the average of the quarters they fall in */
+  const goalWeightFor = (uid: number, entries: MX[]) => {
+    const qs = [...new Set(entries.map((e) => periodOf(e.date, 'quarter')))];
+    return qs.length ? mean(qs.map((q) => weightOf.get(`${uid}|${q}`) ?? STANDARD_GOAL_WEIGHT))! : STANDARD_GOAL_WEIGHT;
+  };
   const mxScore = (gList: MX[], tList: MX[], uid: number, keep?: (e: MX) => boolean) => {
     const g = mxAvg(gList, keep), t = mxAvg(tList, keep);
-    return { goal: g, target: t, result: computePms({ goalPct: g.pct == null ? null : g.pct / 100, targetPct: t.pct == null ? null : t.pct / 100, managerShift: shiftOf.get(uid) ?? 0 }) };
+    const inPlay = [...gList, ...tList].filter((e) => !keep || keep(e));
+    let result = computePms({ goalPct: g.pct == null ? null : g.pct / 100, targetPct: t.pct == null ? null : t.pct / 100, goalWeight: goalWeightFor(uid, inPlay) });
+    // each quarter gets its own PMS Score from its Goal %, Target % and its weightage; a half year / year is the average of its quarters' scores
+    const qScores = [...g.byQuarter.keys()].filter((q) => t.byQuarter.has(q))
+      .map((q) => computePms({ goalPct: g.byQuarter.get(q)! / 100, targetPct: t.byQuarter.get(q)! / 100, goalWeight: weightOf.get(`${uid}|${q}`) ?? STANDARD_GOAL_WEIGHT }).score)
+      .filter((x): x is number => x != null);
+    if (qScores.length > 1 && result.score != null) result = { ...result, score: mean(qScores)! };
+    return { goal: g, target: t, result };
   };
   const unitMx = (u: FullUnit, keep?: (e: MX) => boolean) => mxScore(mxG.get(u.key) ?? [], mxT.get(u.key) ?? [], u.userId, keep);
   const pctOf = (x: number | null) => (x == null ? null : r2(x * 100));
@@ -261,7 +288,7 @@ export async function performanceReport(f: PerformanceReportRequest, scope: Set<
       id: -(i + 1), period: periodOf(String(r['WorkDate']), f.grain), date: String(r['WorkDate']), userId: uid, associate: r['UserName'],
       subDepartment: subDept(sub).name, department: org.dept.get(subDept(sub).dept), targetName: rule,
       frequency: 'Daily', days: 1, expected: rev ? r2(n(r['revisedTargetValue'])) : null, achieved: rev ? r2(n(r['achievedUnits'])) : null, pct: r2(n(r['TargetAchievedPercent'])),
-      allocatedHrs: r2(n(r['AllocatedTimeHrs'])), takenHrs: r2(n(r['TotalTimeOfWork'])), remarks: '',
+      allocatedHrs: r2(n(r['AllocatedTimeHrs'])), takenHrs: r2(n(r['TotalTimeOfWork'])), remarks: '', entryPeriod: null,
     };
   });
   const targetTable = [...ruleRows, ...targets.map((w) => {
@@ -271,7 +298,7 @@ export async function performanceReport(f: PerformanceReportRequest, scope: Set<
       id: n(w['DailyTaskLogID']), period: periodOf(String(w['WorkDate']), f.grain), date: w['WorkDate'], userId: uid, associate: w['UserName'],
       subDepartment: subDept(sub).name, department: org.dept.get(subDept(sub).dept), targetName: w['TargetName'] ?? `Target not in target list (ID ${w['TaskID'] ?? '—'})`,
       frequency: w['Frequency'] ?? null, days: 1, expected: r2(units), achieved: r2(got), pct: r2(entryPct(w)),
-      allocatedHrs: r2(h?.alloc ?? 0), takenHrs: r2(h?.work ?? 0), remarks: String(w['Remarks'] ?? '').trim(),
+      allocatedHrs: r2(h?.alloc ?? 0), takenHrs: r2(h?.work ?? 0), remarks: String(w['Remarks'] ?? '').trim(), entryPeriod: w['EntryPeriod'] ?? null,
     };
   })].sort((a, b) => String(a.date).localeCompare(String(b.date)) || String(a.associate).localeCompare(String(b.associate)));
 
@@ -282,7 +309,7 @@ export async function performanceReport(f: PerformanceReportRequest, scope: Set<
       id: n(g['UserGoalDataID']), period: periodOf(String(g['WorkDate']), f.grain), date: g['WorkDate'], userId: uid, associate: g['UserName'],
       subDepartment: subDept(sub).name, department: org.dept.get(subDept(sub).dept), goalName: g['GoalName'] ?? `Goal ${g['GoalID']}`,
       frequency: g['Frequency'] ?? null, expected: r2(n(g['Goal'])), achieved: r2(n(g['AchievedGoal'])), pct: r2(n(g['pct'])), entries: 1,
-      remarks: String(g['Comment'] ?? '').trim(),
+      remarks: String(g['Comment'] ?? '').trim(), entryPeriod: g['EntryPeriod'] ?? null,
     };
   });
   const goalBreakdown = null;

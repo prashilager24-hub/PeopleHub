@@ -1,5 +1,6 @@
 import { Navigate, Route } from "react-router-dom";
 import { homePath } from "@/lib/permissions";
+import MySpace from "@/peoplehub/views/home/MySpace";
 import HubShell from "@/peoplehub/HubShell";
 import { ModulePage } from "@/peoplehub/ModulePage";
 import { MODULES, type ModuleId } from "@/peoplehub/modules/registry";
@@ -18,6 +19,7 @@ import { InterviewStages } from "@/peoplehub/views/talent/InterviewStages";
 import { OfferLetter } from "@/peoplehub/views/talent/OfferLetter";
 import { PmsDashboard, TargetGoals } from "@/peoplehub/views/pms/TargetGoals";
 import { EpaReview } from "@/peoplehub/views/pms/EpaReview";
+import { WeightagePage } from "@/peoplehub/views/pms/Weightage";
 import { DailyTasks } from "@/peoplehub/views/pms/DailyTasks";
 import { Worklog } from "@/peoplehub/views/pms/Worklog";
 import { FinanceVariablePay, MyVariablePay, TeamVariablePay, VariablePayEligibility } from "@/peoplehub/views/variablePay/VariablePay";
@@ -28,9 +30,11 @@ import { ApplicantsDatabase } from "@/peoplehub/views/talent/ApplicantsDatabase"
 
 /** Hand-built People Hub screens; every other /hub page is drawn from its config in modules/registry (sample data) */
 const CUSTOM: Record<string, React.ReactNode> = {
+  home: <MySpace />, // the landing page of everyone: own details, leave, calendar (server /hrms/home)
   "dashboard/hrms": <HrmsDashboard />, // real data (HRMS)
   "dashboard/pms": <PmsDashboard />, // real data (same figures as Target & Goals)
   "taskly/goals": <TargetGoals />, // real data: targets and goals from Taskly
+  "taskly/weightage": <WeightagePage />, // real data: Goal / Target weightage per person and quarter (server /target-goals/weightage)
   "taskly/epa-review": <EpaReview />, // real data: quarter-wise EPA (server /epa)
   "taskly/daily-tasks": <DailyTasks />, // real data: the task entry of Daily Activity (server /daily-tasks)
   "taskly/worklog": <Worklog />,

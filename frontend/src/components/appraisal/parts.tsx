@@ -1,3 +1,4 @@
+import { useCanOverride } from "./useCanOverride";
 import type { ReactNode } from "react";
 import { Lock } from "lucide-react";
 import { cn } from "@heroui/theme";
@@ -33,7 +34,10 @@ export const ownInvalid = (o: OwnVariable, amount: number | null) => !!o && (o.v
 
 /** "Variable pay override": a tick, then Custom % or Custom ₹ and the value */
 function OverrideControl({ level, value, own, onOwn, disabled, tooMuch, compact }: { level: Level; value: number | null; own: OwnVariable; onOwn: (v: OwnVariable) => void; disabled?: boolean; tooMuch?: boolean; compact?: boolean }) {
+    const may = useCanOverride();
     const s = value != null ? splitPreview(value, level, own) : null;
+    // only an EL or an Admin sets a custom variable pay; anyone else sees nothing (a saved one still shows, so it can be seen)
+    if (!may && !own) return null;
     return (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
             <Checkbox size="sm" isSelected={!!own} isDisabled={disabled} onValueChange={(on) => onOwn(on ? { mode: "PCT", value: VARIABLE_PCT[level] } : null)}>

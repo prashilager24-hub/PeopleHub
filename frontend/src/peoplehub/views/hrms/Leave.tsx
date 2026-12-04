@@ -113,8 +113,11 @@ function MonthGrid({ month, from, to, onPick, holidays, taken }: { month: string
 }
 
 function ApplyLeave({ mine, onDone, userId, onBehalfName }: { mine: { types: LeaveType[]; balances: Balance[]; holidays: Holiday[]; requests: Req[] }; onDone: () => void; userId?: number; onBehalfName?: string }) {
-  const [month, setMonth] = useState(todayIso().slice(0, 7));
-  const [from, setFrom] = useState<string | null>(null);
+  // My Space sends a clicked calendar date as ?date=YYYY-MM-DD
+  const [params] = useSearchParams();
+  const pre = /^\d{4}-\d{2}-\d{2}$/.test(params.get("date") ?? "") && !userId ? params.get("date") : null;
+  const [month, setMonth] = useState((pre ?? todayIso()).slice(0, 7));
+  const [from, setFrom] = useState<string | null>(pre);
   const [to, setTo] = useState<string | null>(null);
   const [code, setCode] = useState<string>(mine.types[0]?.code ?? "");
   const [session, setSession] = useState("FULL");

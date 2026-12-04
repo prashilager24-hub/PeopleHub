@@ -34,8 +34,8 @@ const API = "/t2.0/authentificationUtilization";
 const adminUser = () => getOriginalUser() ?? getCurrentUser();
 
 export function canSwitchUser() {
-    // Backend /user/switch allows Root (role 1) only; Access Management will make this a permission
-    return adminUser()?.userRole === 1;
+    // Only the Super Admin user type (the Admin role does not get it); the server checks it too. userType comes with the sign-in.
+    return (adminUser() as { userType?: string } | null)?.userType === "SUPER_ADMIN";
 }
 
 export default function SwitchUserModal() {

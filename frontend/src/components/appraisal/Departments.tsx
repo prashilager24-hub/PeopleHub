@@ -5,6 +5,7 @@ import { cn } from "@heroui/theme";
 import { MessageSquareWarning, Search } from "lucide-react";
 
 import { Panel, SummaryBar } from "@/components/layout/Page";
+import { useCrumbs } from "@/components/layout/crumbs";
 import { BackButton, Button, Chip, Tab, Tabs, Textarea, addToast } from "@/components/ui";
 import { appraisalApi, errorText, type BoardRow, type Round, type RoundPerson } from "./api";
 import { LEVEL_LABEL, SHARE_COLOR, SHARE_LABEL, ctcRise, day, inr, parseAmount, periodLabel, showAmount } from "./format";
@@ -82,7 +83,12 @@ export function DepartmentBoard() {
                                         <td className="px-3 py-3 text-right tabular-nums">{r.budget == null ? <span className="text-xs text-ink-400">Not set</span> : inr(r.budget)}</td>
                                         <td className="px-3 py-3"><RoundChip status={r.status} /></td>
                                         <td className="whitespace-nowrap px-3 py-3 text-xs text-ink-500">{r.lastActivity ? new Date(r.lastActivity).toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) : "—"}</td>
-                                        <td className="px-3 py-3 text-right"><Button size="sm" color={r.status === "BUDGET_NEGOTIATION" ? "danger" : forMe(r.status) ? "primary" : "default"} variant={forMe(r.status) ? "solid" : "bordered"} isDisabled={!r.people} onPress={() => nav(`/appraisal/departments/${r.departmentId}/${period}${r.status === "FINALISED" ? "?view=split" : ""}`)}>{r.status === "BUDGET_NEGOTIATION" ? "Respond" : r.status === "READY_FOR_FINANCE" ? "Set budget" : r.status === "FINALISED" ? "View split" : "Open"}</Button></td>
+                                        <td className="px-3 py-3 text-right">
+                                            {/* a department opens for its budget only once every appeal is in */}
+                                            {r.status === "COLLECTING" || !r.people
+                                                ? <span className="text-xs text-ink-400">{r.people ? `Waiting for ${r.people - r.submitted} appeal${r.people - r.submitted === 1 ? "" : "s"}` : "No appraisals"}</span>
+                                                : <Button size="sm" color={r.status === "BUDGET_NEGOTIATION" ? "danger" : forMe(r.status) ? "primary" : "default"} variant={forMe(r.status) ? "solid" : "bordered"} isDisabled={!r.people} onPress={() => nav(`/appraisal/departments/${r.departmentId}/${period}${r.status === "FINALISED" ? "?view=split" : ""}`)}>{r.status === "BUDGET_NEGOTIATION" ? "Respond" : r.status === "READY_FOR_FINANCE" ? "Set budget" : r.status === "FINALISED" ? "View split" : "Open"}</Button>}
+                                        </td>
                                     </tr>
                                 ))}
                                 {!shown.length && <tr><td colSpan={9} className="px-4 py-12 text-center text-sm text-ink-500">No department matches.</td></tr>}
@@ -134,6 +140,7 @@ export function DepartmentDetail() {
     }, [departmentId, period]);
     useEffect(() => { load(); }, [load]);
     useEffect(() => { if (r && !r.elSentAt && tab === "split") setTab("budget"); }, [r, tab]);
+    useCrumbs(r ? [{ label: r.department }] : []);
     if (!r) return <div className="flex justify-center py-20"><Spinner /></div>;
 
     const timeline = [...r.people].sort((a, b) => (a.submittedAt ?? "9").localeCompare(b.submittedAt ?? "9"));

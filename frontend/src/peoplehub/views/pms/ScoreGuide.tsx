@@ -5,8 +5,8 @@ import { Button, Modal, ModalBody, ModalContent, ModalFooter, ModalHeader } from
 /** "How your score is calculated": the "Your PMS score, simply explained" note, word for word */
 const EXAMPLES: [string, string, string, string, string][] = [
   ["Person A", "70%", "70%", "70%", "Level on both, so the score is the same number."],
-  ["Person B", "100%", "20%", "about 62%", "Goal is done, so it counts more. The low Target still holds the score back."],
-  ["Person C", "10%", "200%", "about 39%", "Lots of activity, but almost no result. A very high Target can't hide a very low Goal."],
+  ["Person B", "100%", "20%", "about 53%", "Goal is done, so it counts more. The low Target still holds the score back."],
+  ["Person C", "10%", "200%", "about 33%", "Lots of activity, but almost no result. A very high Target can't hide a very low Goal."],
 ];
 
 function H({ children }: { children: React.ReactNode }) {
@@ -48,7 +48,7 @@ export function ScoreGuide({ open, onClose }: { open: boolean; onClose: () => vo
           <ol className="list-decimal space-y-1 pl-5">
             <li><b>You need both.</b> Like the two wheels of a bicycle, a strong Goal and a strong Target together give the best score.</li>
             <li><b>Your weaker side matters most.</b> If one is low, it pulls your score down, however high the other one is.</li>
-            <li><b>Goal comes first.</b> If your Goal is ahead, it counts for more, because it is the main result of your job.</li>
+            <li><b>Goal comes first.</b> Your Goal counts for 60% and your Target for 40%, because the Goal is the main result of your job. Your manager can change this split for a quarter (Target &amp; Goals, Weightage) and gives a reason.</li>
           </ol>
 
           <H>Quick examples</H>
@@ -71,7 +71,7 @@ export function ScoreGuide({ open, onClose }: { open: boolean; onClose: () => vo
 
           <H>How to raise your score</H>
           <p>Work on your weaker side first. It gives you the biggest jump.</p>
-          <p>Your score card shows this for you under <b>What would raise it most</b>. For example, with 83% Goal and 25% Target, lifting Target by 10 points takes the score from about 58% to about 64%. Lifting Goal by the same amount only takes it to about 63%.</p>
+          <p>For example, with 83% Goal and 25% Target, lifting Target by 10 points takes the score from about 51% to about 59%. Lifting Goal by the same amount only takes it to about 55%.</p>
 
           <H>Good to know</H>
           <ul className="list-disc space-y-1 pl-5">

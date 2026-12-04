@@ -50,7 +50,7 @@ interface ViewBase {
     self: { answers: Record<string, string>; submittedAt: string | null } | null;
     expected: Money | null; target: Money | null; pms: PmsQuarter[]; slots: { n: number; quarter: string; year: number; achievement?: string; failure?: string }[];
     /** the EPA Review rows of the appraisal's quarters ("Goals and targets by quarter") */
-    epa?: EpaRow[];
+    epa?: EpaRow[]; epaTotal?: { goalPct: number | null; targetPct: number | null; score: number | null } | null;
     approved: Money | null; requests: ChangeRequest[]; response: Response | null;
 }
 /** My Appraisal */
@@ -99,6 +99,8 @@ export interface Availability {
     my: { show: boolean; status: Status | null; cycleId: number | null };
     departments: { show: boolean; pending: number }; overview: { show: boolean }; split: { show: boolean; pending: number }; allocation: { show: boolean; pending: number };
     requests: { show: boolean }; hr: { show: boolean; pending: number }; setup: { show: boolean; edit: boolean }; any: boolean;
+    /** may set a custom variable pay (an EL or an Admin) */
+    canOverride?: boolean;
 }
 export type CycleMonth = "APRIL" | "OCTOBER";
 export interface PersonSetup {
@@ -106,7 +108,7 @@ export interface PersonSetup {
     dateOfJoining: string | null; level: Level | null; currentAnnualCtc: number | null;
     cycleMonth: CycleMonth | null; cycles: number; latestCycle: { start: string; status: Status } | null;
 }
-export interface PersonBody { dateOfJoining: string | null; level: Level | null; currentAnnualCtc: number | null }
+export interface PersonBody { level: Level | null; currentAnnualCtc: number | null; appraisalCycle: CycleMonth | null }
 
 /** Who acts as Finance: chosen in Appraisal Setup, or the head of the Strategic Financial Management department */
 export interface FinanceHead { userId: number | null; name: string | null; email: string | null; department: string }

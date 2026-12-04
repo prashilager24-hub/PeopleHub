@@ -14,7 +14,7 @@ import ProfilePage from "@/pages/profile";
 import UserLocationsPage from "@/pages/userLocations";
 import NotificationsPage from "@/pages/notifications";
 import { PmsIndex, PmsDashboardPage, PmsFeedbackPage, PmsQuarterlyPage, PmsMyQuarterPage, PmsReportPage } from "@/pages/pmsPages";
-import { MyAppraisalPage, AppraisalOverviewPage, AppraisalDepartmentsPage, DepartmentDetailPage, SplitPage, AllocationPage, RequestsPage, PersonPage, HrPostponementsPage, AppraisalSetupPage } from "@/pages/appraisalPages";
+import { MyAppraisalPage, AppraisalDepartmentsPage, DepartmentDetailPage, SplitPage, AllocationPage, RequestsPage, PersonPage, HrPostponementsPage, AppraisalSetupPage } from "@/pages/appraisalPages";
 import Efficiency from "./pages/efficiency";
 import PerformanceReport from "./pages/performanceReport";
 import ResetPasswordPage from "./pages/forgotPassword";
@@ -82,7 +82,7 @@ function App() {
         <Route path="/appraisal" element={<ProtectedRoute module="appr_my"><MyAppraisalPage /></ProtectedRoute>} />
         <Route path="/appraisal/departments" element={<ProtectedRoute module="appr_departments"><AppraisalDepartmentsPage /></ProtectedRoute>} />
         <Route path="/appraisal/departments/:departmentId/:period" element={<ProtectedRoute module="appraisal"><DepartmentDetailPage /></ProtectedRoute>} />
-        <Route path="/appraisal/overview" element={<ProtectedRoute module="appr_overview"><AppraisalOverviewPage /></ProtectedRoute>} />
+        <Route path="/appraisal/overview" element={<Navigate to="/appraisal/departments" replace />} />
         <Route path="/appraisal/split" element={<ProtectedRoute module="appr_split"><SplitPage /></ProtectedRoute>} />
         <Route path="/appraisal/allocation" element={<ProtectedRoute module="appr_allocation"><AllocationPage /></ProtectedRoute>} />
         <Route path="/appraisal/requests" element={<ProtectedRoute module="appr_requests"><RequestsPage /></ProtectedRoute>} />

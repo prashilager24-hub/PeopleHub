@@ -8,7 +8,7 @@ export interface ModuleDef { id: string; label: string; description: string; chi
 export const CATALOG: ModuleDef[] = [
   {
     id: 'dashboard', label: 'Dashboard', description: 'Overview dashboard and the attention cards', children: [
-      { id: 'perf_report', label: 'Performance Overview', description: '% of target and goal achieved and working hours for the whole company (Admins only)' },
+      { id: 'perf_report', label: 'Performance Report', description: '% of target and goal achieved and working hours: My, My Team and (Admins) Company Performance Report' },
     ],
   },
   { id: 'dataentry', label: 'Daily Activity', description: 'Log and review daily task, target and goal entries' },
@@ -56,7 +56,7 @@ export const CATALOG: ModuleDef[] = [
       { id: 'appr_allocation', label: 'Team Allocation', description: 'Give hikes to their own people (when someone reports to them or they got a share)' },
       { id: 'appr_requests', label: 'Change Requests', description: 'Ask for or decide changes to a hike' },
       { id: 'appr_hr', label: 'HR Postponements', description: 'Follow up postponed appraisals (HR)' },
-      { id: 'appr_setup', label: 'Appraisal Setup', description: 'Joining date, level and CTC; read to view, update to change' },
+      { id: 'appr_setup', label: 'Appraisal Setup', description: 'Level, current CTC and appraisal cycle (April or October); read to view, update to change (HR and Admins)' },
     ],
   },
   { id: 'pms_feedback', label: 'Manager Feedback Form', description: 'Write monthly feedback for a team member (its own menu item)' },
@@ -70,6 +70,7 @@ export const CATALOG: ModuleDef[] = [
     ],
   },
   // ── People Hub (ids match frontend/src/peoplehub/nav.ts: hubPageAccess / hubGroupAccess) ──
+  { id: 'hub_home', label: 'People Hub: My Space', description: 'The home page everyone lands on: own details, leave balance and calendar (no work figures)' },
   {
     id: 'hubg_dashboard', label: 'People Hub: Dashboard', description: 'The Dashboard section of the People Hub menu; each page below is its own permission', children: [
       { id: 'hub_dashboard_hrms', label: 'HRMS Dashboard', description: 'My leave, attendance, probation and requests waiting for me (real data); HR also sees the company view' },
@@ -80,7 +81,8 @@ export const CATALOG: ModuleDef[] = [
     id: 'hubg_pms', label: 'People Hub: PMS', description: 'The PMS section of the People Hub menu; each page below is its own permission', children: [
       { id: 'hub_taskly_daily_tasks', label: 'Daily Tasks', description: 'Log the day’s tasks of every sub department the person is in (create), change entries not approved yet (update); leaders see their team, Admins log for anyone' },
       { id: 'hub_taskly_worklog', label: 'Worklog', description: 'People Hub page (sample data for now) (on hold)' },
-      { id: 'hub_taskly_goals', label: 'Target & Goals', description: 'Target and goal entries (real data); everyone adds their own targets, only Admins add goals' },
+      { id: 'hub_taskly_goals', label: 'Target & Goals', description: 'Target and goal entries (real data); everyone adds their own targets and goals, with the period they cover' },
+      { id: 'hub_taskly_weightage', label: 'PMS Weightage', description: 'How much of the PMS score comes from Goal % and Target % (standard 60 / 40), per person and quarter. Only for Executive Leaders, who set their own and their team’s; a Super Admin views it; an Admin has no access' },
       { id: 'hub_taskly_epa_review', label: 'EPA Review', description: 'Quarter-wise goal %, target % and PMS score with self comments, manager and HR feedback; update = HR (sees everyone and writes the HR feedback)' },
     ],
   },
@@ -154,7 +156,14 @@ export const CATALOG: ModuleDef[] = [
       { id: 'hub_finance_salary_revisions', label: 'Salary Revisions', description: 'People Hub page (sample data for now)' },
     ],
   },
-  { id: 'hub_marketing', label: 'People Hub: Marketing & Events', description: 'People Hub page (sample data for now)' },
+  {
+    id: 'hubg_marketing_events', label: 'People Hub: Marketing & Events', description: 'The Marketing & Events section of the People Hub menu; each page below is its own permission', children: [
+      { id: 'hub_marketing', label: 'Events', description: 'Events and campaigns (sample data for now)' },
+      { id: 'hub_marketing_csr_mixers', label: 'CSR: Mixers', description: 'CSR mixers (sample data for now)' },
+      { id: 'hub_marketing_csr_webinars', label: 'CSR: Webinars', description: 'CSR webinars (sample data for now)' },
+      { id: 'hub_marketing_csr_podcasts', label: 'CSR: Podcasts', description: 'CSR podcasts (sample data for now)' },
+    ],
+  },
   { id: 'hub_outings', label: 'People Hub: Quarterly Outing / Team Budget', description: 'People Hub page (sample data for now)' },
   { id: 'hub_ideabox', label: 'People Hub: Ideabox', description: 'People Hub page (sample data for now)' },
   { id: 'hub_brand_kit', label: 'People Hub: Brand Kit', description: 'People Hub page (sample data for now)' },
@@ -178,4 +187,4 @@ export function normalize(input: unknown, implyRead = true): Privileges {
 
 /** Admin / Super Admin: every module, all actions, including My Appraisal, Budget Split, Team Allocation and Change
  *  Requests (they see every page even when it has nothing for them). Appraisal Setup stays view only: HR keeps it. */
-export const FULL_ACCESS: Privileges = Object.fromEntries(MODULE_IDS.map((m) => [m, m === 'appr_setup' ? ['read'] : [...ACTIONS]])) as Privileges;
+export const FULL_ACCESS: Privileges = Object.fromEntries(MODULE_IDS.map((m) => [m, [...ACTIONS]])) as Privileges;

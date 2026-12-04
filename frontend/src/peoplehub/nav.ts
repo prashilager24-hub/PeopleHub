@@ -7,6 +7,7 @@ import {
   LayoutDashboard,
   Lightbulb,
   Laptop,
+  House,
   ListTodo,
   Megaphone,
   Palette,
@@ -28,6 +29,8 @@ export type NavLeaf = {
   hold?: boolean
   /** Not in the menu for anyone, Super Admin included; the page itself still works by its link */
   hidden?: boolean
+  /** A small heading in its section the page sits under, e.g. Marketing & Events → CSR → Mixers */
+  group?: string
 }
 
 export type NavModule = {
@@ -43,6 +46,8 @@ const both: Role[] = ["admin", "employee"]
 const admin: Role[] = ["admin"]
 
 export const NAV: NavModule[] = [
+  // The home page every person lands on: only their own details, leave and calendar
+  { title: "My Space", icon: House, href: "/hub/home", roles: both },
   {
     title: "Dashboard",
     icon: LayoutDashboard,
@@ -58,8 +63,9 @@ export const NAV: NavModule[] = [
     roles: both,
     children: [
       { title: "Daily Tasks", href: "/hub/taskly/daily-tasks", roles: both, hidden: true },
-      { title: "Worklog", href: "/hub/taskly/worklog", roles: both, hold: true },
+      { title: "Worklog", href: "/hub/taskly/worklog", roles: both, hold: true, hidden: true },
       { title: "Target & Goals", href: "/hub/taskly/goals", roles: both },
+      { title: "PMS Weightage", href: "/hub/taskly/weightage", roles: both },
       { title: "EPA Review", href: "/hub/taskly/epa-review", roles: both },
     ],
   },
@@ -115,7 +121,17 @@ export const NAV: NavModule[] = [
       { title: "PIP", href: "/hub/ld/pip", roles: both },
     ],
   },
-  { title: "Marketing & Events", icon: Megaphone, href: "/hub/marketing", roles: both },
+  {
+    title: "Marketing & Events",
+    icon: Megaphone,
+    roles: both,
+    children: [
+      { title: "Events", href: "/hub/marketing", roles: both },
+      { title: "Mixers", href: "/hub/marketing/csr/mixers", roles: both, group: "CSR" },
+      { title: "Webinars", href: "/hub/marketing/csr/webinars", roles: both, group: "CSR" },
+      { title: "Podcasts", href: "/hub/marketing/csr/podcasts", roles: both, group: "CSR" },
+    ],
+  },
   {
     title: "Talent Acquisition",
     icon: BriefcaseBusiness,
@@ -175,8 +191,9 @@ export const FLAT_NAV: FlatNavItem[] = NAV.flatMap((m) =>
     : [{ title: m.title, href: m.href!, roles: m.roles, module: m.title, icon: m.icon }]
 )
 
+/** The page for an address: the exact one, else the longest page it sits under (/hub/marketing/csr/mixers is not "Events") */
 export function findNav(pathname: string) {
-  return FLAT_NAV.find((i) => pathname === i.href || pathname.startsWith(i.href + "/"))
+  return FLAT_NAV.filter((i) => pathname === i.href || pathname.startsWith(i.href + "/")).sort((a, b) => b.href.length - a.href.length)[0]
 }
 
 export function visibleNav(role: Role): NavModule[] {

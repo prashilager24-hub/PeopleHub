@@ -5,7 +5,7 @@ import { AppError } from '../../utils/AppError';
 import { assessorsOf, assessorsOfMany, levelOf } from '../access/hierarchy';
 import { addMonths, currentCycleStart, cycleMonthOf, cycleWindows, periodOf, quarterSlots, splitWith, todayIST, VARIABLE_PCT, type EmployeeLevel, type VariableOverride } from './appraisal.calc';
 import * as flow from './appraisal.flow';
-import { epaRows, slotQuarter } from '../epa/epa.service';
+import { epaRows, epaTotal, slotQuarter } from '../epa/epa.service';
 import { maskCycle, type FullCycle, type Money, type PmsQuarter, type RequestField, type RequestReviews, type Status } from './appraisal.mask';
 
 type Row = mysql.RowDataPacket;
@@ -270,7 +270,7 @@ async function employeeView(full: FullCycle, ctx: Ctx, anyTime = false) {
       appeal: c.status === 'EMPLOYEE_OPEN' && (!TIMED || anyTime || todayIST() <= c.employeeWindowEnd),
       respond: c.status === 'OFFERED', reject: c.status === 'OFFERED' && mayReject(src), ask: true,
     },
-    self: full.self, expected: full.expected, target: full.target, pms: full.pms, slots: full.slots, epa: await epaRows(c.userId, full.slots.map(slotQuarter)),
+    self: full.self, expected: full.expected, target: full.target, pms: full.pms, slots: full.slots, epa: await epaRows(c.userId, full.slots.map(slotQuarter)), epaTotal: await epaTotal(c.userId, full.slots.map(slotQuarter)),
     approved: out ? full.approved : null,
     // the person is told the decision on each request, never what the FL or EL wrote about it
     requests: requestsOf(full, src).map(({ field, value, why, stage, decision }) => ({ field, value, why, stage, decision })),
@@ -309,7 +309,7 @@ export async function cycleFor(cycleId: number, userId: number, appRole: number)
     cycle: { ...full.cycle, currentAnnualCtc: isEl || fin ? full.cycle.currentAnnualCtc : undefined },
     stage: ctx?.stage ?? legacyStage(full.cycle.status), department: ctx?.round.department ?? null,
     route: { source: src, fl: ctx?.fl ?? null, el: ctx?.round.el ?? null },
-    self: full.self, expected: full.expected, target: full.target, pms: full.pms, slots: full.slots, epa: await epaRows(full.cycle.userId, full.slots.map(slotQuarter)),
+    self: full.self, expected: full.expected, target: full.target, pms: full.pms, slots: full.slots, epa: await epaRows(full.cycle.userId, full.slots.map(slotQuarter)), epaTotal: await epaTotal(full.cycle.userId, full.slots.map(slotQuarter)),
     allocation: ctx?.person.allocation ?? null,
     // the reason behind a hike travels upwards only: the FL who wrote it, the EL and the Finance Head
     reason: isEl || isFl || fin ? ctx?.person.reason ?? '' : undefined,
@@ -670,14 +670,18 @@ export async function insertCycle(db: Db, u: Appraisee, start: string, actor: nu
  * (days 1 to 15) is still open; with them off (testing) the latest cycle is started whenever the details are saved.
  * Returns the new cycle's id, or null when there is nothing to start (or it already exists).
  */
+/** The appraisal cycle month: the one set in Appraisal Setup, else the one a joining date gives, else none */
+const cycleMonthFor = (chosen: unknown, joined: unknown): 'APRIL' | 'OCTOBER' | null => (chosen === 'APRIL' || chosen === 'OCTOBER' ? chosen : joined ? cycleMonthOf(String(joined)) : null);
+
 export async function ensureCycle(userId: number, actor: number | null, today: string = todayIST()): Promise<number | null> {
   const [rows] = await pool.execute<Row[]>(
-    `SELECT UserID, EmployeeLevel, CurrentAnnualCtc, ${D('DateOfJoining', 'Joined')} FROM Users
+    `SELECT UserID, EmployeeLevel, CurrentAnnualCtc, AppraisalCycle, ${D('DateOfJoining', 'Joined')} FROM Users
       WHERE UserID = ? AND UserStatus = 1 AND IsUserArchived = 0 AND RoleID <> 1`, [userId]);
   const u = rows[0];
-  if (!u || !u['Joined'] || !u['EmployeeLevel']) return null;
-  const start = currentCycleStart(cycleMonthOf(u['Joined'] as string), today);
-  if ((u['Joined'] as string) >= start) return null; // joined after this cycle began: their first one is the next
+  const month = u ? cycleMonthFor(u['AppraisalCycle'], u['Joined']) : null;
+  if (!u || !month || !u['EmployeeLevel']) return null;
+  const start = currentCycleStart(month, today);
+  if (u['Joined'] && (u['Joined'] as string) >= start) return null; // joined after this cycle began: their first one is the next
   if (TIMED && today > cycleWindows(start).employeeWindowEnd) return null;
   return insertCycle(pool, u as unknown as Appraisee, start, actor);
 }
@@ -687,7 +691,7 @@ export async function ensureCycle(userId: number, actor: number | null, today: s
 /** Who may read or change it is checked by the route (Access Management: Appraisal Setup) */
 export async function people(_appRole: number) {
   const [rows] = await pool.execute<Row[]>(
-    `SELECT u.UserID, u.UserName, u.UserEmail, u.EmployeeID, r.RoleName, ${D('u.DateOfJoining', 'Joined')}, u.EmployeeLevel, u.CurrentAnnualCtc,
+    `SELECT u.UserID, u.UserName, u.UserEmail, u.EmployeeID, r.RoleName, ${D('u.DateOfJoining', 'Joined')}, u.AppraisalCycle, u.EmployeeLevel, u.CurrentAnnualCtc,
             (SELECT COUNT(*) FROM AppraisalCycle c WHERE c.UserID = u.UserID) AS Cycles,
             (SELECT CONCAT(DATE_FORMAT(c.CycleStartDate, '%Y-%m-%d'), '|', c.Status) FROM AppraisalCycle c WHERE c.UserID = u.UserID ORDER BY c.CycleStartDate DESC, c.CycleID DESC LIMIT 1) AS Latest
        FROM Users u LEFT JOIN AMRole r ON r.RoleID = u.RoleID
@@ -697,17 +701,17 @@ export async function people(_appRole: number) {
     return {
       userId: r['UserID'], name: r['UserName'], email: r['UserEmail'], employeeId: r['EmployeeID'] ?? null, roleName: r['RoleName'] ?? '',
       dateOfJoining: r['Joined'] ?? null, level: r['EmployeeLevel'] ?? null, currentAnnualCtc: r['CurrentAnnualCtc'] == null ? null : Number(r['CurrentAnnualCtc']),
-      cycleMonth: r['Joined'] ? cycleMonthOf(r['Joined'] as string) : null, cycles: Number(r['Cycles']),
+      cycleMonth: cycleMonthFor(r['AppraisalCycle'], r['Joined']), cycles: Number(r['Cycles']),
       latestCycle: start ? { start, status: status as Status } : null,
     };
   });
 }
 
-export interface PersonInput { dateOfJoining: string | null; level: EmployeeLevel | null; currentAnnualCtc: number | null }
+export interface PersonInput { level: EmployeeLevel | null; currentAnnualCtc: number | null; appraisalCycle: 'APRIL' | 'OCTOBER' | null }
 
 /** Saves one person's details; an appraisal not yet submitted takes the new level and CTC; their cycle starts when it is due */
 async function savePerson(userId: number, input: PersonInput, actor: number) {
-  const [res] = await pool.execute<mysql.ResultSetHeader>('UPDATE Users SET DateOfJoining = ?, EmployeeLevel = ?, CurrentAnnualCtc = ? WHERE UserID = ? AND IsUserArchived = 0 AND RoleID <> 1', [input.dateOfJoining, input.level, input.currentAnnualCtc, userId]);
+  const [res] = await pool.execute<mysql.ResultSetHeader>('UPDATE Users SET AppraisalCycle = ?, EmployeeLevel = ?, CurrentAnnualCtc = ? WHERE UserID = ? AND IsUserArchived = 0 AND RoleID <> 1', [input.appraisalCycle, input.level, input.currentAnnualCtc, userId]);
   if (!res.affectedRows) throw AppError.notFound('User not found');
   if (input.level) {
     const pct = VARIABLE_PCT[input.level];
@@ -771,5 +775,5 @@ export async function availability(userId: number, appRole: number, can: (page: 
   const overview = { show: can('appr_overview') };
   // Admin / Super Administrator: every Appraisal page shows in their menu, whether or not it has anything for them
   if (appRole === 1 || appRole === OVERVIEW_ROLE) for (const p of [my, departments, overview, split, allocation, requests, hrN, setup]) p.show = true;
-  return { my, departments, overview, split, allocation, requests, hr: hrN, setup, any: my.show || departments.show || overview.show || split.show || allocation.show || hrN.show || setup.show };
+  return { my, departments, overview, split, allocation, requests, hr: hrN, setup, /** may set a custom variable pay (an EL or an Admin) */ canOverride: ['admin', 'el'].includes(levelOf(appRole)), any: my.show || departments.show || overview.show || split.show || allocation.show || hrN.show || setup.show };
 }

@@ -3,6 +3,8 @@ import axios from "axios";
 import { Calculator, CalendarDays, ChevronDown, Flag, Lightbulb, Plus, Target, Users } from "lucide-react";
 import { ScoreGuide } from "@/peoplehub/views/pms/ScoreGuide";
 import { BulkEntryUpload } from "@/peoplehub/views/pms/BulkEntryUpload";
+import { MultiEntryForm } from "@/peoplehub/views/pms/MultiEntryForm";
+import { useCrumbs } from "@/components/layout/crumbs";
 import { AttachField, DocsCell, DocumentsModal, uploadDocuments, type EntryKind } from "@/peoplehub/views/pms/EntryDocuments";
 import {
   addToast, Autocomplete, AutocompleteItem, BackButton, Button, Card, Checkbox, Input, Modal, ModalBody, ModalContent, ModalFooter, ModalHeader,
@@ -10,12 +12,12 @@ import {
 } from "@/components/ui";
 import DateRangeField from "@/components/common/DateRangeField";
 import {
-  ALL_Q, BarChart, CalcToggle, DataTable, FIRST_YEAR, Meter, PERIODS, PctChip, fmtDate, hm, num, pad, pct, periodLabel, rangeOfQuarters,
+  ALL_Q, BarChart, DataTable, FIRST_YEAR, Meter, PERIODS, PctChip, fmtDate, hm, num, pct, periodLabel, rangeOfQuarters,
   type Col, type GoalRow, type Grain, type QuarterRow, type TargetRow, type Weighted,
 } from "@/pages/performanceReport";
 
 /**
- * Real Taskly targets and goals in People Hub (server: /target-goals, figures worked out exactly like Performance Overview):
+ * Real Taskly targets and goals in People Hub (server: /target-goals, figures worked out exactly like the Performance Report):
  *  - Dashboard → PMS Dashboard: every filter and calculation — the % cards, combined score with each person's saved
  *    weights, team scores, "why this score", and the charts. My PMS Dashboard (a user's own view): filters and cards
  *    as above, then quarter tabs (the picked quarters together, then each quarter) with "why this score", the charts
@@ -31,7 +33,7 @@ const BASE = "/t2.0/authentificationUtilization/target-goals";
 type Kind = "admin" | "lead" | "employee";
 type TabKey = "all" | "goals" | "targets";
 interface Options { departments: { id: number; name: string }[]; subDepartments: { id: number; name: string; departmentId: number }[]; people: { id: number; name: string; subDepartmentId: number }[]; allCompany: boolean }
-interface Context { viewer: { id: number; kind: Kind }; options: Options }
+interface Context { viewer: { id: number; kind: Kind; admin: boolean }; options: Options }
 interface Score { weighted: number | null; avg: number | null; entries: number }
 /** Model X (People Hub PMS score), figures in % */
 interface PersonPms { goalPct: number | null; targetPct: number | null; score: number | null; goalWeight: number | null; reasonCode: string; goalMetrics: number; targetMetrics: number }
@@ -52,14 +54,15 @@ interface Report {
   docs?: Record<string, number>;
 }
 export interface AddItem { id: number; name: string; unit: number | null; frequency: string | null; subDepartmentId: number; subDepartment: string }
-export interface AddOptions { canAddGoal: boolean; targets: AddItem[]; people: { id: number; name: string; subDepartmentIds: number[] }[]; goals: AddItem[] }
-type EntryRow = { id: number; type: "Target" | "Goal"; period: string; date: string; department: string; subDepartment: string; associate: string; name: string; expected: number | null; achieved: number | null; pct: number | null; frequency: string | null; remarks: string };
+export interface AddOptions { canAddGoal: boolean; empId?: string | null; periods?: string[]; targets: AddItem[]; people: { id: number; name: string; subDepartmentIds: number[] }[]; goals: AddItem[] }
+type EntryRow = { id: number; type: "Target" | "Goal"; period: string; date: string; department: string; subDepartment: string; associate: string; name: string; expected: number | null; achieved: number | null; pct: number | null; frequency: string | null; remarks: string; entryPeriod?: string | null };
 
 const data = <T,>(r: { data?: any }): T => r.data?.response ?? r.data?.data ?? r.data;
 const errText = (e: any, fallback: string) => e?.response?.data?.message ?? fallback;
-const todayIso = () => { const t = new Date(); return `${t.getFullYear()}-${pad(t.getMonth() + 1)}-${pad(t.getDate())}`; };
 const weightsText = (w: number | null) => (w == null ? "—" : `${Math.round(w * 100)} / ${Math.round((1 - w) * 100)}`);
 
+/** the PMS Dashboard's buttons: dark, orange on hover */
+const DARK_BTN = "!bg-ink-900 !text-white !border-ink-900 data-[hover=true]:!bg-brand-500 data-[hover=true]:!border-brand-500 dark:!bg-white/10 dark:!border-white/20";
 function PmsDashboardView() {
   const now = new Date();
   const [year, setYear] = useState(now.getFullYear());
@@ -77,9 +80,6 @@ function PmsDashboardView() {
   const [qTab, setQTab] = useState("sel");
   const [qReport, setQReport] = useState<Report | null>(null);
   const [qLoading, setQLoading] = useState(false);
-  const [showMore, setShowMore] = useState(false);
-  const [openCalc, setOpenCalc] = useState<Set<string>>(new Set());
-  const toggleCalc = (id: string) => setOpenCalc((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const [ctx, setCtx] = useState<Context | null>(null);
   const [report, setReport] = useState<Report | null>(null);
   const [loading, setLoading] = useState(false);
@@ -88,17 +88,20 @@ function PmsDashboardView() {
 
   const kind = ctx?.viewer.kind ?? "employee";
   // Who sees what:
-  //  - Admin / Super Admin: only "PMS Overview" (the whole company, every filter)
+  //  - Admin / Super Admin: "My PMS Dashboard", "Team PMS Overview" (the people under them) and "PMS Overview" (the whole company)
   //  - EL / Manager / FL / Lead with a team: "My PMS Dashboard" first, then "Team PMS Overview" (their teammates)
   //  - everyone else (Associates, and leaders without a team): only "My PMS Dashboard"
   // Picking one person in an overview shows that person's figures only.
-  const hasTeam = kind === "lead";
-  const [view, setView] = useState<"mine" | "team">("mine");
+  const [view, setView] = useState<"mine" | "team" | "company">("mine");
+  const scope = view === "team" ? "team" : "";
+  const [ctxScope, setCtxScope] = useState("");
+  const isAdmin = !!ctx?.viewer.admin;
+  const hasTeam = kind === "lead" || isAdmin;
   /** true while only the viewer's own figures are shown */
   const isEmployee = kind === "employee" || (hasTeam && view === "mine");
   const years = useMemo(() => { const out: number[] = []; for (let y = Math.max(now.getFullYear(), FIRST_YEAR); y >= FIRST_YEAR; y--) out.push(y); return out; }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // ── period (same behaviour as Performance Overview) ──
+  // ── period (same behaviour as the Performance Report) ──
   const pickQuarters = (list: number[], y = year) => { const q = [...new Set(list)].sort(); setQs(q); setCustom(false); const r = rangeOfQuarters(q, y); setFrom(r[0]); setTo(r[1]); };
   const periodKeys = custom ? new Set(["custom"]) : new Set([...(qs.length === 4 ? ["all"] : []), ...qs.map((q) => `Q${q}`)]);
   const onPeriod = (keys: Set<string>) => {
@@ -118,8 +121,8 @@ function PmsDashboardView() {
   // ── who is looking + filter lists ──
   useEffect(() => {
     if (!from || !to || from > to) return;
-    axios.get(`${BASE}/context`, { params: { from, to } }).then((r) => setCtx(data<Context>(r))).catch((e) => setError(errText(e, "Could not load your access. Please refresh.")));
-  }, [from, to]);
+    axios.get(`${BASE}/context`, { params: { from, to, scope: scope || undefined } }).then((r) => { setCtx(data<Context>(r)); setCtxScope(scope); }).catch((e) => setError(errText(e, "Could not load your access. Please refresh.")));
+  }, [from, to, scope]);
   const options = ctx?.options;
   const subs = useMemo(() => (options?.subDepartments ?? []).filter((s) => dept === "" || String(s.departmentId) === dept), [options, dept]);
   const people = useMemo(() => {
@@ -131,35 +134,38 @@ function PmsDashboardView() {
   useEffect(() => { if (person && options && !people.some((p) => String(p.id) === person)) setPerson(""); }, [people, person, options]);
 
   const load = useCallback(() => {
-    if (!ctx || !from || !to) return;
+    if (!ctx || ctxScope !== scope || !from || !to) return;
     if (from > to) { setError("The start date must be on or before the end date."); return; }
     setLoading(true); setError("");
     const own = isEmployee;
-    axios.post(`${BASE}/report`, { from, to, quarters: custom || qs.length === 4 ? null : qs, departmentId: own || dept === "" ? null : Number(dept), subDepartmentId: own || !sub ? null : Number(sub), userId: own ? ctx.viewer.id : person ? Number(person) : null, grain, excludeZero })
+    axios.post(`${BASE}/report`, { from, to, scope: scope || null, quarters: custom || qs.length === 4 ? null : qs, departmentId: own || dept === "" ? null : Number(dept), subDepartmentId: own || !sub ? null : Number(sub), userId: own ? ctx.viewer.id : person ? Number(person) : null, grain, excludeZero })
       .then((r) => setReport(data<Report>(r)))
       .catch((e) => { setReport(null); setError(errText(e, "Could not load the figures. Please try again.")); })
       .finally(() => setLoading(false));
-  }, [ctx, from, to, qs, custom, dept, sub, person, grain, excludeZero, isEmployee]);
+  }, [ctx, ctxScope, scope, from, to, qs, custom, dept, sub, person, grain, excludeZero, isEmployee]);
   useEffect(() => { load(); }, [load]);
-  const switchView = (v: "mine" | "team") => { if (v === view) return; setReport(null); setView(v); };
+  const switchView = (v: "mine" | "team" | "company") => { if (v === view) return; setReport(null); setView(v); };
 
   // ── quarter tabs (My PMS Dashboard): one quarter's own figures, loaded when its tab is opened ──
   const qsKey = qs.join(",");
   const focusId = isEmployee ? ctx?.viewer.id ?? null : person ? Number(person) : null; // one person in view
   useEffect(() => { setQTab("sel"); }, [year, custom, qsKey, view, focusId]);
+  // with several quarters picked the page shows one quarter at a time (the last by default); no "all quarters" tab
+  const tabsOn = focusId != null && !custom && qs.length >= 2;
+  const qt = tabsOn ? (qTab !== "sel" && qs.includes(Number(qTab)) ? qTab : String(Math.max(...qs))) : qTab;
   useEffect(() => {
-    if (focusId == null || qTab === "sel") { setQReport(null); return; }
-    const q = Number(qTab); const r = rangeOfQuarters([q], year);
+    if (focusId == null || qt === "sel") { setQReport(null); return; }
+    const q = Number(qt); const r = rangeOfQuarters([q], year);
     let live = true; setQLoading(true); setQReport(null);
     axios.post(`${BASE}/report`, { from: r[0], to: r[1], quarters: [q], departmentId: null, subDepartmentId: null, userId: focusId, grain, excludeZero })
       .then((res) => { if (live) setQReport(data<Report>(res)); })
       .catch((e) => { if (live) setError(errText(e, "Could not load this quarter. Please try again.")); })
       .finally(() => { if (live) setQLoading(false); });
     return () => { live = false; };
-  }, [focusId, qTab, year, grain, excludeZero]);
+  }, [focusId, qt, year, grain, excludeZero]);
   const selText = custom ? `${fmtDate(from)} – ${fmtDate(to)}` : qs.map((q) => `Q${q}`).join(" + ");
   /** the quarters a tab covers, e.g. "Q1 + Q2 2026" or "Q3 2026" */
-  const qWhy = qTab !== "sel" ? `Q${qTab} ${year}` : custom ? selText : `${selText} ${year}`;
+  const qWhy = qt !== "sel" ? `Q${qt} ${year}` : custom ? selText : `${selText} ${year}`;
 
   const reset = () => { setDept(""); setSub(""); setPerson(""); setGrain("quarter"); setExcludeZero(false); setYear(now.getFullYear()); pickQuarters(ALL_Q, now.getFullYear()); };
   const sel = (v: string) => (v === "" ? new Set<string>(["__all"]) : new Set([v]));
@@ -183,6 +189,7 @@ function PmsDashboardView() {
     return () => clearTimeout(t);
   }, [person, report, loading]);
   const title = !isEmployee && person ? `${people.find((p) => String(p.id) === person)?.name ?? "Associate"}’s PMS Dashboard` : isEmployee ? "My PMS Dashboard" : kind === "admin" ? "PMS Overview" : "Team PMS Overview";
+  useCrumbs([{ label: title }]);
 
   // ── department breakdown (Team PMS Overview): each person counts once in their sub department; a department is
   // the average of its sub departments, like the figures above ──
@@ -207,9 +214,10 @@ function PmsDashboardView() {
   const m = report?.pms;
   const one = m?.person ?? null;
   // what the quarter tab shows (why this score, charts, entries); the cards always follow the filters
-  const shown = focusId != null && qTab !== "sel" ? qReport : report;
+  const shown = focusId != null && qt !== "sel" ? qReport : report;
   const sm = shown?.pms;
   const sone = sm?.person ?? null;
+  const entries = (n: number, w: string) => `${n.toLocaleString("en-IN")} ${w} entr${n === 1 ? "y" : "ies"}`;
   const plural = (n: number, w: string) => `${n.toLocaleString("en-IN")} ${w}${n === 1 ? "" : "s"}`;
   const avgLines = (k: "goal" | "target"): string[] => {
     if (!m) return [];
@@ -229,17 +237,17 @@ function PmsDashboardView() {
     if (!one) return m.score == null ? ["Nobody has both goal and target figures in these quarters"] : [`Each person's PMS score, averaged person → sub department → department → company (${plural(report?.people.filter((p) => p.pms.score != null).length ?? 0, "person")} with a score)`, `= ${m.score.toFixed(2)}%`];
     const r = one.result;
     if (r.score == null) return [r.reasonCode === "NO_GOAL" ? "No goal figures in these quarters, so there is no PMS score" : r.reasonCode === "NO_TARGET" ? "No target figures in these quarters, so there is no PMS score" : "No goal or target figures in these quarters"];
-    const goalLed = (r.goalCredited ?? 0) > (r.targetCredited ?? 0);
     const w = r.goalWeight!, gc = r.goalCredited!, tc = r.targetCredited!;
+    const std = Math.abs(w - 0.6) < 0.0005;
     return [
-      `Goal ${(r.goalPct! * 100).toFixed(2)}% ${goalLed ? ">" : "≤"} Target ${(r.targetPct! * 100).toFixed(2)}% → ${goalLed ? "Goal-led: 70 / 30" : "50 / 50"}`,
+      `Goal ${(r.goalPct! * 100).toFixed(2)}%, Target ${(r.targetPct! * 100).toFixed(2)}% → weights Goal ${Math.round(w * 1000) / 10}% / Target ${Math.round((1 - w) * 1000) / 10}% (${std ? "standard" : "set in Weightage, standard is 60 / 40"})`,
       ...(r.reasonFlags.includes("FLOOR_APPLIED") ? ["Below 5% counts as 5%"] : []), ...(r.reasonFlags.includes("CAP_APPLIED") ? ["Above 150% counts as 150%"] : []),
       `Score = ${gc.toFixed(4)}^${w.toFixed(2)} × ${tc.toFixed(4)}^${(1 - w).toFixed(2)} = ${(r.score * 100).toFixed(2)}%`,
     ];
   };
   const cards = [
-    { key: "goal", title: "Avg Goal %", v: m?.goalPct ?? null, meta: m ? `${plural(one ? one.goalMetrics : m.goalMetrics, "goal")}, each counts the same` : "", lines: avgLines("goal"), weighted: false },
-    { key: "target", title: "Avg Target %", v: m?.targetPct ?? null, meta: m ? `${plural(one ? one.targetMetrics : m.targetMetrics, "target")}, each counts the same` : "", lines: avgLines("target"), weighted: false },
+    { key: "goal", title: "Goal %", v: m?.goalPct ?? null, meta: m ? `${entries(one ? one.goalEntries : m.goalEntries, "goal")} · monthly average` : "", lines: avgLines("goal"), weighted: false },
+    { key: "target", title: "Target %", v: m?.targetPct ?? null, meta: m ? `${entries(one ? one.targetEntries : m.targetEntries, "target")} · monthly average` : "", lines: avgLines("target"), weighted: false },
     { key: "score", title: "PMS Score", v: m?.score ?? null, meta: one?.result.goalWeight != null ? `Goal ${weightsText(one.result.goalWeight)} Target` : m && !one ? "PMS Goal + PMS Target" : "", lines: scoreLines(), weighted: true },
   ];
 
@@ -272,6 +280,24 @@ function PmsDashboardView() {
     </Tabs>
   );
 
+  // the charts follow the filters above (never the quarter tab); they sit below the cards and above the quarter tabs
+  const chartsEl = (
+      <div className={`grid grid-cols-1 gap-5 xl:grid-cols-3`}>
+        <Card className="p-5">
+          <div className="mb-2 flex items-baseline gap-2"><h2 className="text-sm font-bold uppercase tracking-wide text-ink-900 dark:text-white">Goal %</h2><span className="text-xs text-ink-500">by {grain}</span></div>
+          <BarChart points={(m?.charts ?? []).filter((x) => x.goalPct != null).map((x) => ({ period: x.period, value: x.goalPct! }))} grain={grain} empty="No goals for this selection." />
+        </Card>
+        <Card className="p-5">
+          <div className="mb-2 flex items-baseline gap-2"><h2 className="text-sm font-bold uppercase tracking-wide text-ink-900 dark:text-white">Target %</h2><span className="text-xs text-ink-500">by {grain}</span></div>
+          <BarChart points={(m?.charts ?? []).filter((x) => x.targetPct != null).map((x) => ({ period: x.period, value: x.targetPct! }))} grain={grain} empty="No target data for this selection." />
+        </Card>
+        <Card className="p-5">
+          <div className="mb-2 flex items-baseline gap-2"><h2 className="text-sm font-bold uppercase tracking-wide text-ink-900 dark:text-white">PMS Score</h2><span className="text-xs text-ink-500">by {grain}</span></div>
+          <BarChart points={(m?.charts ?? []).filter((x) => x.score != null).map((x) => ({ period: x.period, value: x.score! }))} grain={grain} empty="Needs both goal and target figures in a period." />
+        </Card>
+      </div>
+  );
+
   return (
     <section ref={pageTop} className="flex scroll-mt-24 flex-col gap-5">
       {!isEmployee && person && (
@@ -284,13 +310,14 @@ function PmsDashboardView() {
           <h1 className="text-2xl font-extrabold tracking-tight text-ink-900 dark:text-white">{title}</h1>
           <p className="mt-1 text-sm text-ink-500">{scopeName ?? "…"} · {custom || qs.length === 4 ? "" : `${periodText} ${year} · `}{fmtDate(from)} – {fmtDate(to)}{c && c.people > 1 ? ` · ${c.people} people` : ""}</p>
         </div>
-        <Button size="sm" variant="bordered" startContent={<Calculator size={15} />} onPress={() => setGuideOpen(true)}>{isEmployee ? "How your score is calculated" : "How the score is calculated"}</Button>
+        <Button size="sm" variant="solid" className={DARK_BTN} startContent={<Calculator size={15} />} onPress={() => setGuideOpen(true)}>{isEmployee ? "How your score is calculated" : "How the score is calculated"}</Button>
       </div>
       <ScoreGuide open={guideOpen} onClose={() => setGuideOpen(false)} />
       {hasTeam && (
-        <Tabs aria-label="Dashboard view" selectedKey={view} onSelectionChange={(k) => switchView(String(k) as "mine" | "team")} color="primary">
+        <Tabs aria-label="Dashboard view" selectedKey={view} onSelectionChange={(k) => switchView(String(k) as "mine" | "team" | "company")} color="primary">
           <Tab key="mine" title="My PMS Dashboard" />
           <Tab key="team" title="Team PMS Overview" />
+          {isAdmin ? <Tab key="company" title="Company PMS Overview" /> : null}
         </Tabs>
       )}
 
@@ -298,7 +325,7 @@ function PmsDashboardView() {
       <Card className="p-5">
         <div className="mb-3 flex items-center gap-3">
           <h2 className="text-sm font-bold uppercase tracking-wide text-ink-900 dark:text-white">Filters</h2>
-          <Button size="sm" variant="light" className="ml-auto" onPress={reset}>Reset</Button>
+          <Button size="sm" variant="solid" className={`ml-auto ${DARK_BTN}`} onPress={reset}>Reset</Button>
         </div>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {!isEmployee && (
@@ -345,27 +372,19 @@ function PmsDashboardView() {
             <p className="mt-2 text-3xl font-extrabold tabular-nums leading-none text-ink-900 dark:text-white">{pct(k.v)}</p>
             <p className="mt-1.5 min-h-[1.25rem] text-xs text-ink-500">{k.meta}</p>
             <Meter v={k.v} weighted={k.weighted} />
-            <div className="mt-auto pt-3">
-              {k.lines.length > 0 && (
-                <CalcToggle id={k.key} open={openCalc} onToggle={toggleCalc}>
-                  {k.lines.map((l, i) => <p key={i} className={i === 0 ? "" : "font-semibold text-ink-700 dark:text-ink-200"}>{l}</p>)}
-                </CalcToggle>
-              )}
-            </div>
           </Card>
         ))}
       </div>
 
+      {chartsEl}
+
       {/* quarter tabs (one person in view): the picked quarters together, then each quarter on its own */}
-      {focusId != null && (
+      {tabsOn && (
         <div className="flex flex-wrap items-center gap-3">
-          <Tabs aria-label="Quarter" selectedKey={qTab} onSelectionChange={(k) => setQTab(String(k))} color="primary" variant="underlined">
-            {[
-              <Tab key="sel" title={custom ? "Selected dates" : qs.length === 4 ? "All quarters" : selText} />,
-              ...(custom || qs.length < 2 ? [] : qs.map((q) => <Tab key={String(q)} title={`Q${q}`} />)),
-            ]}
+          <Tabs aria-label="Quarter" selectedKey={qt} onSelectionChange={(k) => setQTab(String(k))} color="primary" variant="underlined">
+            {qs.map((q) => <Tab key={String(q)} title={`Q${q}`} />)}
           </Tabs>
-          {qLoading && <span className="flex items-center gap-2 text-xs text-ink-500"><Spinner size="sm" /> Loading Q{qTab}…</span>}
+          {qLoading && <span className="flex items-center gap-2 text-xs text-ink-500"><Spinner size="sm" /> Loading Q{qt}…</span>}
         </div>
       )}
 
@@ -377,7 +396,7 @@ function PmsDashboardView() {
         <Card className="border-l-[3px] border-l-brand-600 p-5">
           <div className="mb-3 flex flex-wrap items-center gap-2">
             <Lightbulb size={16} className="text-brand-600" />
-            <h2 className="text-sm font-bold uppercase tracking-wide text-ink-900 dark:text-white">Why {focusName === "Your" ? "your" : focusName} score is what it is</h2>
+            <h2 className="text-sm font-bold uppercase tracking-wide text-ink-900 dark:text-white">{focusName === "Your" ? "How is My Score Calculated" : `How is ${focusName}'s Score Calculated`}</h2>
             <span className="rounded-full bg-brand-50 px-2.5 py-0.5 text-xs font-semibold text-brand-700 dark:bg-brand-500/15 dark:text-brand-300">{qWhy}</span>
             {one.human.trend && (
               <span className={`ml-auto rounded-full px-2.5 py-0.5 text-xs font-semibold ${one.human.trend.startsWith("Up") ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300" : one.human.trend.startsWith("Down") ? "bg-rose-50 text-rose-700 dark:bg-rose-900/30 dark:text-rose-300" : "bg-ink-100 text-ink-600 dark:bg-white/10 dark:text-ink-300"}`}>{one.human.trend}</span>
@@ -398,37 +417,8 @@ function PmsDashboardView() {
           {(one.result.reasonFlags.includes("FLOOR_APPLIED") || one.result.reasonFlags.includes("CAP_APPLIED")) && (
             <p className="mt-3 text-xs text-ink-500">{[one.result.reasonFlags.includes("FLOOR_APPLIED") && "Anything below 5% is counted as 5%.", one.result.reasonFlags.includes("CAP_APPLIED") && "Anything above 150% is counted as 150%."].filter(Boolean).join(" ")}</p>
           )}
-          {one.reason.raise.length > 0 && (
-            <div className="mt-4">
-              <p className="eyebrow mb-1">What would raise it most</p>
-              <ul className="list-disc space-y-0.5 pl-5 text-sm text-ink-700 dark:text-ink-200">{one.reason.raise.map((l) => <li key={l}>{l}</li>)}</ul>
-            </div>
-          )}
         </Card>
       ); })()}
-
-      {/* hours (overviews only; not on My PMS Dashboard) */}
-      {!isEmployee && (
-        <>
-          <div className="flex flex-wrap items-center gap-3">
-            <Button size="sm" variant="bordered" onPress={() => setShowMore((v) => !v)} aria-expanded={showMore}
-              endContent={<ChevronDown size={15} className={`transition-transform ${showMore ? "rotate-180" : ""}`} />}>
-              {showMore ? "Hide working hours" : "Working hours"}
-            </Button>
-          </div>
-          {showMore && (
-            <div className="grid max-w-xl grid-cols-2 gap-3">
-              {([["Avg Working Hours", hm(c?.avgWorkingHrs ?? null)], ["Avg Allocated Hours", hm(c?.avgAllocatedHrs ?? null)]] as const).map(([k, v]) => (
-                <Card key={k} className="p-4">
-                  <p className="eyebrow leading-snug">{k}</p>
-                  <p className="mt-2 text-2xl font-extrabold tabular-nums leading-none text-ink-900 dark:text-white">{v}</p>
-                  <p className="mt-1 text-[11px] text-ink-500">h:mm per day</p>
-                </Card>
-              ))}
-            </div>
-          )}
-        </>
-      )}
 
       {/* department-wise (Team PMS Overview) */}
       {!isEmployee && focusId == null && deptRows.length > 0 && (
@@ -509,26 +499,10 @@ function PmsDashboardView() {
         </Card></div>
       )}
 
-      {/* charts */}
-      <div className={`grid grid-cols-1 gap-5 xl:grid-cols-3`}>
-        <Card className="p-5">
-          <div className="mb-2 flex items-baseline gap-2"><h2 className="text-sm font-bold uppercase tracking-wide text-ink-900 dark:text-white">Avg Goal %</h2><span className="text-xs text-ink-500">by {grain}</span></div>
-          <BarChart points={(sm?.charts ?? []).filter((x) => x.goalPct != null).map((x) => ({ period: x.period, value: x.goalPct! }))} grain={grain} empty="No goals for this selection." />
-        </Card>
-        <Card className="p-5">
-          <div className="mb-2 flex items-baseline gap-2"><h2 className="text-sm font-bold uppercase tracking-wide text-ink-900 dark:text-white">Avg Target %</h2><span className="text-xs text-ink-500">by {grain}</span></div>
-          <BarChart points={(sm?.charts ?? []).filter((x) => x.targetPct != null).map((x) => ({ period: x.period, value: x.targetPct! }))} grain={grain} empty="No target data for this selection." />
-        </Card>
-        <Card className="p-5">
-          <div className="mb-2 flex items-baseline gap-2"><h2 className="text-sm font-bold uppercase tracking-wide text-ink-900 dark:text-white">PMS Score</h2><span className="text-xs text-ink-500">by {grain}</span></div>
-          <BarChart points={(sm?.charts ?? []).filter((x) => x.score != null).map((x) => ({ period: x.period, value: x.score! }))} grain={grain} empty="Needs both goal and target figures in a period." />
-        </Card>
-      </div>
-
       {/* the entries behind the figures, for the filters above (My PMS Dashboard: for the open quarter tab) */}
       {entryTabs(shown)}
       <div className="flex flex-wrap items-center gap-3">
-        <Button size="sm" variant="bordered" onPress={downloadExcel} isDisabled={!aRows.length}>Download Goal + Target Excel</Button>
+        <Button size="sm" variant="solid" className={DARK_BTN} onPress={downloadExcel} isDisabled={!aRows.length}>Download Goal + Target Excel</Button>
         <span className="text-xs text-ink-500">{`${tRows.length.toLocaleString("en-IN")} target + ${gRows.length.toLocaleString("en-IN")} goal rows for the filters above (Goals and Targets on separate sheets)`}</span>
       </div>
       {tab === "all" && <DataTable defaultSort={NEWEST} title="Target & goal entries" note={`${aRows.length} rows · newest first`} cols={aCols} rows={aRows} csvName={`target-goals-${from}-to-${to}.csv`} empty="No targets or goals match these filters." />}
@@ -542,6 +516,9 @@ function PmsDashboardView() {
 // ── entries: the Target & Goals page ──
 const remarksCell = (r: { remarks: string }) => (r.remarks ? <span className="line-clamp-2" title={r.remarks}>{r.remarks}</span> : <span className="text-ink-400">—</span>);
 const dayCol = <T extends { date: string }>(): Col<T> => ({ key: "date" as keyof T & string, label: "Date", render: (r) => periodLabel(r.date, "day"), csv: (r) => r.date });
+/** what period the entry's figure covers (Daily … Annually); older entries have none */
+const PERIOD_NAME: Record<string, string> = { DAILY: "Daily", WEEKLY: "Weekly", MONTHLY: "Monthly", QUARTERLY: "Quarterly", ANNUALLY: "Annually" };
+const periodCol = <T extends { entryPeriod?: string | null }>(): Col<T> => ({ key: "entryPeriod" as keyof T & string, label: "Period", render: (r) => PERIOD_NAME[String(r.entryPeriod)] ?? "Daily", csv: (r) => PERIOD_NAME[String(r.entryPeriod)] ?? "Daily" });
 /** the "Docs" column: count of supporting documents, opens the documents window (rule rows have no entry: id < 0) */
 type DocsCol = { counts: Record<string, number>; open: (type: EntryKind, id: number, title: string) => void };
 function docsColumn<T extends { id: number; date: string }>(d: DocsCol | undefined, typeOf: (r: T) => EntryKind, nameOf: (r: T) => string): Col<T>[] {
@@ -555,7 +532,7 @@ function docsColumn<T extends { id: number; date: string }>(d: DocsCol | undefin
 function entryColumns(isEmployee: boolean, docs?: DocsCol) {
   const who = <T,>(): Col<T>[] => (isEmployee ? [] : [{ key: "associate" as keyof T & string, label: "Associate" }]);
   const tCols: Col<TargetRow>[] = [
-    dayCol<TargetRow>(), ...who<TargetRow>(), { key: "subDepartment", label: "Sub Department" }, { key: "targetName", label: "Target" },
+    dayCol<TargetRow>(), periodCol<TargetRow>(), ...who<TargetRow>(), { key: "subDepartment", label: "Sub Department" }, { key: "targetName", label: "Target" },
     { key: "expected", label: "Expected", num: true, render: (r) => num(r.expected) }, { key: "achieved", label: "Achieved", num: true, render: (r) => num(r.achieved) },
     { key: "pct", label: "% Achieved", num: true, render: (r) => <PctChip v={r.pct} /> },
     { key: "takenHrs", label: "Time Taken", num: true, render: (r) => hm(r.takenHrs), csv: (r) => hm(r.takenHrs) },
@@ -563,7 +540,7 @@ function entryColumns(isEmployee: boolean, docs?: DocsCol) {
     ...docsColumn<TargetRow>(docs, () => "TARGET", (r) => r.targetName),
   ];
   const gCols: Col<GoalRow>[] = [
-    dayCol<GoalRow>(), ...who<GoalRow>(), { key: "subDepartment", label: "Sub Department" }, { key: "goalName", label: "Goal" },
+    dayCol<GoalRow>(), periodCol<GoalRow>(), ...who<GoalRow>(), { key: "subDepartment", label: "Sub Department" }, { key: "goalName", label: "Goal" },
     { key: "expected", label: "Expected", num: true, render: (r) => num(r.expected) }, { key: "achieved", label: "Achieved", num: true, render: (r) => num(r.achieved) },
     { key: "pct", label: "% Achieved", num: true, render: (r) => <PctChip v={r.pct} /> },
     { key: "frequency", label: "Frequency" }, { key: "remarks", label: "Comments", render: remarksCell },
@@ -571,7 +548,7 @@ function entryColumns(isEmployee: boolean, docs?: DocsCol) {
   ];
   const aCols: Col<EntryRow>[] = [
     { key: "type", label: "Type", render: (r) => <span className={`inline-block px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ${r.type === "Goal" ? "bg-brand-50 text-brand-700 dark:bg-brand-500/15 dark:text-brand-300" : "bg-ink-100 text-ink-700 dark:bg-white/10 dark:text-ink-200"}`}>{r.type}</span>, csv: (r) => r.type },
-    dayCol<EntryRow>(), ...who<EntryRow>(), { key: "subDepartment", label: "Sub Department" }, { key: "name", label: "Target / Goal" },
+    dayCol<EntryRow>(), periodCol<EntryRow>(), ...who<EntryRow>(), { key: "subDepartment", label: "Sub Department" }, { key: "name", label: "Target / Goal" },
     { key: "expected", label: "Expected", num: true, render: (r) => num(r.expected) }, { key: "achieved", label: "Achieved", num: true, render: (r) => num(r.achieved) },
     { key: "pct", label: "% Achieved", num: true, render: (r) => <PctChip v={r.pct} /> },
     { key: "frequency", label: "Frequency" }, { key: "remarks", label: "Remarks", render: remarksCell },
@@ -596,22 +573,24 @@ function TargetGoalsList() {
   const [report, setReport] = useState<Report | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  const [adding, setAdding] = useState<"target" | "goal" | null>(null);
+  const [adding, setAdding] = useState<"target" | "goal" | null>(() => { const a = new URLSearchParams(window.location.search).get("add"); return a === "target" || a === "goal" ? a : null; });
   const [from, to] = quarter === "all" ? [`${year}-01-01`, `${year}-12-31`] : rangeOfQuarters([Number(quarter)], year);
   const years = useMemo(() => { const out: number[] = []; for (let y = Math.max(now.getFullYear(), FIRST_YEAR); y >= FIRST_YEAR; y--) out.push(y); return out; }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // "My Target & Goals" (own entries, shown first); anyone with a team also gets "Team Target & Goals" (their team by the
+  // Hierarchy). An Admin gets all three: My, Team (the people under them, as a manager) and Company (everyone).
+  const [view, setView] = useState<"mine" | "team" | "company">("mine");
+  const scope = view === "team" ? "team" : "";
+  const [ctxScope, setCtxScope] = useState("");
   useEffect(() => {
-    axios.get(`${BASE}/context`, { params: { from, to } }).then((r) => setCtx(data<Context>(r))).catch((e) => setError(errText(e, "Could not load your access. Please refresh.")));
-  }, [from, to]);
-  // "My Target & Goals" (own entries, shown first) and, for anyone with a team, "Team Target & Goals"
-  // (their team, or everyone for an Admin)
-  const hasTeam = (ctx?.viewer.kind ?? "employee") !== "employee";
-  const [view, setView] = useState<"mine" | "team">("mine");
+    axios.get(`${BASE}/context`, { params: { from, to, scope: scope || undefined } }).then((r) => { setCtx(data<Context>(r)); setCtxScope(scope); }).catch((e) => setError(errText(e, "Could not load your access. Please refresh.")));
+  }, [from, to, scope]);
+  const isAdmin = !!ctx?.viewer.admin;
+  const hasTeam = isAdmin || (ctx?.viewer.kind ?? "employee") !== "employee";
   /** true while only the viewer's own entries are shown */
   const isEmployee = !hasTeam || view === "mine";
-  /** Goals are added by Admins only */
-  const isAdmin = ctx?.viewer.kind === "admin";
-  const switchView = (v: "mine" | "team") => { if (v === view) return; setReport(null); setView(v); };
+  const switchView = (v: "mine" | "team" | "company") => { if (v === view) return; setReport(null); setView(v); };
+  useCrumbs([{ label: isEmployee ? "My Target & Goals" : view === "company" ? "Company Target & Goals" : "Team Target & Goals" }]);
   const subs = ctx?.options.subDepartments ?? [];
   const people = useMemo(() => {
     const m = new Map<number, string>();
@@ -620,21 +599,21 @@ function TargetGoalsList() {
   }, [ctx, sub]);
 
   const load = useCallback(() => {
-    if (!ctx) return;
+    if (!ctx || ctxScope !== scope) return;
     setLoading(true); setError("");
-    axios.post(`${BASE}/report`, { from, to, grain: "month", excludeZero: false, subDepartmentId: isEmployee || !sub ? null : Number(sub), userId: isEmployee ? ctx.viewer.id : person ? Number(person) : null })
+    axios.post(`${BASE}/report`, { from, to, grain: "month", excludeZero: false, scope: scope || null, subDepartmentId: isEmployee || !sub ? null : Number(sub), userId: isEmployee ? ctx.viewer.id : person ? Number(person) : null })
       .then((r) => setReport(data<Report>(r)))
       .catch((e) => { setReport(null); setError(errText(e, "Could not load the entries. Please try again.")); })
       .finally(() => setLoading(false));
-  }, [ctx, from, to, sub, person, isEmployee]);
+  }, [ctx, ctxScope, scope, from, to, sub, person, isEmployee]);
   useEffect(() => { load(); }, [load]);
 
   const q = search.trim().toLowerCase();
   const targets = useMemo(() => newestFirst((report?.targetTable ?? []).filter((r) => !q || [r.targetName, r.associate, r.subDepartment, r.remarks].some((x) => String(x ?? "").toLowerCase().includes(q)))), [report, q]);
   const goals = useMemo(() => newestFirst((report?.goalTable ?? []).filter((r) => !q || [r.goalName, r.associate, r.subDepartment, r.remarks].some((x) => String(x ?? "").toLowerCase().includes(q)))), [report, q]);
   const all = useMemo(() => newestFirst<EntryRow>([
-    ...targets.map((r): EntryRow => ({ id: r.id, type: "Target", period: r.period, date: r.date, department: r.department, subDepartment: r.subDepartment, associate: r.associate, name: r.targetName, expected: r.expected, achieved: r.achieved, pct: r.pct, frequency: r.frequency, remarks: r.remarks })),
-    ...goals.map((r): EntryRow => ({ id: r.id, type: "Goal", period: r.period, date: r.date, department: r.department, subDepartment: r.subDepartment, associate: r.associate, name: r.goalName, expected: r.expected, achieved: r.achieved, pct: r.pct, frequency: r.frequency, remarks: r.remarks })),
+    ...targets.map((r): EntryRow => ({ id: r.id, type: "Target", period: r.period, date: r.date, department: r.department, subDepartment: r.subDepartment, associate: r.associate, name: r.targetName, expected: r.expected, achieved: r.achieved, pct: r.pct, frequency: r.frequency, remarks: r.remarks, entryPeriod: r.entryPeriod })),
+    ...goals.map((r): EntryRow => ({ id: r.id, type: "Goal", period: r.period, date: r.date, department: r.department, subDepartment: r.subDepartment, associate: r.associate, name: r.goalName, expected: r.expected, achieved: r.achieved, pct: r.pct, frequency: r.frequency, remarks: r.remarks, entryPeriod: r.entryPeriod })),
   ]), [targets, goals]);
   const [docEntry, setDocEntry] = useState<{ type: EntryKind; id: number; title: string } | null>(null);
   const { tCols, gCols, aCols } = useMemo(() => entryColumns(isEmployee, { counts: report?.docs ?? {}, open: (type, id, title) => setDocEntry({ type, id, title }) }), [isEmployee, report]);
@@ -643,9 +622,7 @@ function TargetGoalsList() {
   const stats = [
     { label: "Target entries", value: targets.length.toLocaleString("en-IN"), hint: ((n) => `${n} ${n === 1 ? "target" : "targets"}`)(new Set(targets.map((r) => r.targetName)).size), icon: Target },
     { label: "Goal entries", value: goals.length.toLocaleString("en-IN"), hint: ((n) => `${n} ${n === 1 ? "goal" : "goals"}`)(new Set(goals.map((r) => r.goalName)).size), icon: Flag },
-    isEmployee
-      ? { label: "Sub departments", value: String(new Set(all.map((r) => r.subDepartment)).size), hint: "with entries", icon: Users }
-      : { label: "People", value: String(new Set(all.map((r) => r.associate)).size), hint: "with entries", icon: Users },
+    ...(isEmployee ? [] : [{ label: "People", value: String(new Set(all.map((r) => r.associate)).size), hint: "with entries", icon: Users }]),
     { label: "Latest entry", value: latest ? fmtDate(latest) : "—", hint: quarter === "all" ? `in ${year}` : `in Q${quarter} ${year}`, icon: CalendarDays },
   ];
 
@@ -665,25 +642,26 @@ function TargetGoalsList() {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <p className="eyebrow">PMS</p>
-          <h1 className="text-2xl font-extrabold tracking-tight text-ink-900 dark:text-white">{isEmployee ? "My Target & Goals" : isAdmin ? "Company Target & Goals" : "Team Target & Goals"}</h1>
-          <p className="mt-1 max-w-2xl text-sm text-ink-500">{isEmployee ? `Your target and goal entries. Add what you achieved against your targets; ${isAdmin ? "as an Admin you also add goals." : "goals are added by an Admin."}` : isAdmin ? "Target and goal entries for everyone. Employees add their targets; you add goals." : "Target and goal entries for your team. Employees add their targets; goals are added by an Admin."} Scores and charts are on the PMS Dashboard.</p>
+          <h1 className="text-2xl font-extrabold tracking-tight text-ink-900 dark:text-white">{isEmployee ? "My Target & Goals" : view === "company" ? "Company Target & Goals" : "Team Target & Goals"}</h1>
+          <p className="mt-1 text-sm text-ink-500">{isEmployee ? "Your target and goal entries. Add what you achieved against your targets and goals, and the period it covers." : view === "company" ? "Target and goal entries for everyone. Each person adds their own." : "Target and goal entries for the people under you. Each person adds their own."} Scores and charts are on the PMS Dashboard.</p>
         </div>
-        {ctx && (
+        {ctx && isEmployee && (
           <div className="flex flex-wrap gap-2">
             <Button size="sm" color="primary" startContent={<Target size={15} />} onPress={() => setAdding("target")}>Add target</Button>
-            {isAdmin && <Button size="sm" variant="bordered" startContent={<Flag size={15} />} onPress={() => setAdding("goal")}>Add goal</Button>}
+            <Button size="sm" variant="bordered" startContent={<Flag size={15} />} onPress={() => setAdding("goal")}>Add goal</Button>
           </div>
         )}
       </div>
 
       {hasTeam && (
-        <Tabs aria-label="Target & Goals view" selectedKey={view} onSelectionChange={(k) => switchView(String(k) as "mine" | "team")} color="primary">
+        <Tabs aria-label="Target & Goals view" selectedKey={view} onSelectionChange={(k) => switchView(String(k) as "mine" | "team" | "company")} color="primary">
           <Tab key="mine" title="My Target & Goals" />
-          <Tab key="team" title={isAdmin ? "Company Target & Goals" : "Team Target & Goals"} />
+          <Tab key="team" title="Team Target & Goals" />
+          {isAdmin ? <Tab key="company" title="Company Target & Goals" /> : null}
         </Tabs>
       )}
 
-      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+      <div className={`grid grid-cols-2 gap-3 ${stats.length === 3 ? "xl:grid-cols-3" : "xl:grid-cols-4"}`}>
         {stats.map((k) => (
           <Card key={k.label} className="flex flex-row items-start justify-between gap-3 p-4">
             <div className="min-w-0">
@@ -729,8 +707,8 @@ function TargetGoalsList() {
       </Card>
 
       {tab === "all" && <DataTable defaultSort={NEWEST} title="All entries" note="targets and goals, newest first" cols={aCols} rows={all} csvName={`target-goals-${from}-to-${to}.csv`} empty="No targets or goals for this period." />}
-      {tab === "goals" && <DataTable defaultSort={NEWEST} title="Goals" note="newest first" cols={gCols} rows={goals} csvName={`goals-${from}-to-${to}.csv`} empty={isAdmin ? "No goals for this period." : "No goals for this period yet. Goals are added by an Admin."} />}
-      {tab === "targets" && <DataTable defaultSort={NEWEST} title="Targets" note="newest first" cols={tCols} rows={targets} csvName={`targets-${from}-to-${to}.csv`} empty="No target entries for this period. Use Add target to log one." />}
+      {tab === "goals" && <DataTable defaultSort={NEWEST} title="Goals" note="newest first" cols={gCols} rows={goals} csvName={`goals-${from}-to-${to}.csv`} empty="No goals for this period yet. Use Add goal to log one." />}
+      {tab === "targets" && <DataTable defaultSort={NEWEST} title="Targets" note="newest first" cols={tCols} rows={targets} csvName={`targets-${from}-to-${to}.csv`} empty={isEmployee ? "No target entries for this period. Use Add target to log one." : "No target entries for this period."} />}
 
       {adding && <AddEntryModal kind={adding} onClose={() => setAdding(null)} onSaved={(isTarget) => { setAdding(null); load(); if (isTarget) setTimeout(load, 8000); }} />}
       {docEntry && <DocumentsModal entry={docEntry} onClose={() => setDocEntry(null)} onChanged={load} />}
@@ -738,35 +716,44 @@ function TargetGoalsList() {
   );
 }
 
-/** Add target (the viewer's own) / Add goal (Admins only, for anyone) */
+/** Add target / Add goal: the same form, the signed-in person's own entry (Admins too) */
+const PERIOD_OPTIONS = [["DAILY", "Daily"], ["WEEKLY", "Weekly"], ["MONTHLY", "Monthly"], ["QUARTERLY", "Quarterly"], ["ANNUALLY", "Annually"]];
+/** the department's frequency ("Daily", "Weekly", "Yearly"…) as one of the periods */
+const periodFromFrequency = (f: string | null | undefined) => { const t = String(f ?? "").toLowerCase(); if (/^(annual|yearly|year)/.test(t)) return "ANNUALLY"; return PERIOD_OPTIONS.find(([, n]) => n.toLowerCase().replace(/ly$/, "") === t.replace(/ly$/, ""))?.[0] ?? ""; };
+/** what is wrong with a typed figure ("" = fine or still empty) */
+const numErr = (v: string) => (v.trim() === "" ? "" : Number.isNaN(Number(v)) ? "Enter a number" : Number(v) < 0 ? "Must be 0 or more" : "");
+
 function AddEntryModal({ kind, onClose, onSaved }: { kind: "target" | "goal"; onClose: () => void; onSaved: (isTarget: boolean) => void }) {
   const [opts, setOpts] = useState<AddOptions | null>(null);
-  const [userId, setUserId] = useState("");
   const [itemId, setItemId] = useState("");
-  const [workDate, setWorkDate] = useState(todayIso());
+  const [period, setPeriod] = useState("DAILY");
   const [expected, setExpected] = useState("");
   const [achieved, setAchieved] = useState("");
   const [note, setNote] = useState("");
   const [files, setFiles] = useState<File[]>([]);
-  const [mode, setMode] = useState<"one" | "bulk">("one");
+  const [mode, setMode] = useState<"one" | "multi" | "template" | "bulk">("one");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   useEffect(() => { axios.get(`${BASE}/add-options`).then((r) => setOpts(data<AddOptions>(r))).catch((e) => setErr(errText(e, "Could not load the list."))); }, []);
 
   const isTarget = kind === "target";
-  const personSubs = useMemo(() => new Set(opts?.people.find((p) => String(p.id) === userId)?.subDepartmentIds ?? []), [opts, userId]);
-  const items = useMemo(() => (isTarget ? opts?.targets ?? [] : (opts?.goals ?? []).filter((g) => personSubs.has(g.subDepartmentId))), [opts, isTarget, personSubs]);
+  const items = useMemo(() => (isTarget ? opts?.targets : opts?.goals) ?? [], [opts, isTarget]);
   const item = items.find((i) => String(i.id) === itemId);
-  useEffect(() => { if (itemId && !item) setItemId(""); }, [item, itemId]);
-  const pick = (id: string) => { setItemId(id); const it = items.find((i) => String(i.id) === id); if (it?.unit != null && expected === "") setExpected(String(it.unit)); };
+  // Picking one takes its Target value (and how often) from Department Management, as the starting figure and period
+  const pick = (id: string) => {
+    setItemId(id);
+    const it = items.find((i) => String(i.id) === id);
+    setExpected(it?.unit != null ? String(it.unit) : "");
+    setPeriod(periodFromFrequency(it?.frequency) || "DAILY");
+  };
 
-  const ready = itemId && workDate && expected !== "" && achieved !== "" && (isTarget || userId) && Number(expected) >= 0 && Number(achieved) >= 0;
+  const ready = itemId && period && expected !== "" && achieved !== "" && Number(expected) >= 0 && Number(achieved) >= 0;
   const save = () => {
     if (!ready) return;
     setBusy(true); setErr("");
     const body = isTarget
-      ? { targetId: Number(itemId), workDate, expected: Number(expected), achieved: Number(achieved), remarks: note || null }
-      : { userId: Number(userId), goalId: Number(itemId), workDate, expected: Number(expected), achieved: Number(achieved), comment: note || null };
+      ? { targetId: Number(itemId), period, expected: Number(expected), achieved: Number(achieved), remarks: note || null }
+      : { goalId: Number(itemId), period, expected: Number(expected), achieved: Number(achieved), comment: note || null };
     axios.post(`${BASE}/${kind}`, body)
       .then(async (r) => {
         // then the supporting documents, on the entry just saved
@@ -778,43 +765,44 @@ function AddEntryModal({ kind, onClose, onSaved }: { kind: "target" | "goal"; on
             catch (e) { addToast({ title: "Entry saved, but the documents were not attached", description: `${errText(e, "Please try again.")} Use the paperclip in the table to attach them.`, color: "warning" }); }
           } else addToast({ title: "Entry saved, but the documents were not attached", description: "Use the paperclip in the table to attach them.", color: "warning" });
         }
-        addToast({ title: (isTarget ? "Target saved" : "Goal saved") + docsNote, description: isTarget ? "The figures refresh in a few seconds." : undefined, color: "success" });
+        addToast({ title: (isTarget ? "Target saved" : "Goal saved") + docsNote, description: "The figures refresh in a few seconds.", color: "success" });
         onSaved(isTarget);
       })
       .catch((e) => setErr(errText(e, "Could not save. Please check the fields and try again.")))
       .finally(() => setBusy(false));
   };
 
+  const what = isTarget ? "target" : "goal";
   return (
-    <Modal isOpen onOpenChange={(o) => { if (!o) onClose(); }} size={mode === "bulk" ? "3xl" : "lg"} scrollBehavior="inside">
+    <Modal isOpen onOpenChange={(o) => { if (!o) onClose(); }} size={mode === "bulk" || mode === "multi" ? "3xl" : "lg"} scrollBehavior="inside">
       <ModalContent>
         <ModalHeader className="flex flex-col gap-1">
           <span className="flex items-center gap-2">{isTarget ? <Target size={18} /> : <Flag size={18} />}{isTarget ? "Add target" : "Add goal"}</span>
-          <span className="text-xs font-normal text-ink-500">{isTarget ? "Log what you achieved against one of your targets. It counts in your target % like a Daily Activity entry." : "Log a goal result for an employee (Admins only). Adding the same goal for the same person and date replaces the earlier value."}</span>
+          <span className="text-xs font-normal text-ink-500">{`Log what you achieved against one of your ${what}s and the period it covers. The entry is dated today.${isTarget ? "" : " Saving the same goal and period again on the same day replaces the earlier value."}`}</span>
         </ModalHeader>
         <ModalBody className="gap-3">
-          <Tabs aria-label="How to add" selectedKey={mode} onSelectionChange={(k) => setMode(String(k) as "one" | "bulk")} size="sm">
+          <Tabs aria-label="How to add" selectedKey={mode} onSelectionChange={(k) => setMode(String(k) as "one" | "multi" | "template" | "bulk")} size="sm">
             <Tab key="one" title="One entry" />
+            <Tab key="multi" title={`Multiple ${what}s`} />
             <Tab key="bulk" title="Bulk upload (Excel)" />
+            <Tab key="template" title="Download template" />
           </Tabs>
           {!opts && !err && <span className="flex items-center gap-2 text-sm text-ink-500"><Spinner size="sm" /> Loading…</span>}
-          {mode === "bulk" && opts && <BulkEntryUpload kind={kind} opts={opts} onDone={() => onSaved(isTarget)} />}
+          {mode === "multi" && opts && <MultiEntryForm key={kind} kind={kind} opts={opts} onDone={() => onSaved(isTarget)} />}
+          {(mode === "bulk" || mode === "template") && opts && <BulkEntryUpload key={mode} kind={kind} opts={opts} part={mode === "template" ? "template" : "upload"} onDone={() => onSaved(isTarget)} />}
           {mode === "one" && <>
-          {opts && !isTarget && (
-            <Autocomplete label="Associate" size="sm" isRequired selectedKey={userId || null} onSelectionChange={(k) => setUserId(k == null ? "" : String(k))} defaultItems={opts.people.map((p) => ({ id: String(p.id), name: p.name }))}>
-              {(p: { id: string; name: string }) => <AutocompleteItem key={p.id}>{p.name}</AutocompleteItem>}
-            </Autocomplete>
-          )}
           {opts && (
-            <Select label={isTarget ? "Target" : "Goal"} size="sm" isRequired isDisabled={!isTarget && !userId} selectedKeys={itemId ? new Set([itemId]) : new Set<string>()} onSelectionChange={(k) => pick(String(Array.from(k)[0] ?? ""))}
-              description={!items.length ? (isTarget ? "No active targets for your sub departments. Ask your Admin to add them in Department Management." : userId ? "No active goals for this person's sub departments." : "Pick an associate first.") : item ? `${item.subDepartment}${item.frequency ? ` · ${item.frequency}` : ""}` : undefined}>
+            <Select label={isTarget ? "Target" : "Goal"} size="sm" isRequired selectedKeys={itemId ? new Set([itemId]) : new Set<string>()} onSelectionChange={(k) => pick(String(Array.from(k)[0] ?? ""))}
+              description={!items.length ? `No active ${what}s for your sub departments. Ask your Admin to add them in Department Management.` : item ? `${item.subDepartment}${item.frequency ? ` · ${item.frequency}` : ""}` : undefined}>
               {items.map((i) => <SelectItem key={String(i.id)} textValue={i.name}>{i.name}<span className="ml-2 text-xs text-ink-400">{i.subDepartment}</span></SelectItem>)}
             </Select>
           )}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <Input type="date" label="Date" size="sm" isRequired value={workDate} max={todayIso()} onValueChange={setWorkDate} />
-            <Input type="number" label="Expected" size="sm" isRequired min={0} value={expected} onValueChange={setExpected} />
-            <Input type="number" label="Achieved" size="sm" isRequired min={0} value={achieved} onValueChange={setAchieved} />
+            <Select label="Period" size="sm" isRequired disallowEmptySelection selectedKeys={new Set([period])} onSelectionChange={(k) => setPeriod(String(Array.from(k)[0] ?? "DAILY"))}>
+              {PERIOD_OPTIONS.map(([k, l]) => <SelectItem key={k}>{l}</SelectItem>)}
+            </Select>
+            <Input type="number" label="Expected" size="sm" isRequired min={0} value={expected} onValueChange={setExpected} isInvalid={!!numErr(expected)} errorMessage={numErr(expected)} description={item?.unit != null ? `Target value from Department Management: ${item.unit}` : undefined} />
+            <Input type="number" label="Achieved" size="sm" isRequired min={0} value={achieved} onValueChange={setAchieved} isInvalid={!!numErr(achieved)} errorMessage={numErr(achieved)} />
           </div>
           {expected !== "" && achieved !== "" && Number(expected) > 0 && <p className="text-xs text-ink-500">% achieved: <b className="text-ink-900 dark:text-white">{((Number(achieved) * 100) / Number(expected)).toFixed(2)}%</b></p>}
           <Textarea label={isTarget ? "Remarks" : "Comment"} size="sm" minRows={2} value={note} onValueChange={setNote} />
@@ -823,7 +811,7 @@ function AddEntryModal({ kind, onClose, onSaved }: { kind: "target" | "goal"; on
           {err && <p className="text-sm text-rose-600">{err}</p>}
         </ModalBody>
         <ModalFooter>
-          <Button variant="light" onPress={onClose}>{mode === "bulk" ? "Close" : "Cancel"}</Button>
+          <Button variant="light" onPress={onClose}>{mode !== "one" ? "Close" : "Cancel"}</Button>
           {mode === "one" && <Button color="primary" startContent={<Plus size={15} />} isDisabled={!ready} isLoading={busy} onPress={save}>{isTarget ? "Save target" : "Save goal"}</Button>}
         </ModalFooter>
       </ModalContent>

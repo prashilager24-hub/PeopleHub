@@ -1,3 +1,4 @@
+import { assertSuperAdmin } from './switchOptions';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { v4 as uuidv4 } from 'uuid';
@@ -127,6 +128,7 @@ async function buildSessionPayload(user: SessionUser, token: string) {
     token,
     userID: user.UserID,
     userRole: authRole(user),
+    userType: user.RoleUserType ?? null,
     // signed in with a temporary password: the app makes them set a new one before anything else
     mustChangePassword: Number(user.MustChangePassword) === 1,
     secondaryRoleID: user.SecondaryRoleID ?? null,
@@ -619,9 +621,9 @@ export async function archiveUsers(input: ArchiveUsersInput) {
 // ─────────────────────────────────────────────────────────────
 // POST /user/switch — admin impersonation
 // ─────────────────────────────────────────────────────────────
-export async function switchUser(targetUserID: number, requestingUser: { role: number; sid?: string; exp?: number }) {
-  // Only admin role (e.g. RoleID = 1) can switch users — adjust as needed
-  if (requestingUser.role !== 1) throw AppError.forbidden('Only admins can switch users');
+export async function switchUser(targetUserID: number, requestingUser: { role: number; sub?: string | number; sid?: string; exp?: number }) {
+  // Only the Super Admin user type can switch users
+  await assertSuperAdmin(Number((requestingUser as { sub?: string | number }).sub));
 
   const [rows] = await pool.execute<mysql.RowDataPacket[]>(
     `${USER_SELECT} WHERE UserID = ? AND IsUserArchived = 0 LIMIT 1`,

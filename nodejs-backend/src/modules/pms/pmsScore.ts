@@ -34,6 +34,9 @@ export interface PmsConfig {
   formulaVersion: string;
 }
 
+/** The standard Goal weight when a leader has not set one: 60% Goal, 40% Target (Target & Goals → Weightage) */
+export const STANDARD_GOAL_WEIGHT = 0.6;
+
 export const DEFAULT_CONFIG: PmsConfig = {
   balancedGoalWeight: 0.5,
   goalLedGoalWeight: 0.7,
@@ -57,7 +60,9 @@ export interface MetricDetail {
 export interface PmsInput {
   goalPct: number | null; // averaged Goal achievement for the period, or null if no goal data
   targetPct: number | null; // averaged Target achievement for the period, or null if no target data
-  managerShift?: number; // + moves weight from Target to Goal, - moves weight from Goal to Target
+  managerShift?: number; // + moves weight from Target to Goal, - moves weight from Goal to Target (the old Model X way)
+  /** The Goal weight to use as it is (0..1): People Hub sets it per person and quarter, standard 60%. Ignores the Model X weights and shift. */
+  goalWeight?: number;
   goalMetric?: MetricDetail; // main Goal metric (optional, for human wording)
   targetMetric?: MetricDetail; // main Target metric (optional, for human wording)
   previousScore?: number | null; // last period's score, for the trend line
@@ -89,16 +94,18 @@ export interface PmsResult {
 
 const clamp = (x: number, lo: number, hi: number) => Math.min(Math.max(x, lo), hi);
 
-function scoreOf(goal: number, target: number, shift: number, cfg: PmsConfig) {
+function scoreOf(goal: number, target: number, shift: number, cfg: PmsConfig, fixed?: number | null) {
   const g = clamp(goal, cfg.floor, cfg.cap);
   const t = clamp(target, cfg.floor, cfg.cap);
   const base = g > t ? cfg.goalLedGoalWeight : cfg.balancedGoalWeight;
-  const wGoal = base + shift;
+  const wGoal = fixed != null ? fixed : base + shift;
   return { g, t, wGoal, score: Math.pow(g, wGoal) * Math.pow(t, 1 - wGoal) };
 }
 
 export function computePms(input: PmsInput, cfg: PmsConfig = DEFAULT_CONFIG): PmsResult {
-  const shift = clamp(input.managerShift ?? 0, -cfg.maxManagerShift, cfg.maxManagerShift);
+  // A fixed Goal weight (People Hub) reads as a shift from the standard 60%, so the reasons and flags work as before
+  const fixed = input.goalWeight == null ? null : clamp(input.goalWeight, 0, 1);
+  const shift = fixed != null ? Math.round((fixed - STANDARD_GOAL_WEIGHT) * 10000) / 10000 : clamp(input.managerShift ?? 0, -cfg.maxManagerShift, cfg.maxManagerShift);
   const { goalPct, targetPct } = input;
   const empty: PmsResult = {
     score: null,
@@ -119,8 +126,8 @@ export function computePms(input: PmsInput, cfg: PmsConfig = DEFAULT_CONFIG): Pm
   if (goalPct == null) return { ...empty, reasonCode: 'NO_GOAL' };
   if (targetPct == null) return { ...empty, reasonCode: 'NO_TARGET' };
 
-  const main = scoreOf(goalPct, targetPct, shift, cfg);
-  const noShift = scoreOf(goalPct, targetPct, 0, cfg);
+  const main = scoreOf(goalPct, targetPct, shift, cfg, fixed);
+  const noShift = scoreOf(goalPct, targetPct, 0, cfg, fixed != null ? STANDARD_GOAL_WEIGHT : null);
 
   let reasonCode: ReasonCode;
   if (goalPct >= 1 && targetPct >= 1) reasonCode = 'EXCEEDED_BOTH';
@@ -137,11 +144,11 @@ export function computePms(input: PmsInput, cfg: PmsConfig = DEFAULT_CONFIG): Pm
   const nudges: Nudge[] = [];
   if (goalPct < cfg.cap) {
     const to = Math.min(goalPct + cfg.nudgeStep, cfg.cap);
-    nudges.push({ side: 'GOAL', from: goalPct, to, newScore: scoreOf(to, targetPct, shift, cfg).score });
+    nudges.push({ side: 'GOAL', from: goalPct, to, newScore: scoreOf(to, targetPct, shift, cfg, fixed).score });
   }
   if (targetPct < cfg.cap) {
     const to = Math.min(targetPct + cfg.nudgeStep, cfg.cap);
-    nudges.push({ side: 'TARGET', from: targetPct, to, newScore: scoreOf(goalPct, to, shift, cfg).score });
+    nudges.push({ side: 'TARGET', from: targetPct, to, newScore: scoreOf(goalPct, to, shift, cfg, fixed).score });
   }
   nudges.sort((a, b) => b.newScore - a.newScore);
 
@@ -187,9 +194,9 @@ const FLAG_TEMPLATES: Record<ReasonFlag, (r: PmsResult, cfg: PmsConfig) => strin
   FLOOR_APPLIED: (_r, cfg) => `Anything below ${pct(cfg.floor)} is counted as ${pct(cfg.floor)}.`,
   CAP_APPLIED: (_r, cfg) => `Anything above ${pct(cfg.cap)} is counted as ${pct(cfg.cap)}.`,
   MANAGER_SHIFT_TO_GOAL: (r) =>
-    `Your manager moved ${pct(Math.abs(r.managerShift))} of weight from Target to Goal for this year (score without the change: ${pct1(r.scoreWithoutShift)}).`,
+    `Your manager set the weights to ${pct1(r.goalWeight)} Goal and ${pct1(r.targetWeight)} Target (the standard is 60% and 40%). At the standard weights your score would be ${pct1(r.scoreWithoutShift)}.`,
   MANAGER_SHIFT_TO_TARGET: (r) =>
-    `Your manager moved ${pct(Math.abs(r.managerShift))} of weight from Goal to Target for this year (score without the change: ${pct1(r.scoreWithoutShift)}).`,
+    `Your manager set the weights to ${pct1(r.goalWeight)} Goal and ${pct1(r.targetWeight)} Target (the standard is 60% and 40%). At the standard weights your score would be ${pct1(r.scoreWithoutShift)}.`,
 };
 
 export function renderReason(r: PmsResult, cfg: PmsConfig = DEFAULT_CONFIG) {
@@ -263,7 +270,7 @@ export function renderHumanReason(r: PmsResult, input: PmsInput, cfg: PmsConfig 
       };
     }
     case 'BALANCED': {
-      const both = computePms({ goalPct: r.goalPct! + cfg.nudgeStep, targetPct: r.targetPct! + cfg.nudgeStep, managerShift: r.managerShift }, cfg).score;
+      const both = computePms({ goalPct: r.goalPct! + cfg.nudgeStep, targetPct: r.targetPct! + cfg.nudgeStep, managerShift: r.managerShift, goalWeight: r.goalWeight ?? undefined }, cfg).score;
       const g = unitsFor(gm, cfg), t = unitsFor(tm, cfg);
       return {
         wentWell: `Your results were steady: ${pct(r.goalPct)} on ${G} and ${pct(r.targetPct)} on ${T}.`,

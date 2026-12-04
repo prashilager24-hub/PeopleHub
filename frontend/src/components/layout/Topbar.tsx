@@ -1,12 +1,13 @@
 import { Button } from "@/components/ui";
-import { useEffect } from "react";
+import { Fragment, useEffect } from "react";
 import { Dropdown, DropdownMenu, DropdownTrigger, DropdownItem } from "@/components/ui";
 import SwitchUserModal from "./SwitchUserModal";
 import ThemeToggle from "./ThemeToggle";
 import GoalTargetDoc from "../pms/GoalTargetDoc";
 import NotificationBell from "../notifications/NotificationBell";
 import { pageMeta } from "./Sidebar";
-import { useLocation, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
+import { useExtraCrumbs } from "./crumbs";
 
 // Custom Icons
 const MenuIcon = (props: any) => (
@@ -37,7 +38,9 @@ interface TopbarProps {
 
 export const Topbar: React.FC<TopbarProps> = ({ toggleSidebar, title }) => {
     const navigate = useNavigate();
-    const meta = pageMeta(useLocation().pathname);
+    const loc = useLocation();
+    const meta = pageMeta(loc.pathname);
+    const extra = useExtraCrumbs();
 
     const authUserLD = localStorage.getItem("authUserLD");
     const user = authUserLD ? JSON.parse(authUserLD) : null;
@@ -80,7 +83,17 @@ export const Topbar: React.FC<TopbarProps> = ({ toggleSidebar, title }) => {
                 <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-2 text-[13px]">
                     <span className="eyebrow hidden sm:inline">{meta.section}</span>
                     <span aria-hidden className="hidden text-ink-300 dark:text-ink-600 sm:inline">/</span>
-                    <span className="truncate font-medium text-ink-900 dark:text-white" aria-current="page">{meta.label || title}</span>
+                    {extra.length
+                        ? <Link to={loc.pathname} className="truncate font-medium text-ink-500 hover:text-brand-600 dark:text-ink-400 dark:hover:text-brand-400">{meta.label || title}</Link>
+                        : <span className="truncate font-medium text-ink-900 dark:text-white" aria-current="page">{meta.label || title}</span>}
+                    {extra.map((c, i) => (
+                        <Fragment key={`${i}-${c.label}`}>
+                            <span aria-hidden className="text-ink-300 dark:text-ink-600">/</span>
+                            {c.to && i < extra.length - 1
+                                ? <Link to={c.to} className="truncate font-medium text-ink-500 hover:text-brand-600 dark:text-ink-400 dark:hover:text-brand-400">{c.label}</Link>
+                                : <span className={`truncate font-medium ${i === extra.length - 1 ? "text-ink-900 dark:text-white" : "text-ink-500"}`} aria-current={i === extra.length - 1 ? "page" : undefined}>{c.label}</span>}
+                        </Fragment>
+                    ))}
                 </nav>
             </div>
 

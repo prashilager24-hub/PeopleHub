@@ -46,7 +46,7 @@ export function Header({ eyebrow = "HRMS", title, sub, children }: { eyebrow?: s
       <div>
         <p className="eyebrow">{eyebrow}</p>
         <h1 className="text-2xl font-extrabold tracking-tight text-ink-900 dark:text-white">{title}</h1>
-        <p className="mt-1 max-w-3xl text-sm text-ink-500">{sub}</p>
+        <p className="mt-1 text-sm text-ink-500">{sub}</p>
       </div>
       {children && <div className="flex flex-wrap items-center gap-2">{children}</div>}
     </div>

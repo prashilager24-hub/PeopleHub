@@ -39,7 +39,19 @@ it('PMS score, reason codes and explanations', () => {
   assert.equal(r.nudges[0].side, 'TARGET');
   near(r.nudges[0].newScore, 0.6408, 'Target +10 nudge');
   assert.match(renderReason(r).why, /Your Target \(25%\) is what is holding your score back/);
-  assert.match(renderReason(computePms({ goalPct: 1.0, targetPct: 0.423, managerShift: 0.05 })).why, /Your manager moved 5% of weight from Target to Goal/);
+  assert.match(renderReason(computePms({ goalPct: 1.0, targetPct: 0.423, managerShift: 0.05 })).why, /Your manager set the weights to 75\.0% Goal and 25\.0% Target/);
+
+  // People Hub weightage: a fixed Goal weight (standard 60%) replaces the Model X weights
+  const std = computePms({ goalPct: 0.83, targetPct: 0.25, goalWeight: 0.6 });
+  near(std.score!, 0.5136, 'score at 60 / 40');
+  assert.equal(std.goalWeight, 0.6);
+  assert.equal(std.reasonFlags.includes('MANAGER_SHIFT_TO_GOAL'), false);
+  const heavy = computePms({ goalPct: 0.9, targetPct: 0.7, goalWeight: 0.8 });
+  near(heavy.score!, 0.8559, 'score at 80 / 20');
+  near(heavy.scoreWithoutShift!, 0.8139, 'the same figures at the standard 60 / 40');
+  assert.equal(heavy.reasonFlags.includes('MANAGER_SHIFT_TO_GOAL'), true);
+  assert.match(renderReason(heavy).why, /set the weights to 80\.0% Goal and 20\.0% Target/);
+  near(computePms({ goalPct: 0.6, targetPct: 0.6, goalWeight: 0.3 }).score!, 0.6, 'level figures give the same score at any weight');
 
   // Tough period and human wording
   assert.equal(computePms({ goalPct: 0.3, targetPct: 0.4 }).reasonCode, 'TOUGH_PERIOD');

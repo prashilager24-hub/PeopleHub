@@ -91,6 +91,7 @@ app.use(apiLimiter);
 const UPLOADS = path.join(__dirname, '..', 'uploads');
 app.use('/uploads/resumes', express.static(path.join(UPLOADS, 'resumes'), { index: false, dotfiles: 'deny' }));
 app.use('/uploads/jd', express.static(path.join(UPLOADS, 'jd'), { index: false, dotfiles: 'deny' }));
+app.use('/uploads/avatars', express.static(path.join(UPLOADS, 'avatars'), { index: false, dotfiles: 'deny' }));
 
 // ── Health check ──────────────────────────────────────────────────────────────
 app.get('/health', (_req, res) => {

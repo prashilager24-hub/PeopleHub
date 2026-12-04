@@ -7,8 +7,9 @@ import LocationGuard from "@/components/layout/LocationGuard";
 import { useEffect, useState } from "react";
 import axios from "axios";
 import { useLocation } from "react-router-dom";
+import { CrumbsProvider } from "./crumbs";
 
-export default function Layout({ children }) {
+function LayoutBody({ children }: { children: React.ReactNode }) {
     const [sidebarOpen, setSidebarOpen] = useState(false);
     const toggleSidebar = () => setSidebarOpen(!sidebarOpen);
     const location = useLocation();
@@ -78,4 +79,8 @@ export default function Layout({ children }) {
         </div>
 
     );
+}
+
+export default function Layout({ children }: { children: React.ReactNode }) {
+    return <CrumbsProvider><LayoutBody>{children}</LayoutBody></CrumbsProvider>;
 }

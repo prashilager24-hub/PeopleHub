@@ -6,7 +6,7 @@ import { requireModule } from '../../middlewares/permission';
 import { validate } from '../../middlewares/validate';
 import { AppError } from '../../utils/AppError';
 import { sendSuccess } from '../../utils/response';
-import { EPA_PAGE, personYear, saveFeedback, saveSelf, teamList, viewerOf } from './epa.service';
+import { EPA_PAGE, personYear, saveFeedback, saveSelf, teamList, teamQuarter, viewerOf } from './epa.service';
 
 const router = Router();
 router.use(authenticate, requireModule(EPA_PAGE));
@@ -25,6 +25,11 @@ router.get('/context', async (req, res, next) => {
 
 router.get('/team', async (req, res, next) => {
   try { sendSuccess(res, await teamList(await viewerOf(req))); } catch (e) { next(e); }
+});
+
+/** the whole team for one quarter: figures, what they wrote, and the three statuses */
+router.get('/team/:year/:quarter', async (req, res, next) => {
+  try { sendSuccess(res, await teamQuarter(await viewerOf(req), int(req.params['year'], 'year', 2020, 2100), int(req.params['quarter'], 'quarter', 1, 4))); } catch (e) { next(e); }
 });
 
 router.get('/:userId/:year', async (req, res, next) => {

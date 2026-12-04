@@ -8,6 +8,7 @@ import {
     Button, Checkbox, Chip, Drawer, DrawerBody, DrawerContent, DrawerFooter, DrawerHeader, Input, Modal, ModalBody, ModalContent, ModalFooter, ModalHeader, Select, SelectItem, addToast,
 } from "@/components/ui";
 import { UserAccessMatrix } from "./PermissionMatrix";
+import { UserPhoto } from "@/components/common/UserPhoto";
 import { accessApi, errorText, type InviteResult, type ModuleDef, type Privileges, type RoleRow, type UserExplain, type UserRow, type DepartmentRow } from "./api";
 import { USER_ROLES, USER_TYPES, userRoleLabel, userTypeLabel } from "./userTypes";
 
@@ -113,6 +114,11 @@ const BLANK = { queryTeam: "", newJoiner: "yes", joiningCycle: thisCycle(), desi
 function UserCanvas({ open, editing, roles, departments, people, onClose, onSaved }: { open: boolean; editing: FullUser | null; roles: RoleRow[]; departments: DepartmentRow[]; people: UserRow[]; onClose: () => void; onSaved: () => void }) {
     const [f, setF] = useState(BLANK);
     const [saving, setSaving] = useState(false);
+    // the photo to upload with this user (optional: without one the person gets a placeholder photo)
+    const [photo, setPhoto] = useState<File | null>(null);
+    const [preview, setPreview] = useState("");
+    useEffect(() => { if (!open) { setPhoto(null); setPreview(""); } }, [open]);
+    useEffect(() => { if (!photo) { setPreview(""); return; } const u = URL.createObjectURL(photo); setPreview(u); return () => URL.revokeObjectURL(u); }, [photo]);
     const set = (k: keyof typeof BLANK) => (v: string) => setF((p) => ({ ...p, [k]: v }));
     // the joining date fills in the appraisal cycle; it can still be changed by hand
     const setJoined = (v: string) => setF((p) => ({ ...p, dateOfJoining: v, appraisalCycle: v ? appraisalCycleOf(v) : p.appraisalCycle }));
@@ -152,8 +158,13 @@ function UserCanvas({ open, editing, roles, departments, people, onClose, onSave
             feedbackresolverteam: f.queryTeam || null,
         };
         try {
+            let id = editing?.userID;
             if (editing) await axios.put(`${API}/User/update`, { ...payload, userID: editing.userID });
-            else await axios.post(`${API}/User/create`, { ...payload, password: f.password });
+            else id = Number((await axios.post(`${API}/User/create`, { ...payload, password: f.password })).data?.response?.userID);
+            if (photo && id) {
+                try { await axios.post(`${API}/profile/${id}/photo`, photo, { headers: { "Content-Type": photo.type } }); }
+                catch (e) { addToast({ title: "The user was saved, but not the photo", description: errorText(e), color: "warning" }); }
+            }
             addToast({ title: editing ? "User updated" : "User created", description: f.name, color: "success" });
             onSaved(); onClose();
         } catch (e) { addToast({ title: "Could not save user", description: errorText(e), color: "danger" }); } finally { setSaving(false); }
@@ -170,6 +181,15 @@ function UserCanvas({ open, editing, roles, departments, people, onClose, onSave
             <DrawerContent>
                 <DrawerHeader className="flex flex-col gap-1"><span className="eyebrow">Users</span><span>{editing ? "Edit user" : "Add user"}</span></DrawerHeader>
                 <DrawerBody className="gap-5">
+                    <div className="flex items-center gap-4">
+                        {preview ? <img src={preview} alt="" className="h-16 w-16 rounded-full object-cover" /> : <UserPhoto userId={editing?.userID ?? 0} name={f.name || "New user"} size={64} />}
+                        <div className="flex flex-col gap-1">
+                            <label className="text-sm font-semibold text-ink-900 dark:text-white" htmlFor="user-photo">Photo</label>
+                            <input id="user-photo" type="file" accept="image/jpeg,image/png,image/webp" className="text-xs text-ink-600 file:mr-3 file:border file:border-ink-300 file:bg-white file:px-3 file:py-1.5 file:text-xs file:font-semibold dark:text-ink-300"
+                                onChange={(e) => { const x = e.target.files?.[0] ?? null; if (x && (!/^image\/(jpeg|png|webp)$/.test(x.type) || x.size > 3 * 1024 * 1024)) { addToast({ title: "Use a JPEG, PNG or WebP picture up to 3 MB", color: "warning" }); e.target.value = ""; return; } setPhoto(x); }} />
+                            <span className="text-[11px] text-ink-500">Optional. Without one, the person gets a placeholder photo until they add theirs.</span>
+                        </div>
+                    </div>
                     <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
                         <Input label="Full name" labelPlacement="outside" placeholder="Name" value={f.name} onValueChange={set("name")} isRequired />
                         <Input label="Employee ID" labelPlacement="outside" placeholder="EMP001" value={f.employeeID} onValueChange={set("employeeID")} />

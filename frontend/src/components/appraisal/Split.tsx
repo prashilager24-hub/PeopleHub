@@ -8,6 +8,7 @@ import { Panel, SummaryBar } from "@/components/layout/Page";
 import { Button, Chip, Tab, Tabs, Textarea, addToast } from "@/components/ui";
 import { appraisalApi, errorText, type Round, type RoundPerson } from "./api";
 import { LEVEL_LABEL, SHARE_COLOR, SHARE_LABEL, ctcRise, day, inr, parseAmount, pctOf, periodLabel, showAmount, splitPreview } from "./format";
+import { RoundPicker } from "./RoundPicker";
 import { Banner, BudgetBar, BudgetStrip, BudgetThread, HikeCell, HikeField, RoundChip, SplitTable, TextBox, ownFrom, ownInvalid, ownToSend, type OwnVariable } from "./parts";
 
 const th = "px-4 py-2.5 text-left";
@@ -427,9 +428,7 @@ export default function Split() {
 
     return (
         <div className="flex flex-col gap-6">
-            {rounds.length > 1 && (
-                <div className="flex flex-wrap gap-2">{rounds.map((x, i) => <Button key={`${x.departmentId}-${x.period}`} size="sm" variant={i === pick ? "solid" : "bordered"} color={i === pick ? "primary" : "default"} onPress={() => setPick(i)}>{x.department} · {periodLabel(x.period)}{todo[i] ? ` (${todo[i]})` : ""}</Button>)}</div>
-            )}
+            <RoundPicker items={rounds.map((x, i) => ({ department: x.department, period: x.period, todo: todo[i] }))} value={pick} onChange={setPick} />
             <div className="flex flex-wrap items-center justify-between gap-3">
                 <div><h2 className="text-2xl font-bold text-ink-900 dark:text-white">{r.department}</h2><p className="text-sm text-ink-500">{periodLabel(r.period)}{admin ? ` · EL: ${r.el?.name ?? "not set"}` : ""}</p></div>
                 <RoundChip status={r.status} />

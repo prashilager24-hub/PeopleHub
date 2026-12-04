@@ -5,6 +5,9 @@
  * Times come back as "YYYY-MM-DD HH:mm:ss" exactly as the server recorded them: the database writes server
  * local time, so they are formatted in SQL instead of passing through a Date.
  */
+import crypto from 'crypto';
+import { promises as fs } from 'fs';
+import path from 'path';
 import type mysql from 'mysql2/promise';
 import { eventOf, withConnected } from '../activity/activity.service';
 import { connectedFrom, type Connected } from '../auth/realLocation';
@@ -25,7 +28,7 @@ export async function assertCanView(requesterId: number, targetId: number) {
 export async function getProfile(userId: number) {
   const [[u]] = await pool.query<Row[]>(
     `SELECT u.UserID, u.UserName, u.UserEmail, u.EmployeeID, u.Designation, u.JobLevel, u.Band, u.RoleID, r.RoleName, r.UserType, u.UserRole,
-            u.SecondaryRoleID, r2.RoleName AS SecondaryRoleName, u.UserStatus, u.IsUserArchived, u.AppraisalCycle,
+            u.ProfilePhoto, u.SecondaryRoleID, r2.RoleName AS SecondaryRoleName, u.UserStatus, u.IsUserArchived, u.AppraisalCycle,
             ${STAMP('u.UserCreateTime')} AS AddedOn,
             u.ReportingManagerID, rm.UserName AS ReportingManagerName, rm.Designation AS ReportingManagerDesignation,
             u.ELManagerID, el.UserName AS ELName, el.Designation AS ELDesignation
@@ -48,7 +51,7 @@ export async function getProfile(userId: number) {
 
   const person = (id: unknown, name: unknown, designation: unknown) => (id ? { userId: id as number, name: name as string, designation: (designation as string) ?? null } : null);
   return {
-    userId: u['UserID'], name: u['UserName'], email: u['UserEmail'], employeeId: u['EmployeeID'] ?? null,
+    userId: u['UserID'], name: u['UserName'], email: u['UserEmail'], photo: u['ProfilePhoto'] ?? null, employeeId: u['EmployeeID'] ?? null,
     designation: u['Designation'] ?? null, jobLevel: u['JobLevel'] ?? null, band: u['Band'] ?? null,
     role: { id: u['RoleID'], name: u['RoleName'] ?? null }, userType: u['UserType'] ?? null, userRole: u['UserRole'] ?? null, secondaryRole: u['SecondaryRoleID'] ? { id: u['SecondaryRoleID'], name: u['SecondaryRoleName'] ?? null } : null,
     active: u['UserStatus'] === 1 && !u['IsUserArchived'], appraisalCycle: u['AppraisalCycle'] ?? null, addedOn: u['AddedOn'],
@@ -115,4 +118,33 @@ export async function getActivity(userId: number, days: number) {
     sessions: rows,
     events: evs,
   };
+}
+
+// ── Profile photo: a JPEG, PNG or WebP up to 3 MB, kept in uploads/avatars with a random name ──
+const AVATARS = path.join(__dirname, '..', '..', '..', 'uploads', 'avatars');
+const kind = (b: Buffer) => (b.length > 12 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff ? 'jpg' : b.length > 12 && b.readUInt32BE(0) === 0x89504e47 ? 'png' : b.length > 12 && b.toString('ascii', 0, 4) === 'RIFF' && b.toString('ascii', 8, 12) === 'WEBP' ? 'webp' : null);
+
+export async function savePhoto(userId: number, body: unknown) {
+  if (!Buffer.isBuffer(body) || !body.length) throw AppError.badRequest('Choose a JPEG, PNG or WebP picture up to 3 MB');
+  const ext = kind(body);
+  if (!ext) throw AppError.badRequest('The picture must be a JPEG, PNG or WebP');
+  const [[u]] = await pool.query<Row[]>('SELECT ProfilePhoto FROM Users WHERE UserID = ?', [userId]);
+  if (!u) throw AppError.notFound('User not found');
+  await fs.mkdir(AVATARS, { recursive: true });
+  const name = `${userId}-${crypto.randomBytes(8).toString('hex')}.${ext}`;
+  await fs.writeFile(path.join(AVATARS, name), body);
+  await pool.query('UPDATE Users SET ProfilePhoto = ? WHERE UserID = ?', [`/uploads/avatars/${name}`, userId]);
+  await dropFile(u['ProfilePhoto']);
+  return `/uploads/avatars/${name}`;
+}
+
+export async function removePhoto(userId: number) {
+  const [[u]] = await pool.query<Row[]>('SELECT ProfilePhoto FROM Users WHERE UserID = ?', [userId]);
+  await pool.query('UPDATE Users SET ProfilePhoto = NULL WHERE UserID = ?', [userId]);
+  await dropFile(u?.['ProfilePhoto']);
+}
+
+async function dropFile(p: unknown) {
+  const name = typeof p === 'string' ? path.basename(p) : '';
+  if (name) await fs.rm(path.join(AVATARS, name), { force: true }).catch(() => undefined);
 }

@@ -13,7 +13,7 @@ export function PageHeader({ title, description, eyebrow, actions }: { title: st
       <div className="min-w-0 space-y-1">
         {eyebrow && <p className="eyebrow text-brand-600 dark:text-brand-400">{eyebrow}</p>}
         <h1 className="text-2xl font-black uppercase tracking-title text-ink-900 dark:text-white">{title}</h1>
-        {description && <p className="max-w-2xl text-sm text-ink-500 dark:text-ink-400">{description}</p>}
+        {description && <p className=" text-sm text-ink-500 dark:text-ink-400">{description}</p>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
     </div>
