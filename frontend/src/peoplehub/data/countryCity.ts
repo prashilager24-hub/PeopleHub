@@ -1,4 +1,4 @@
-export const SPECIAL_LOCATIONS = ["Remote", "Hybrid"];
+export const SPECIAL_LOCATIONS: string[] = [];
 
 export const COUNTRIES_CITIES: Record<string, string[]> = {
   "Afghanistan": ["Kabul", "Herat", "Kandahar", "Mazar-i-Sharif"],
