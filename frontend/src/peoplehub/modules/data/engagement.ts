@@ -1,81 +1,10 @@
-import { Download, FileImage, Lightbulb, Palette, Rocket, Send, ThumbsUp, Upload } from "lucide-react";
+import { Download, FileImage, Palette, Send, Upload } from "lucide-react";
 import { cycle, PEOPLE } from "@/peoplehub/mocks/people";
 import type { ModuleConfig } from "@/peoplehub/modules/types";
 
-/* People Hub modules added after the blueprint: Ideabox and Brand Kit (sample data, same screen format as the rest). */
-
-const IDEA_CATEGORIES = ["Process", "Product", "Workplace", "Cost saving", "Culture", "Customer"];
+/* People Hub modules added after the blueprint: Brand Kit (the Idea Box is a real module now: views/ideabox) (sample data, same screen format as the rest). */
 
 export const engagement: Record<string, ModuleConfig> = {
-  ideabox: {
-    eyebrow: "Ideabox",
-    title: "Ideabox",
-    description: "Share ideas to make work, products and the workplace better. Colleagues vote, a review panel picks the ones to build.",
-    employee: { title: "Ideabox", description: "Share an idea or vote for the ones you like. The most-voted ideas go to the review panel every month.", scope: "all" },
-    approvals: true,
-    stats: [
-      { label: "Ideas this quarter", value: "64", delta: "+18", trend: "up", hint: "vs last quarter", icon: Lightbulb },
-      { label: "Votes cast", value: "1,920", icon: ThumbsUp },
-      { label: "Under review", value: "9", hint: "panel meets 1 Dec", icon: Send },
-      { label: "Implemented", value: "12", hint: "this year", icon: Rocket },
-    ],
-    actions: [
-      {
-        label: "Share an idea",
-        icon: Lightbulb,
-        form: {
-          title: "Share an idea",
-          description: "Keep it short: the problem, your idea, and who it helps. You can add detail later.",
-          submitLabel: "Submit idea",
-          status: "Submitted",
-          success: "Idea submitted. Colleagues can vote on it now.",
-          fields: [
-            { name: "title", label: "Idea title", type: "text", required: true, full: true, placeholder: "e.g. Self-serve leave balance on mobile" },
-            { name: "category", label: "Category", type: "select", options: IDEA_CATEGORIES, required: true },
-            { name: "impact", label: "Expected impact", type: "select", options: ["High", "Medium", "Low"], required: true },
-            { name: "detail", label: "Describe the idea", type: "textarea", required: true, placeholder: "What problem does it solve, and how?" },
-          ],
-        },
-      },
-    ],
-    table: {
-      title: "Ideas",
-      description: "Click an idea to see details; the panel approves or rejects ideas under review.",
-      tabsOn: "status",
-      filters: [{ key: "category", label: "Category" }],
-      columns: [
-        { key: "employee", label: "Shared by", type: "person" },
-        { key: "title", label: "Idea" },
-        { key: "category", label: "Category", minor: true },
-        { key: "votes", label: "Votes", type: "number", align: "right" },
-        { key: "date", label: "Shared on", type: "date", minor: true },
-        { key: "status", label: "Status", type: "status" },
-      ],
-      details: [
-        { key: "impact", label: "Expected impact" },
-        { key: "detail", label: "Idea" },
-      ],
-      rows: [
-        ["Self-serve leave balance on mobile", "Product", 142, "Under Review", "High"],
-        ["Shared calendar for meeting rooms", "Workplace", 118, "Approved", "Medium"],
-        ["Monthly demo day for all teams", "Culture", 97, "Implemented", "Medium"],
-        ["Auto-reminders for pending approvals", "Process", 88, "Under Review", "High"],
-        ["Switch to annual software licences", "Cost saving", 64, "Submitted", "High"],
-        ["Customer feedback wall in the office", "Customer", 51, "Submitted", "Low"],
-        ["Quiet zone on every floor", "Workplace", 47, "Rejected", "Low"],
-        ["Buddy programme for new joiners", "Culture", 76, "Implemented", "Medium"],
-        ["One-click expense claims from receipts", "Process", 103, "Under Review", "High"],
-        ["Plant-based options in the cafeteria", "Workplace", 39, "Submitted", "Low"],
-      ].map(([title, category, votes, status, impact], i) => ({
-        id: `IDEA-${101 + i}`,
-        employee: i === 0 ? PEOPLE[0] : cycle(PEOPLE, i * 2 + 1),
-        title, category, votes, status, impact,
-        date: cycle(["03 Nov 2026", "08 Nov 2026", "12 Oct 2026", "15 Nov 2026", "19 Nov 2026", "21 Nov 2026", "28 Oct 2026", "05 Sep 2026", "17 Nov 2026", "23 Nov 2026"], i),
-        detail: `${title}: shared to make day-to-day work simpler for everyone.`,
-      })),
-    },
-  },
-
   "brand-kit": {
     eyebrow: "Brand Kit",
     title: "Brand Kit",

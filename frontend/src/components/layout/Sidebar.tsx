@@ -223,7 +223,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, toggleSidebar, current
   // Admin / Super Admin see every module in the menu, whether or not it applies to them (e.g. My Appraisal, team pages)
   const seesAll = seesEverything();
   // PMS Weightage is for Executive Leaders (a Super Admin views it): an Admin does not get it
-  const hasAccess = (module: string, permission = "read") => (module === "hub_taskly_weightage" && isAdminUser() && authUserLD?.userType === "ADMIN" ? false : seesAll || rolePermissions?.[module]?.includes(permission));
+  const hasAccess = (module: string, permission = "read") => ((module === "hub_taskly_weightage" || module === "hub_ideabox_all") && isAdminUser() && authUserLD?.userType === "ADMIN" ? false : seesAll || rolePermissions?.[module]?.includes(permission));
 
   // Appraisal follows each person's cycle: ask the server what is open for them whenever they move to another page
   const [avail, setAvail] = useState<Availability | null>(null);

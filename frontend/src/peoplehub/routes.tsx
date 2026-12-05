@@ -23,6 +23,7 @@ import { WeightagePage } from "@/peoplehub/views/pms/Weightage";
 import { DailyTasks } from "@/peoplehub/views/pms/DailyTasks";
 import { Worklog } from "@/peoplehub/views/pms/Worklog";
 import { FinanceVariablePay, MyVariablePay, TeamVariablePay, VariablePayEligibility } from "@/peoplehub/views/variablePay/VariablePay";
+import { AllIdeas, MyIdeas } from "@/peoplehub/views/ideabox";
 import { OpenRoles } from "@/peoplehub/views/talent/OpenRoles";
 import { InterviewTracker } from "@/peoplehub/views/talent/InterviewTracker";
 import { UploadApplicants } from "@/peoplehub/views/talent/UploadApplicants";
@@ -60,6 +61,9 @@ const CUSTOM: Record<string, React.ReactNode> = {
   "talent/upload-applicants": <UploadApplicants />,
   "talent/employee-database": <ApplicantsDatabase />,
   "assets/id-card": <IdCard />,
+  // Idea Box: real data (server /ideabox); its code lives in views/ideabox only
+  "ideabox/my": <MyIdeas />,
+  "ideabox/all": <AllIdeas />,
 };
 
 /** Worked out when opened, so it follows the person signed in now */
@@ -67,10 +71,14 @@ const GoHome = () => <Navigate to={homePath()} replace />;
 
 /** The People Hub routes, placed inside the signed-in layout: /hub/<module>/<page> */
 export const peopleHubRoutes = (
+  <>
+  {/* the old single Ideabox page link opens My Ideas */}
+  <Route path="/hub/ideabox" element={<Navigate to="/hub/ideabox/my" replace />} />
   <Route path="/hub" element={<HubShell />}>
     <Route index element={<GoHome />} />
     {Object.entries(CUSTOM).map(([path, el]) => <Route key={path} path={path} element={el} />)}
     {(Object.keys(MODULES) as ModuleId[]).filter((id) => !(String(id) in CUSTOM)).map((id) => <Route key={String(id)} path={String(id)} element={<ModulePage key={String(id)} id={id} />} />)}
     <Route path="*" element={<GoHome />} />
   </Route>
+  </>
 );

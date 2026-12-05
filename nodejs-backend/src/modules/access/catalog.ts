@@ -165,7 +165,12 @@ export const CATALOG: ModuleDef[] = [
     ],
   },
   { id: 'hub_outings', label: 'People Hub: Quarterly Outing / Team Budget', description: 'People Hub page (sample data for now)' },
-  { id: 'hub_ideabox', label: 'People Hub: Ideabox', description: 'People Hub page (sample data for now)' },
+  {
+    id: 'hubg_idea_box', label: 'People Hub: Idea Box', description: 'Everyone drops ideas in the Idea Box; name always shown', children: [
+      { id: 'hub_ideabox_my', label: 'My Ideas', description: 'The Idea Box and the ideas they submitted; create to submit' },
+      { id: 'hub_ideabox_all', label: 'All Ideas', description: 'Every idea from everyone, read only (Super Admin and HR Operations by default; never the Admin user type)' },
+    ],
+  },
   { id: 'hub_brand_kit', label: 'People Hub: Brand Kit', description: 'People Hub page (sample data for now)' },
 ];
 

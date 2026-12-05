@@ -145,7 +145,9 @@ const HR_DEPT_DEFAULTS: Privileges = { appraisal: ['read'], appr_hr: [...ACTIONS
   // HRMS: HR Operations runs onboarding, probation decisions, exits, leave / attendance for everyone, documents and reports
   hubg_dashboard: ['read'], hub_dashboard_hrms: ['read'], hubg_hrms: ['read'],
   hub_hrms_onboarding: [...ACTIONS], hub_hrms_probation: [...ACTIONS], hub_hrms_exit: [...ACTIONS], hub_hrms_leave: [...ACTIONS],
-  hub_hrms_attendance: [...ACTIONS], hub_hrms_team_change: [...ACTIONS], hub_hrms_documents: [...ACTIONS], hub_hrms_org_chart: ['read'], hub_hrms_reports: ['read'] };
+  hub_hrms_attendance: [...ACTIONS], hub_hrms_team_change: [...ACTIONS], hub_hrms_documents: [...ACTIONS], hub_hrms_org_chart: ['read'], hub_hrms_reports: ['read'],
+  // Idea Box: All Ideas is read by HR Operations (and the Super Admin) only
+  hubg_idea_box: ['read'], hub_ideabox_all: ['read'] };
 
 async function layersOf(userId: number): Promise<Layers> {
   const [[u]] = await pool.execute<Row[]>('SELECT RoleID, SecondaryRoleID, FeedbackResolverTeam FROM Users WHERE UserID = ?', [userId]);

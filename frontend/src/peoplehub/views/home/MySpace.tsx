@@ -33,7 +33,7 @@ const SHOWN = ["EL", "SL", "WFH", "CO"];
 
 const VALUES = [
   { icon: Scale, title: "Fair & Transparent", text: "Clear policies, open processes and decisions everyone can see." },
-  { icon: Trophy, title: "Money & Recognition", text: "Rewards linked to performance, and great work celebrated." },
+  { icon: Trophy, title: "Rewards & Recognition", text: "Rewards linked to performance, and great work celebrated." },
   { icon: Rocket, title: "Leadership & Growth", text: "Learning paths and career moves that help people grow." },
 ];
 

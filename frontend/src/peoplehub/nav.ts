@@ -171,7 +171,15 @@ export const NAV: NavModule[] = [
     ],
   },
   { title: "Quarterly Outing / Team Budget", icon: PartyPopper, href: "/hub/outings", roles: both },
-  { title: "Ideabox", icon: Lightbulb, href: "/hub/ideabox", roles: both },
+  {
+    title: "Idea Box",
+    icon: Lightbulb,
+    roles: both,
+    children: [
+      { title: "My Ideas", href: "/hub/ideabox/my", roles: both },
+      { title: "All Ideas", href: "/hub/ideabox/all", roles: both },
+    ],
+  },
   { title: "Brand Kit", icon: Palette, href: "/hub/brand-kit", roles: both },
 ]
 

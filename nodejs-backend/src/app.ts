@@ -34,6 +34,7 @@ import epaRouter from './modules/epa/epa.routes';
 import activityRouter from './modules/activity/activity.routes';
 import variablePayRouter from './modules/variablePay/variablePay.routes';
 import hrmsRouter from './modules/hrms/hrms.routes';
+import ideaboxRouter from './modules/ideabox/ideabox.routes';
 import metaRouter from './modules/users/meta.routes';
 import usersRouter from './modules/users/users.api.routes';
 import monthlyTargetsRouter from './modules/targets/monthlyTargets.routes';
@@ -195,6 +196,7 @@ app.use(`${BASE}/activity`, activityRouter); // geo location while signed in; Ad
 // People Hub → Variable Pay (requests up the A1 / A2 / Finance Head chain, based on the PMS score)
 app.use(`${BASE}/variable-pay`, variablePayRouter);
 app.use(`${BASE}/hrms`, hrmsRouter);
+app.use(`${BASE}/ideabox`, ideaboxRouter); // People Hub → Idea Box (My Ideas, All Ideas)
 app.use(BASE, reportsRouter);
 
 // ── Meta/reference data ───────────────────────────────────────────────────────

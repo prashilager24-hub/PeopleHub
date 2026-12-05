@@ -135,6 +135,37 @@ Restart both. Then, only if needed, restore the backup from step 1. HRMS has an 
 
 ---
 
+## 2026-12-05 — Idea Box: My Ideas and All Ideas  (commits: not yet)
+Summary: the sample Ideabox page is now a real module. Everyone drops ideas into a wooden Idea Box on a TapMind board
+(the envelope flies in like a jet, then a green celebration); My Ideas shows only their own. All Ideas (everyone's) is
+read by the Super Admin and the HR Operations department only. Name always shown; no review steps yet.
+### Frontend
+- New folder `frontend/src/peoplehub/views/ideabox/` holds the whole module (api, IdeaBoxArt, EnvelopeFlight, SubmitButton,
+  IdeaCard, MyIdeas, AllIdeas, pages, ideabox.css).
+- Menu: **Idea Box › My Ideas** (`/hub/ideabox/my`) and **All Ideas** (`/hub/ideabox/all`, hidden unless allowed; hidden for
+  the Admin user type like PMS Weightage); the old `/hub/ideabox` link opens My Ideas.
+- My Ideas: dark TapMind board (orange glow, logo watermarks) with a pine Idea Box drawn in SVG (hinged lid, slot, keyhole,
+  TapMind plate, side pocket); starter chips; one text box (10–2000 characters, Ctrl + Enter); animated Submit button
+  (glow + sheen when ready, spinner while sending). On Submit the envelope takes off from the button, climbs with a
+  contrail, loops, swings above the slot and slides in (about 4 s, Web Animations API); then green glow, ring, "+1 idea",
+  confetti and a green "Idea received!" card with the idea. Beside the board: their own numbers, How it works, tips.
+- All Ideas: search (text or name), department filter, newest / oldest; "You" on their own ideas.
+- Animations are CSS / Web Animations (HeroUI's `disableAnimation` switches framer-motion off app-wide); "reduce motion" is respected.
+- Removed the Ideabox sample config from `peoplehub/modules/data/engagement.ts`.
+### Backend
+- New `nodejs-backend/src/modules/ideabox/` (routes + service), mounted at `/ideabox`:
+  `GET /mine` (hub_ideabox_my), `POST /` (hub_ideabox_my create, body `{ idea }`), `GET /all` (hub_ideabox_all, and never the Admin user type).
+- The same idea sent twice within a minute is refused ("You just submitted this idea.").
+- Access catalog: `hubg_idea_box` with `hub_ideabox_my` and `hub_ideabox_all` (replaces `hub_ideabox`).
+- `access.service.ts`: HR Operations' department defaults include `hub_ideabox_all`.
+### Database
+- `067_idea_box.sql`: table `IdeaBoxIdea`; every role gets Idea Box and My Ideas (read, create); no role gets All Ideas.
+  Undo: `migrations/down/067_idea_box.down.sql` (drops the ideas). Run `npm run db:migrate`.
+### Env / config
+none
+### Notes
+- No statuses, votes or anonymous ideas yet (agreed: view only for now).
+
 ## 2026-12-02 — Variable Pay: eligible by PMS score, amount set up separately
 Summary: a person is eligible for variable pay when the PMS score reaches the first paying slab (40%); a missing CTC no longer makes them "Not set up / not eligible".
 ### Frontend
