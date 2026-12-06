@@ -135,6 +135,17 @@ Restart both. Then, only if needed, restore the backup from step 1. HRMS has an 
 
 ---
 
+## 2026-12-07 — Employee picker layout, document filters, Switch User shows names only  (commits: not yet)
+Summary: the "choose employees" block in Document Centre forms now has three matching fields, and Switch User lists people by name only.
+### Frontend
+- Document Centre (`views/hrms/Documents.tsx`, `PeopleList`): Employees is a closed field like Department and Sub department (shows "Any" or the chosen names); clicking it opens a search + check list under it, clicking again closes it. Department and Sub department sit side by side, Employees full width below.
+- Document Centre → Employee Documents filters: the Department filter lists every department (not only those that already have documents) and filters by the employee's department; the "Uploaded by" filter was removed; the search box has a label so it lines up with the dropdowns.
+- Switch User (`components/layout/SwitchUserModal.tsx`): after choosing a user type the list shows only each person's name, A–Z, with no email, sub department headings or other user types; search is by name.
+### Backend
+none
+### Database
+none
+
 ## 2026-12-06 — Idea Box review + limits, Document Centre upgrade  (commits: not yet)
 Summary: My Ideas is 60/40 (box + challenge | idea form) with a table; ideas have a status (Submitted, In review, Implemented, Rejected, with reasons) set by Executive Leaders; max ideas per person per month is a setting; EL and HR are notified by bell and email. The Document Centre gets Company / Employee / My Documents tabs, publish-to-employee, and acknowledgement at sign-in.
 ### Frontend

@@ -11,7 +11,7 @@
  */
 import { useMemo, useState } from "react";
 import axios from "axios";
-import { BadgeCheck, Building2, CheckCircle2, Clock, FileText, FolderOpen, Inbox, MessageSquareReply, Pencil, Plus, Search, Send, ShieldCheck, Trash2, Undo2, Upload, Users, X } from "lucide-react";
+import { BadgeCheck, ChevronDown, Building2, CheckCircle2, Clock, FileText, FolderOpen, Inbox, MessageSquareReply, Pencil, Plus, Search, Send, ShieldCheck, Trash2, Undo2, Upload, Users, X } from "lucide-react";
 import { Button, Card, Input, Modal, ModalBody, ModalContent, ModalFooter, ModalHeader, Pagination, Select, SelectItem, Spinner, Tab, Tabs, Textarea } from "@/components/ui";
 import { BASE, Empty, FileLink, FilePicker, Header, day, fail, ok, sizeText, useLoad } from "./common";
 
@@ -267,26 +267,40 @@ function chosenOf(a: Audience | null, p: Pick): number[] {
   return [...ids];
 }
 
-/** Employees by name: a search box over a scrolling list of check boxes (the list can be long) */
+/** Employees by name: a field like the two selects beside it; it opens a searchable check list underneath */
 function PeopleList({ people, value, onChange }: { people: Audience["people"]; value: string[]; onChange: (v: string[]) => void }) {
   const [q, setQ] = useState("");
+  const [open, setOpen] = useState(false);
   const shown = people.filter((p) => `${p.name} ${p.employeeId ?? ""}`.toLowerCase().includes(q.trim().toLowerCase()));
   const set = new Set(value);
+  const names = people.filter((p) => set.has(String(p.userId))).map((p) => p.name);
   return (
-    <div className="flex flex-col gap-1.5" data-testid="people-list">
-      <Input aria-label="Search employees" size="sm" placeholder={`Employees: search ${people.length} people`} value={q} onValueChange={setQ} startContent={<Search size={14} className="text-ink-400" />} isClearable onClear={() => setQ("")} />
-      <ul className="max-h-40 overflow-y-auto border border-ink-200 dark:border-white/10">
-        {shown.length === 0 && <li className="px-3 py-2 text-xs text-ink-500">No one matches.</li>}
-        {shown.map((p) => (
-          <li key={p.userId}>
-            <label className="flex cursor-pointer items-center gap-2 px-3 py-1.5 text-sm hover:bg-ink-50 dark:hover:bg-white/5">
-              <input type="checkbox" className="h-4 w-4 accent-[#ff6a1f]" checked={set.has(String(p.userId))}
-                onChange={(e) => onChange(e.target.checked ? [...value, String(p.userId)] : value.filter((x) => x !== String(p.userId)))} />
-              <span className="truncate">{p.name}{p.employeeId ? <span className="text-ink-400"> [{p.employeeId}]</span> : null}</span>
-            </label>
-          </li>
-        ))}
-      </ul>
+    <div className="flex flex-col gap-2" data-testid="people-list">
+      <button type="button" aria-expanded={open} aria-label="Employees by name" onClick={() => setOpen((o) => !o)}
+        className="flex h-12 w-full items-center justify-between border border-ink-200 bg-white px-3 text-left transition-colors hover:border-ink-400 dark:border-white/10 dark:bg-transparent dark:hover:border-white/30">
+        <span className="flex min-w-0 flex-col">
+          <span className="text-[10px] font-semibold uppercase tracking-widest text-ink-600 dark:text-ink-300">Employees</span>
+          <span className="truncate text-sm">{names.length ? names.join(", ") : "Any"}</span>
+        </span>
+        <ChevronDown size={16} className={`shrink-0 text-ink-500 transition-transform ${open ? "rotate-180" : ""}`} />
+      </button>
+      {open && (
+        <div className="flex flex-col gap-1.5 border border-ink-200 p-2 dark:border-white/10">
+          <Input aria-label="Search employees" size="sm" placeholder={`Search ${people.length} people`} value={q} onValueChange={setQ} startContent={<Search size={14} className="text-ink-400" />} isClearable onClear={() => setQ("")} />
+          <ul className="max-h-48 overflow-y-auto">
+            {shown.length === 0 && <li className="px-3 py-2 text-xs text-ink-500">No one matches.</li>}
+            {shown.map((p) => (
+              <li key={p.userId}>
+                <label className="flex cursor-pointer items-center gap-2 px-3 py-1.5 text-sm hover:bg-ink-50 dark:hover:bg-white/5">
+                  <input type="checkbox" className="h-4 w-4 accent-[#ff6a1f]" checked={set.has(String(p.userId))}
+                    onChange={(e) => onChange(e.target.checked ? [...value, String(p.userId)] : value.filter((x) => x !== String(p.userId)))} />
+                  <span className="truncate">{p.name}{p.employeeId ? <span className="text-ink-400"> [{p.employeeId}]</span> : null}</span>
+                </label>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
     </div>
   );
 }
@@ -304,14 +318,14 @@ function AudiencePicker({ aud, loading, pick, onChange, count }: { aud: Audience
           <label className="flex cursor-pointer items-center gap-2 text-sm font-semibold text-ink-900 dark:text-white">
             <input type="checkbox" className="h-4 w-4 accent-[#ff6a1f]" checked={pick.everyone} onChange={(e) => onChange({ ...pick, everyone: e.target.checked })} />All employees
           </label>
-          <div className={`grid items-start gap-3 sm:grid-cols-3 ${pick.everyone ? "pointer-events-none opacity-40" : ""}`}>
+          <div className={`grid items-start gap-3 sm:grid-cols-2 ${pick.everyone ? "pointer-events-none opacity-40" : ""}`}>
             <Select label="Department" size="sm" selectionMode="multiple" placeholder="Any" selectedKeys={new Set(pick.deps)} onSelectionChange={(k) => onChange({ ...pick, deps: [...k].map(String), subs: [] })}>
               {(aud?.departments ?? []).map((x) => <SelectItem key={String(x.id)}>{x.name}</SelectItem>)}
             </Select>
             <Select label="Sub department" size="sm" selectionMode="multiple" placeholder="Any" selectedKeys={new Set(pick.subs)} onSelectionChange={(k) => onChange({ ...pick, subs: [...k].map(String) })}>
               {subOptions.map((x) => <SelectItem key={String(x.id)}>{x.name}</SelectItem>)}
             </Select>
-            <PeopleList people={aud?.people ?? []} value={pick.users} onChange={(users) => onChange({ ...pick, users })} />
+            <div className="sm:col-span-2"><PeopleList people={aud?.people ?? []} value={pick.users} onChange={(users) => onChange({ ...pick, users })} /></div>
           </div>
         </>
       )}
@@ -331,23 +345,26 @@ function EmployeeDocs({ d, onCats }: { d: Page; onCats: (c: Cat[]) => void }) {
   const [cat, setCat] = useState(ALL);
   const [dept, setDept] = useState(ALL);
   const [status, setStatus] = useState(ALL);
-  const [by, setBy] = useState(ALL);
+  const aud = useLoad<Audience>(`${BASE}/documents/audience`);
   const [page, setPage] = useState(1);
   const rows = all.d ?? [];
   const open = (reqs.d ?? []).filter((x) => x.status === "OPEN").length;
-  const depts = useMemo(() => [...new Set(rows.flatMap((x) => x.department.split(", ").filter(Boolean)))].sort(), [rows]);
+  // every department (not only those with documents); a document belongs to its employee's department
+  const depts = useMemo(() => [...(aud.d?.departments ?? [])].sort((a, b) => a.name.localeCompare(b.name)), [aud.d]);
+  const deptOf = useMemo(() => {
+    const subToDep = new Map((aud.d?.subDepartments ?? []).map((s) => [s.id, s.departmentId]));
+    return new Map((aud.d?.people ?? []).map((p) => [p.userId, p.subDepartmentId == null ? null : subToDep.get(p.subDepartmentId) ?? null]));
+  }, [aud.d]);
   const shown = useMemo(() => rows.filter((x) => {
     if (q.trim() && !`${x.owner} ${x.title} ${x.file.name}`.toLowerCase().includes(q.trim().toLowerCase())) return false;
     if (cat !== ALL && x.category !== cat) return false;
-    if (dept !== ALL && !x.department.split(", ").includes(dept)) return false;
-    if (by === "HR" && x.uploadedById === x.userId) return false;
-    if (by === "EMPLOYEE" && x.uploadedById !== x.userId) return false;
+    if (dept !== ALL && (x.userId == null || String(deptOf.get(x.userId) ?? "") !== dept)) return false;
     if (status === "DRAFT" && x.published) return false;
     if (status === "PUBLISHED" && !x.published) return false;
     if (status === "SUBMITTED" && !(x.published && x.status === "SUBMITTED")) return false;
     if (status === "ACK" && !(x.ackRequired && x.published && !x.acknowledgedAt)) return false;
     return true;
-  }), [rows, q, cat, dept, status, by]);
+  }), [rows, q, cat, dept, status, deptOf]);
   const pages = Math.max(1, Math.ceil(shown.length / PAGE));
   const cur = Math.min(page, pages);
   const cats = useMemo(() => [...new Map([...d.categories, ...rows.map((x) => ({ key: x.category, label: x.categoryLabel }))].map((c) => [c.key, c])).values()], [d.categories, rows]);
@@ -368,20 +385,17 @@ function EmployeeDocs({ d, onCats }: { d: Page; onCats: (c: Cat[]) => void }) {
       {view === "docs" ? (
         <>
           <p className="text-sm text-ink-500">Every employee's documents, whether they uploaded them or HR did. {all.d ? `${shown.length} of ${rows.length} shown.` : ""}</p>
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-            <Input aria-label="Search" placeholder="Search employee, document or file" size="sm" value={q} onValueChange={(v) => { setQ(v); setPage(1); }} startContent={<Search size={14} className="text-ink-400" />} isClearable onClear={() => setQ("")} />
+          <div className="grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <Input label="Search" labelPlacement="outside" placeholder="Employee, document or file" size="sm" value={q} onValueChange={(v) => { setQ(v); setPage(1); }} startContent={<Search size={14} className="text-ink-400" />} isClearable onClear={() => setQ("")} />
             <Select aria-label="Category" label="Category" labelPlacement="outside" size="sm" selectedKeys={[cat]} onSelectionChange={(k) => { setCat(String([...k][0] ?? ALL)); setPage(1); }}>
               {[<SelectItem key={ALL}>All categories</SelectItem>, ...cats.map((c) => <SelectItem key={c.key}>{c.label}</SelectItem>)]}
             </Select>
             <Select aria-label="Department" label="Department" labelPlacement="outside" size="sm" selectedKeys={[dept]} onSelectionChange={(k) => { setDept(String([...k][0] ?? ALL)); setPage(1); }}>
-              {[<SelectItem key={ALL}>All departments</SelectItem>, ...depts.map((x) => <SelectItem key={x}>{x}</SelectItem>)]}
+              {[<SelectItem key={ALL}>All departments</SelectItem>, ...depts.map((x) => <SelectItem key={String(x.id)}>{x.name}</SelectItem>)]}
             </Select>
             <Select aria-label="Status" label="Status" labelPlacement="outside" size="sm" selectedKeys={[status]} onSelectionChange={(k) => { setStatus(String([...k][0] ?? ALL)); setPage(1); }}>
               <SelectItem key={ALL}>All statuses</SelectItem><SelectItem key="PUBLISHED">Published</SelectItem><SelectItem key="DRAFT">Not published</SelectItem>
               <SelectItem key="SUBMITTED">Waiting for verification</SelectItem><SelectItem key="ACK">Waiting for acknowledgement</SelectItem>
-            </Select>
-            <Select aria-label="Uploaded by" label="Uploaded by" labelPlacement="outside" size="sm" selectedKeys={[by]} onSelectionChange={(k) => { setBy(String([...k][0] ?? ALL)); setPage(1); }}>
-              <SelectItem key={ALL}>Anyone</SelectItem><SelectItem key="HR">HR</SelectItem><SelectItem key="EMPLOYEE">The employee</SelectItem>
             </Select>
           </div>
           {all.loading && !all.d ? <div className="flex justify-center py-10"><Spinner /></div>

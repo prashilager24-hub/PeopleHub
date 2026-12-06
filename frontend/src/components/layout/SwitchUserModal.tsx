@@ -59,16 +59,11 @@ export default function SwitchUserModal() {
     const pickType = (t: UserType) => { setType(t); setUserId(""); setSearch(""); try { localStorage.setItem(LAST, t); } catch { /* private window */ } };
     const reset = () => { setUserId(""); setSearch(""); };
     const q = search.trim().toLowerCase();
-    // the people of the chosen type, under their sub department
-    const groups = useMemo(() => {
-        const m = new Map<string, Person[]>();
-        for (const p of people ?? []) {
-            if (!type || !p.types.includes(type) || (q && !`${p.name} ${p.email} ${p.subDepartment}`.toLowerCase().includes(q))) continue;
-            const k = p.subDepartment || "No sub department";
-            m.set(k, [...(m.get(k) ?? []), p]);
-        }
-        return [...m.entries()].sort((a, b) => Number(a[0] === "No sub department") - Number(b[0] === "No sub department") || a[0].localeCompare(b[0]));
-    }, [people, type, q]);
+    // the people of the chosen type, by name
+    const list = useMemo(
+        () => (people ?? []).filter((p) => type && p.types.includes(type) && (!q || p.name.toLowerCase().includes(q))).sort((a, b) => a.name.localeCompare(b.name)),
+        [people, type, q],
+    );
     const count = (t: UserType) => (people ?? []).filter((p) => p.types.includes(t)).length;
 
     const handleSwitch = async () => {
@@ -131,22 +126,16 @@ export default function SwitchUserModal() {
 
                         <section className="flex min-h-0 flex-1 flex-col gap-2">
                             <p className="eyebrow">2 · User</p>
-                            <Input size="sm" placeholder="Search name, email or sub department" value={search} onValueChange={setSearch} isDisabled={!type} />
-                            <div className="flex flex-col gap-4 overflow-y-auto">
-                                {type && groups.map(([sub, list]) => (
-                                    <div key={sub} className="flex flex-col gap-1.5">
-                                        <p className="text-xs font-semibold text-ink-500 dark:text-ink-400">{sub}</p>
-                                        {list.map((u) => (
-                                            <button key={u.id} type="button" aria-pressed={String(u.id) === userId} className={row(String(u.id) === userId)} onClick={() => setUserId(String(u.id))}>
-                                                <span className="min-w-0"><span className="block truncate">{u.name}</span><span className="block truncate text-xs font-normal text-ink-500 dark:text-ink-400">{u.email}</span></span>
-                                                <span className="ml-3 shrink-0 text-xs font-normal text-ink-500 dark:text-ink-400">{type === "FINANCE" && u.financeHead ? "Finance Head" : u.types.filter((t) => t !== type).map((t) => TYPES.find(([k]) => k === t)![1]).join(", ")}</span>
-                                            </button>
-                                        ))}
-                                    </div>
+                            <Input size="sm" placeholder="Search by name" value={search} onValueChange={setSearch} isDisabled={!type} />
+                            <div className="flex flex-col gap-1.5 overflow-y-auto">
+                                {type && list.map((u) => (
+                                    <button key={u.id} type="button" aria-pressed={String(u.id) === userId} className={row(String(u.id) === userId)} onClick={() => setUserId(String(u.id))}>
+                                        <span className="truncate">{u.name}</span>
+                                    </button>
                                 ))}
                                 {!type && <p className="text-xs text-ink-500 dark:text-ink-400">Choose a user type first.</p>}
                                 {type && !people && <p className="text-xs text-ink-500 dark:text-ink-400">Loading users…</p>}
-                                {type && people && !groups.length && <p className="text-xs text-ink-500 dark:text-ink-400">{q ? "No matching user." : "No active users of this type."}</p>}
+                                {type && people && !list.length && <p className="text-xs text-ink-500 dark:text-ink-400">{q ? "No matching user." : "No active users of this type."}</p>}
                             </div>
                         </section>
                     </DrawerBody>
