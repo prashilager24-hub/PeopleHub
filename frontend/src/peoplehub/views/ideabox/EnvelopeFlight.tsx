@@ -1,7 +1,7 @@
 /**
  * The envelope flies like a jet from the Submit button into the box: it takes off, climbs, cruises over the box,
  * does a loop, swoops down, swings above the slot and slides in (clipped at the slot line). A contrail of puffs and
- * a small jet flame follow it. Web Animations API (framer-motion is off app-wide); "reduce motion" skips the flight.
+ * a small jet flame follow it. Web Animations API (framer-motion is off app-wide).
  */
 import { useLayoutEffect, useRef } from "react";
 import { createPortal } from "react-dom";
@@ -70,7 +70,6 @@ export function EnvelopeFlight({ flight, onLanded }: { flight: Flight; onLanded:
   useLayoutEffect(() => {
     const node = el.current;
     if (!node) return;
-    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) { done.current(); return; }
     const dx = flight.to.x - flight.from.x, dy = flight.to.y - flight.from.y;
     const { pts, loopFrom, loopTo } = route(dx, dy, flight.from.y);
 

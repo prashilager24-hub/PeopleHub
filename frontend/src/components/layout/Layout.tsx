@@ -4,6 +4,7 @@ import { Topbar } from "@/components/layout/Topbar";
 import SwitchedUserBanner from "@/components/layout/SwitchedUserBanner";
 import ForcePasswordChange from "@/components/auth/ForcePasswordChange";
 import LocationGuard from "@/components/layout/LocationGuard";
+import DocAckGate from "@/components/layout/DocAckGate";
 import { useEffect, useState } from "react";
 import axios from "axios";
 import { useLocation } from "react-router-dom";
@@ -72,6 +73,8 @@ function LayoutBody({ children }: { children: React.ReactNode }) {
                     <ForcePasswordChange />
                     {/* location must stay on while signed in: reports it every few minutes, blocks the app while it is off */}
                     <LocationGuard />
+                    {/* a document HR published with "Acknowledgement required" is asked for until it is acknowledged */}
+                    <DocAckGate />
                     </div>
                 </main>
 

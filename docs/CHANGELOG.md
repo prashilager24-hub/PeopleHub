@@ -135,6 +135,56 @@ Restart both. Then, only if needed, restore the backup from step 1. HRMS has an 
 
 ---
 
+## 2026-12-06 — Idea Box review + limits, Document Centre upgrade  (commits: not yet)
+Summary: My Ideas is 60/40 (box + challenge | idea form) with a table; ideas have a status (Submitted, In review, Implemented, Rejected, with reasons) set by Executive Leaders; max ideas per person per month is a setting; EL and HR are notified by bell and email. The Document Centre gets Company / Employee / My Documents tabs, publish-to-employee, and acknowledgement at sign-in.
+### Frontend
+- Idea Box (frontend/src/peoplehub/views/ideabox): `MyIdeas.tsx` rebuilt 60/40 (the Idea Box art + "Bring us / Not for the box" on the left, the form on the right); How it works, Tips and sample starters removed; thank-you card goes away after 10 s (countdown bar). `MyIdeasTable.tsx` (table, replaces the cards; `IdeaCard.tsx` removed). `AllIdeas.tsx`: Submit button removed; filters From / To date, Quarter (calendar Q1 = Jan–Mar), Year, Department, Status; status column. `IdeaModal.tsx`: status + reason, and the decision panel for Executive Leaders. `status.tsx`, `IdeaSettings.tsx` (new Settings page, menu Idea Box → Settings).
+- Document Centre, document requests and replies (migration 072, run `npm run db:migrate`): HR can request a document from one or more employees (Employee Documents → Requests → Request a document: employees, category, note, needed-by date). The employee is told by bell and email, sees it under "Requested from you" in My Documents, uploads it back (the request is marked Fulfilled and HR is told), and HR tracks Waiting / Uploaded / Cancelled. HR-published documents can be answered with an attached file ("Reply with file", for acknowledgement copies); HR sees the reply and can Verify or Send back. HR decides which categories employees may upload themselves (checkbox "Employees can upload" in the category list); the joining documents (photo, PAN, Aadhaar, address proof, education, relieving letter, pay slips, bank) are opened by default, Pay Slip / letters are not. The old joining checklist block was removed from My Documents. New tables HrmsDocRequest and HrmsDocumentReply, column HrmsDocCategory.EmployeeUpload; down script included.
+- Document Centre fixes: choosing an option in any dropdown no longer closes the modal (all Document Centre modals are `isDismissable={false}`); the Employees picker is now a searchable checkbox list with an "N selected" count; sending to more than one employee asks for confirmation first.
+- Document Centre (`views/hrms/Documents.tsx` rebuilt): Company Documents can be added several at a time ("Company document 1, 2 ..." blocks, each with Name, Type, File, Acknowledgement, Instructions for Employees, Employee type). Employee Documents (HR) is now a table of every employee's documents (uploaded by them or HR) with search and Category / Department / Status / Uploaded-by filters, Verify / Send back, Publish, plus the upload form: employees chosen as All, by Department, by Sub department or by name (multi-select), Document Name, Category (pencil opens the category list HR can add to / remove from), Description, Upload File, Acknowledgement required + Instructions, "Publish to Employee Portal" (unticked = stored for HR and the Super Admin only), Cancel / Save and Add More / Save. My Documents shows a table of everything the employee has (HR-published and their own uploads) with Upload my document; employee files may be pdf, xls(x), doc(x), txt, ppt(x), gif, jpg, png.
+- Document Centre → Company Documents: the Add form is Name, Type, Choose file, "Acknowledgement required" and "Instructions for Employees" (then Employee type). A company document that needs acknowledgement stops every employee it is meant for at sign-in (the existing modal) until they open it and acknowledge; HR sees how many have acknowledged. Only HR and the Super Admin add; others read. Backend: `documents.service.ts` (`add`, `pendingAcks`, `acknowledge`, `ackCount`); no migration (HrmsDocumentAck already keyed by document + user).
+- All Ideas: the Department filter lists every active department (new `GET /ideabox/departments`), not only those that already have an idea.
+- Idea Box → Settings page removed (menu entry, route, screen, access id `hub_ideabox_settings`, `GET/PUT /ideabox/settings`). The monthly limit stays at 5 (AppSetting `ideabox.monthlyLimit`).
+- All Ideas: the Date range picker now has the same label and height as the other filters (`DateRangeField` `matchSelect`).
+- Idea Box copy (`MyIdeas.tsx`) now states the purpose: business ideas that cut cost, save money or earn money, with Kudos points when an idea is implemented; the challenge cards, tagline, placeholder and thank-you were reworded (no "problem and fix" wording).
+- Idea Box copy (`MyIdeas.tsx`) now states the purpose: business ideas that cut cost, save money or earn money, with Kudos points when an idea is implemented; the challenge cards, tagline, placeholder and thank-you were reworded (no "problem and fix" wording).
+- All Ideas filters: the two From / To date inputs are replaced by one Date range picker (`DateRangeField`: presets plus a calendar).
+- Animation: the "reduce motion" switch-offs in `ideabox.css` / `EnvelopeFlight.tsx` were removed, so the box animation runs on every PC (it looked broken where Windows has animations off).
+- Document Centre (`views/hrms/Documents.tsx`): tabs Company Documents, Employee Documents (HR), My Documents. Name required, PDF or Word only, four types (Policy and Process, HandBook, Holiday Calendars, Others), Employee type (who sees a company document), "Acknowledgement required" + instruction when HR uploads for an employee, Publish to employee. `components/layout/DocAckGate.tsx` (mounted in `Layout.tsx`): window shown at sign-in until each document is read and acknowledged.
+### Backend
+- `documents.service.ts` + `hrms.routes.ts`: `POST /hrms/documents/many` (one document for many employees; `publish`, `ackRequired`, `instruction`), `GET /hrms/documents/employees` (HR: all employee documents), `GET /hrms/documents/audience` (departments, sub departments, people), `POST/DELETE /hrms/documents/categories`. Publishing a document tells each employee in the application and by email.
+- Idea Box team scope (`ideabox.service.ts`): an Executive Leader now reads and reviews only their own team's ideas (people below them in the reporting line, their EL-managed people, and the departments they lead; the attached files follow the same rule). The Super Admin and HR see all; Admin none. A new idea notifies HR and only the author's own ELs (bell + email); Implemented notifies HR; every status action notifies the author (bell + email).
+- `modules/ideabox`: status workflow (`PATCH /ideabox/:id/status`, update on hub_ideabox_all: Executive Leaders and the Super Admin; the Admin user type is refused), monthly limit (`GET/PUT /ideabox/settings`, setting `ideabox.monthlyLimit`, default 5; `GET /ideabox/mine` now returns `{ ideas, quota }`), notifications (bell + email): new idea → all ELs and HR; status change → the author; implemented → HR too.
+- `modules/hrms/documents.service.ts` + routes: company types and employee-type visibility, drafts until `POST /hrms/documents/:id/publish`, `GET /hrms/documents/pending-ack`, `POST /hrms/documents/:id/acknowledge` (the person's own only), file read only after publish.
+- Access: new id `hub_ideabox_settings` (Super Admin + HR Operations); EL roles get `hub_ideabox_all` read + update.
+### Database
+- `071_employee_document_categories.sql`: table HrmsDocCategory (Pay Slip, Offer / Appointment / Confirmation / Hike / Variable Pay / Appraisal / Relieving letters, Background Verification, Previous Employment, Qualification, Registration Detail, TapMind Documents, Vaccination Certificate, Other) and HrmsDocument.Description. Run `npm run db:migrate` (down: `down/071_...`).
+- `069_idea_box_review.sql`: IdeaBoxIdea Status / StatusReason / StatusBy / StatusAt, setting `ideabox.monthlyLimit`, EL role grants.
+- `070_document_centre_upgrade.sql`: HrmsDocument IsPublished / PublishedAt / AckRequired / Instruction / EmployeeTypes, table HrmsDocumentAck, old company categories mapped to the four types.
+- Run `npm run db:migrate` (down scripts: `down/069_…`, `down/070_…`).
+### Env / config
+- none (email goes out only where SMTP is configured, as for other notifications).
+### Notes
+- All existing documents stay published. Documents HR uploads for an employee are not visible to them until Publish; joining-document uploads stay live.
+- Not built from the notes yet: Talent Acquisition dashboard, user-type MySpace, Kudos link for implemented ideas (the status and reason are saved for it).
+
+## 2026-12-06 — Idea Box: attachments, idea window, All Ideas table  (commits: not yet)
+Summary: ideas can carry supporting files; any idea opens in a window that lays the text out (title, sections, points) and shows its files in place; All Ideas is now a table.
+### Frontend
+- `views/ideabox/files.tsx` (new): "Attach files" picker + drag-and-drop on the idea box (PDF, Word, Excel/CSV, PowerPoint, text, images, videos; up to 5, 25 MB each), type badges, and the file viewer: images, PDF, video, .docx, Excel/CSV (sheet tabs, first 200 rows) and text are shown in place; slides and .doc download.
+- `views/ideabox/IdeaText.tsx` (new): reads the plain text for structure: first short line = title, "Heading:" lines, "Label: text", "- " points, "1." steps, "> " quotes, **bold**, links.
+- `views/ideabox/IdeaModal.tsx` (new): TapMind header (person, date, time, words, files), the laid-out idea, supporting documents; previous / next and ← → keys.
+- My Ideas: cards are clickable and open the window; the success card has "Open this idea" and shows the file count; two new tips.
+- All Ideas: table (#, submitted by + department, idea headline, files, submitted on, View), header stats, "With files" filter, search covers file names, 15 per page.
+### Backend
+- `modules/ideabox`: POST `/ideabox` accepts multipart (`idea` + `files`); JSON still works. Ideas carry `files`. New GET `/ideabox/files/:id` streams a file to its author or to whoever may read All Ideas (never the Admin user type). Files are kept in `uploads/ideabox` (not served statically).
+### Database
+- `068_idea_box_attachments.sql`: table `IdeaBoxAttachment`. Run `npm run db:migrate`. Down: `down/068_idea_box_attachments.down.sql`.
+### Env / config
+none
+### Notes
+- The server needs `nodejs-backend/uploads/ideabox` writable (created on first upload).
+
 ## 2026-12-05 — Idea Box: My Ideas and All Ideas  (commits: not yet)
 Summary: the sample Ideabox page is now a real module. Everyone drops ideas into a wooden Idea Box on a TapMind board
 (the envelope flies in like a jet, then a green celebration); My Ideas shows only their own. All Ideas (everyone's) is

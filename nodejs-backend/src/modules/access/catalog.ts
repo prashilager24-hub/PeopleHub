@@ -168,7 +168,7 @@ export const CATALOG: ModuleDef[] = [
   {
     id: 'hubg_idea_box', label: 'People Hub: Idea Box', description: 'Everyone drops ideas in the Idea Box; name always shown', children: [
       { id: 'hub_ideabox_my', label: 'My Ideas', description: 'The Idea Box and the ideas they submitted; create to submit' },
-      { id: 'hub_ideabox_all', label: 'All Ideas', description: 'Every idea from everyone, read only (Super Admin and HR Operations by default; never the Admin user type)' },
+      { id: 'hub_ideabox_all', label: 'All Ideas', description: 'Every idea from everyone (Super Admin, HR Operations and Executive Leaders; never the Admin user type). Update = move an idea to In review / Implemented / Rejected' },
     ],
   },
   { id: 'hub_brand_kit', label: 'People Hub: Brand Kit', description: 'People Hub page (sample data for now)' },

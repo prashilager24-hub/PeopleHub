@@ -140,7 +140,7 @@ export const FileLink = ({ file }: { file: { id: number; name: string } }) => (
 export const sizeText = (b: number) => (b > 1024 * 1024 ? `${(b / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
 
 /** Pick and upload one file; shows the chosen file with a remove button */
-export function FilePicker({ value, onChange, label = "Attachment" }: { value: { id: number; name: string } | null; onChange: (f: { id: number; name: string } | null) => void; label?: string }) {
+export function FilePicker({ value, onChange, label = "Attachment", accept = ACCEPT, hint = "pdf, doc(x), xls(x), ppt(x), txt, jpg, png · up to 5 MB" }: { value: { id: number; name: string } | null; onChange: (f: { id: number; name: string } | null) => void; label?: string; accept?: string; hint?: string }) {
   const ref = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const pick = (f: File | undefined) => {
@@ -150,7 +150,7 @@ export function FilePicker({ value, onChange, label = "Attachment" }: { value: {
   };
   return (
     <div className="flex flex-col gap-1">
-      <input ref={ref} type="file" accept={ACCEPT} className="hidden" onChange={(e) => pick(e.target.files?.[0])} />
+      <input ref={ref} type="file" accept={accept} className="hidden" onChange={(e) => pick(e.target.files?.[0])} />
       {value ? (
         <span className="inline-flex items-center gap-2 text-sm">
           <Paperclip size={14} className="text-ink-400" /><span className="max-w-[260px] truncate font-semibold text-ink-800 dark:text-ink-100">{value.name}</span>
@@ -159,7 +159,7 @@ export function FilePicker({ value, onChange, label = "Attachment" }: { value: {
       ) : (
         <Button size="sm" variant="light" className="self-start px-0 font-semibold text-brand-700 dark:text-brand-300" startContent={<Paperclip size={14} />} isLoading={busy} onPress={() => ref.current?.click()}>{label}</Button>
       )}
-      <p className="text-[11px] text-ink-500">pdf, doc(x), xls(x), ppt(x), txt, jpg, png · up to 5 MB</p>
+      <p className="text-[11px] text-ink-500">{hint}</p>
     </div>
   );
 }

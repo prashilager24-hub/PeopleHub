@@ -12,10 +12,18 @@ const userType = (): string => {
   try { return String(JSON.parse(localStorage.getItem("authUserLD") || "{}").userType ?? ""); } catch { return ""; }
 };
 
-/** All Ideas: the Super Admin and HR Operations (through Access Management); never the Admin user type */
+/** All Ideas: the Super Admin, HR Operations and Executive Leaders (through Access Management); never the Admin user type */
 export function canSeeAllIdeas(): boolean {
   const t = userType();
   if (t === "ADMIN") return false;
   if (t === "SUPER_ADMIN") return true;
   return hasModuleAccess(ALL_IDEAS_PAGE.access) || seesEverything();
 }
+
+/** Moving an idea to In review / Implemented / Rejected: Executive Leaders and the Super Admin (the update action of All Ideas) */
+export function canReviewIdeas(): boolean {
+  const t = userType();
+  if (t === "ADMIN") return false;
+  return t === "SUPER_ADMIN" || hasModuleAccess(ALL_IDEAS_PAGE.access, "update");
+}
+

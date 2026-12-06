@@ -149,7 +149,32 @@ const D = 'hub_hrms_documents';
 router.get('/documents', requireModule(D), wrap((req) => docs.page(who(req), req.query['userId'] ? id(req.query['userId']) : null)));
 router.post('/documents', requireModule(D, 'create'), validate(z.object({
   scope: z.enum(['COMPANY', 'EMPLOYEE']), userId: z.number().int().positive().nullable(), category: text(40, 2), title: text(200), fileId: z.number().int().positive(),
+  ackRequired: z.boolean().optional(), instruction: text(1000).optional(), employeeTypes: z.array(z.string()).max(10).optional(),
+  description: z.string().trim().max(500).optional(), publish: z.boolean().optional(), requestId: z.number().int().positive().optional(),
 })), wrap((req) => docs.add(who(req), req.body)));
+// HR: one document for many employees (department / sub department / people chosen on the page)
+router.post('/documents/many', requireModule(D, 'create'), validate(z.object({
+  userIds: z.array(z.number().int().positive()).min(1).max(2000), category: text(40, 2), title: text(200), description: z.string().trim().max(500).optional(), fileId: z.number().int().positive(),
+  publish: z.boolean().optional(), ackRequired: z.boolean().optional(), instruction: text(1000).optional(),
+})), wrap((req) => docs.addMany(who(req), req.body)));
+router.get('/documents/employees', requireModule(D), wrap((req) => docs.allEmployeeDocs(who(req))));
+router.get('/documents/audience', requireModule(D), wrap((req) => docs.audience(who(req))));
+router.post('/documents/categories', requireModule(D, 'update'), validate(z.object({ description: text(120, 2), employeeUpload: z.boolean().optional() })), wrap((req) => docs.addCategory(who(req), req.body.description, req.body.employeeUpload)));
+router.patch('/documents/categories/:code', requireModule(D, 'update'), validate(z.object({ employeeUpload: z.boolean() })), wrap((req) => docs.setCategoryUpload(who(req), String(req.params['code']), req.body.employeeUpload)));
+// HR asks employees for a document (they are told, upload it, and HR tracks it)
+router.post('/documents/requests', requireModule(D, 'create'), validate(z.object({
+  userIds: z.array(z.number().int().positive()).min(1).max(2000), category: text(40, 2), title: z.string().trim().max(200).optional(), note: z.string().trim().max(1000).optional(), dueDate: z.string().nullable().optional(),
+})), wrap((req) => docs.requestDocs(who(req), req.body)));
+router.get('/documents/requests', requireModule(D), wrap((req) => docs.allRequests(who(req))));
+router.delete('/documents/requests/:id', requireModule(D, 'update'), wrap(async (req) => { await docs.cancelRequest(who(req), id(req.params['id'])); return { ok: true }; }));
+// an employee replies to a document HR sent them, with a file
+router.post('/documents/:id/reply', requireModule(D), validate(z.object({ fileId: z.number().int().positive(), note: z.string().trim().max(500).optional() })), wrap(async (req) => { await docs.replyTo(who(req), id(req.params['id']), req.body.fileId, req.body.note ?? ''); return { ok: true }; }));
+router.delete('/documents/categories/:code', requireModule(D, 'update'), wrap((req) => docs.removeCategory(who(req), String(req.params['code']))));
+// HR publishes a document to the employee (it joins their My Documents)
+router.post('/documents/:id/publish', requireModule(D, 'update'), wrap(async (req) => { await docs.publish(who(req), id(req.params['id'])); return { ok: true }; }));
+// what the signed-in person must acknowledge (asked at sign-in); open to everyone, it only ever returns their own
+router.get('/documents/pending-ack', wrap((req) => docs.pendingAcks(who(req).id)));
+router.post('/documents/:id/acknowledge', wrap(async (req) => { await docs.acknowledge(who(req), id(req.params['id'])); return { ok: true }; }));
 router.post('/documents/:id/verify', requireModule(D), validate(z.object({ ok: z.boolean(), remarks: text(500) })), wrap(async (req) => { await docs.verify(who(req), id(req.params['id']), req.body.ok, req.body.remarks); return { ok: true }; }));
 router.delete('/documents/:id', requireModule(D), wrap(async (req) => { await docs.remove(who(req), id(req.params['id'])); return { ok: true }; }));
 

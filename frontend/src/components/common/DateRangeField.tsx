@@ -20,7 +20,7 @@ const label = (d: DateValue) => d.toDate(tz).toLocaleDateString("en-GB", { day: 
 /** A page can pass its own quick ranges (e.g. a year and its quarters) in place of the default ones */
 export interface DatePreset { name: string; start: string; end: string }
 
-export default function DateRangeField({ value, onChange, maxToday = true, compact = false, fieldLabel, presets: custom }: { value: IsoRange; onChange: (r: IsoRange) => void; maxToday?: boolean; compact?: boolean; fieldLabel?: string; presets?: DatePreset[] }) {
+export default function DateRangeField({ value, onChange, maxToday = true, compact = false, fieldLabel, presets: custom, matchSelect = false }: { value: IsoRange; onChange: (r: IsoRange) => void; maxToday?: boolean; compact?: boolean; fieldLabel?: string; presets?: DatePreset[]; matchSelect?: boolean }) {
     const [open, setOpen] = useState(false);
     // Inside a canvas / modal the calendar renders within it, so a click on a day is not an
     // "outside click" that would dismiss the canvas
@@ -43,7 +43,7 @@ export default function DateRangeField({ value, onChange, maxToday = true, compa
     return (
         <Popover placement={host ? "bottom-end" : "bottom-start"} isOpen={open} onOpenChange={(o) => { if (o) setHost((triggerRef.current?.closest("[role=dialog]") as HTMLElement | null) ?? undefined); setOpen(o); }} portalContainer={host}>
             <PopoverTrigger>
-                <Button ref={triggerRef} variant="bordered" size={compact ? "sm" : undefined} className={fieldLabel ? "h-12 w-full min-w-0 justify-between gap-2 rounded-small border border-ink-200 bg-white px-3 text-sm font-normal normal-case tracking-normal text-ink-900 data-[hover=true]:border-ink-300 dark:border-white/10 dark:bg-ink-900 dark:text-white" : compact ? "w-full justify-between" : "min-w-[280px] justify-between"} startContent={<CalendarDays size={15} className="text-brand-600" />}>
+                <Button ref={triggerRef} variant="bordered" size={compact ? "sm" : undefined} className={matchSelect ? "h-8 min-h-8 w-full min-w-0 justify-between gap-2 rounded-small border border-ink-200 bg-white px-3 text-sm font-normal normal-case tracking-normal text-ink-900 data-[hover=true]:border-ink-300 dark:border-white/10 dark:bg-ink-900 dark:text-white" : fieldLabel ? "h-12 w-full min-w-0 justify-between gap-2 rounded-small border border-ink-200 bg-white px-3 text-sm font-normal normal-case tracking-normal text-ink-900 data-[hover=true]:border-ink-300 dark:border-white/10 dark:bg-ink-900 dark:text-white" : compact ? "w-full justify-between" : "min-w-[280px] justify-between"} startContent={<CalendarDays size={15} className="text-brand-600" />}>
                     {fieldLabel ? (
                         // same shape as the Select fields beside it: small label over the value
                         <span className="flex min-w-0 flex-1 flex-col items-start gap-0.5 text-left leading-tight">
@@ -51,7 +51,7 @@ export default function DateRangeField({ value, onChange, maxToday = true, compa
                             <span className="truncate text-sm font-normal normal-case text-ink-900 dark:text-white">{chosen ? `${label(chosen.start)} → ${label(chosen.end)}` : "All dates"}</span>
                         </span>
                     ) : (
-                        <span className="flex-1 text-left">{chosen ? `${label(chosen.start)} → ${label(chosen.end)}` : "All dates"}</span>
+                        <span className="min-w-0 flex-1 truncate text-left">{chosen ? `${label(chosen.start)} → ${label(chosen.end)}` : "All dates"}</span>
                     )}
                 </Button>
             </PopoverTrigger>

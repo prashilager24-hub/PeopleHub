@@ -33,10 +33,6 @@
 @keyframes ib-rise { 0% { transform: translateY(14px); opacity: 0 } 100% { transform: translateY(0); opacity: 1 } }
 .ib-rise { animation: ib-rise .45s ease-out both; }
 
-@media (prefers-reduced-motion: reduce) {
-  .ib-glow, .ib-float, .ib-slot-glow, .ib-arrow, .ib-lid-pop, .ib-squash, .ib-spark, .ib-pop, .ib-rise { animation: none !important; }
-  .ib-spark { opacity: 0; }
-}
 
 /* ── Submit button ── */
 @keyframes ib-sheen { 0% { transform: translateX(-120%) skewX(-20deg) } 60%, 100% { transform: translateX(260%) skewX(-20deg) } }
@@ -75,8 +71,7 @@
 @keyframes ib-shimmer-green { 0% { background-position: -200% 0 } 100% { background-position: 200% 0 } }
 .ib-green-bar { background: linear-gradient(90deg, #059669, #10b981, #34d399, #10b981, #059669); background-size: 200% 100%; animation: ib-shimmer-green 2.5s linear infinite; }
 
-@media (prefers-reduced-motion: reduce) {
-  .ib-send .ib-sheen, .ib-send-ready, .ib-flame, .ib-confetti, .ib-ring, .ib-plus, .ib-greenglow, .ib-green-bar { animation: none !important; }
-  .ib-confetti, .ib-ring, .ib-plus { display: none; }
-  .ib-check-circle, .ib-check-tick { stroke-dashoffset: 0; animation: none; }
-}
+
+/* the thank-you's 10 second clock */
+@keyframes ib-countdown { from { width: 100% } to { width: 0 } }
+.ib-countdown { animation: ib-countdown 10s linear forwards; }
