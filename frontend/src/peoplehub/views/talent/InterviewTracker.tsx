@@ -815,7 +815,7 @@ function AppDetailPage({ app, onBack, onMove, onScheduled, onUpdated }: { app: A
               {!!(app.linkedinUrl || (app as any).githubUrl || app.portfolioUrl) && (
                 <Section title="Links">
                   {!!app.linkedinUrl && <Field icon={Link2} label="LinkedIn" value={String(app.linkedinUrl ?? "")} link={String(app.linkedinUrl ?? "")} />}
-                  {!!(app as any).githubUrl && <Field icon={Link2} label="GitHub" value={String((app as any).githubUrl ?? "")} link={String((app as any).githubUrl ?? "")} />}
+                  {!!(app as any).githubUrl && <Field icon={Link2} label="Other" value={String((app as any).githubUrl ?? "")} link={String((app as any).githubUrl ?? "")} />}
                   {!!app.portfolioUrl && <Field icon={Link2} label="Portfolio" value={String(app.portfolioUrl ?? "")} link={String(app.portfolioUrl ?? "")} />}
                 </Section>
               )}
@@ -889,7 +889,7 @@ function AppDetailPage({ app, onBack, onMove, onScheduled, onUpdated }: { app: A
                   ["currentLocation", "Location", "text"],
                   ["preferredLocation", "Preferred Location", "text"],
                   ["linkedinUrl", "LinkedIn URL", "text"],
-                  ["githubUrl", "GitHub URL", "text"],
+                  ["githubUrl", "Other URL", "text"],
                 ] as const).map(([name, label, type]) => (
                   <div key={name} className="flex flex-col gap-1">
                     <label className="text-[10px] font-semibold uppercase tracking-widest text-ink-400">{label}</label>
@@ -1480,9 +1480,9 @@ function BulkUploadPanel({ onClose, onAdded }: { onClose: () => void; onAdded: (
                               placeholder="https://linkedin.com/in/..." className={inp} />
                           </div>
                           <div className="col-span-2 flex flex-col gap-1">
-                            <label className="text-[10px] font-bold uppercase tracking-widest text-ink-400">GitHub URL</label>
+                            <label className="text-[10px] font-bold uppercase tracking-widest text-ink-400">Other URL</label>
                             <input value={it.fields.githubUrl} onChange={e => updateField(it.id, "githubUrl", e.target.value)}
-                              placeholder="https://github.com/..." className={inp} />
+                              placeholder="https://..." className={inp} />
                           </div>
                         </div>
                       </div>
@@ -1787,7 +1787,7 @@ function AddApplicantPanel({ onClose, onAdded }: { onClose: () => void; onAdded:
                   <FormInput label="Relevant Experience" value={relevantExperience} onChange={setRelevantExperience} />
                 </div>
                 <FormInput label="LinkedIn URL" value={linkedinUrl} onChange={setLinkedinUrl} required />
-                <FormInput label="GitHub URL" value={githubUrl} onChange={setGithubUrl} />
+                <FormInput label="Other URL" value={githubUrl} onChange={setGithubUrl} />
               </div>
 
               {/* ATS */}
