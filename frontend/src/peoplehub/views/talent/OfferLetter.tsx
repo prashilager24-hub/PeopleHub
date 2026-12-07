@@ -108,10 +108,17 @@ export function OfferLetter() {
   }), [])
 
   async function downloadDocx() {
-    if (!f.name.trim()) { toast.error("Please enter the candidate name."); return }
-    if (!f.role.trim()) { toast.error("Please enter the designation."); return }
+    if (!f.name.trim())          { toast.error("Please enter the candidate name."); return }
+    if (!f.guardianName.trim())  { toast.error("Please enter the father / guardian name."); return }
+    if (!f.addressLine1.trim())  { toast.error("Please enter Address Line 1."); return }
+    if (!f.city.trim())          { toast.error("Please enter the city."); return }
+    if (!f.state.trim())         { toast.error("Please enter the state."); return }
+    if (!f.pincode.trim())       { toast.error("Please enter the pincode."); return }
+    if (!f.role.trim())          { toast.error("Please enter the designation."); return }
+    if (!f.location.trim())      { toast.error("Please enter the work location."); return }
+    if (!f.manager.trim())       { toast.error("Please enter the reporting manager."); return }
     if (!f.annualCtc || Number(f.annualCtc) < 1) { toast.error("Please enter a valid Annual CTC."); return }
-    if (!f.joining) { toast.error("Please select the date of joining."); return }
+    if (!f.joining)              { toast.error("Please select the date of joining."); return }
     setDownloading(true)
     try {
       const res = await axios.post(`${BASE}/offer-letter/generate`, buildPayload(f), {
@@ -133,9 +140,9 @@ export function OfferLetter() {
     }
   }
 
-  const field = (k: keyof typeof f, label: string, type = "text") => (
+  const field = (k: keyof typeof f, label: string, type = "text", req = false) => (
     <div className="space-y-1.5">
-      <Label htmlFor={`o-${k}`}>{label}</Label>
+      <Label htmlFor={`o-${k}`}>{label}{req && <span className="text-rose-500 ml-0.5">*</span>}</Label>
       <Input id={`o-${k}`} type={type} value={f[k]} onChange={set(k)} />
     </div>
   )
@@ -152,9 +159,9 @@ export function OfferLetter() {
               {downloading ? <Loader2 className="size-4 animate-spin" /> : <Download />}
               {downloading ? "Generating…" : "Download DOCX"}
             </Button>
-            <Button variant="outline" onClick={() => toast.success(`Offer letter sent to ${f.name} for e-signature`)}>
+            {/* <Button variant="outline" onClick={() => toast.success(`Offer letter sent to ${f.name} for e-signature`)}>
               <Send /> Send for e-sign
-            </Button>
+            </Button> */}
           </>
         }
       />
@@ -171,53 +178,53 @@ export function OfferLetter() {
                   {TEMPLATES.map(t => <option key={t}>{t}</option>)}
                 </NativeSelect>
               </div>
-              {field("offerDate", "Offer Letter Date", "date")}
+              {field("offerDate", "Offer Letter Date", "date", true)}
             </div>
           </Panel>
 
           <Panel title="Candidate">
             <div className="grid gap-4">
-              {field("name", "Full Name")}
+              {field("name", "Full Name", "text", true)}
               <div className="grid grid-cols-[90px_1fr] gap-2">
                 <div className="space-y-1.5">
-                  <Label>Relation</Label>
+                  <Label>Relation <span className="text-rose-500">*</span></Label>
                   <NativeSelect value={f.relation} onChange={set("relation")}>
                     {RELATIONS.map(r => <option key={r}>{r}</option>)}
                   </NativeSelect>
                 </div>
                 <div className="space-y-1.5">
-                  <Label htmlFor="o-guardianName">Father / Guardian Name</Label>
+                  <Label htmlFor="o-guardianName">Father / Guardian Name <span className="text-rose-500">*</span></Label>
                   <Input id="o-guardianName" value={f.guardianName} onChange={set("guardianName")} placeholder="e.g. Ravi Kumar" />
                 </div>
               </div>
-              {field("addressLine1", "Address Line 1")}
+              {field("addressLine1", "Address Line 1", "text", true)}
               {field("addressLine2", "Address Line 2 (optional)")}
               <div className="grid grid-cols-2 gap-2">
-                {field("city", "City")}
-                {field("state", "State")}
+                {field("city", "City", "text", true)}
+                {field("state", "State", "text", true)}
               </div>
-              {field("pincode", "Pincode")}
+              {field("pincode", "Pincode", "text", true)}
             </div>
           </Panel>
 
           <Panel title="Role">
             <div className="grid gap-4">
-              {field("role", "Designation")}
-              {field("location", "Work Location")}
-              {field("manager", "Reporting Manager")}
+              {field("role", "Designation", "text", true)}
+              {field("location", "Work Location", "text", true)}
+              {field("manager", "Reporting Manager", "text", true)}
             </div>
           </Panel>
 
           <Panel title="Compensation">
             <div className="grid gap-4">
-              {field("annualCtc", "Annual CTC (₹)", "number")}
+              {field("annualCtc", "Annual CTC (₹)", "number", true)}
               {field("variablePay", "Variable Pay (₹)", "number")}
             </div>
           </Panel>
 
           <Panel title="Joining">
             <div className="grid gap-4">
-              {field("joining", "Date of Joining", "date")}
+              {field("joining", "Date of Joining", "date", true)}
               {field("probation", "Probation (days)", "number")}
             </div>
           </Panel>

@@ -288,13 +288,15 @@ function TF({ label, value, onChange, placeholder, type = "text" }: { label: str
     </div>
   )
 }
-function DateTimePicker({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
+function DateTimePicker({ label, value, onChange, required }: { label: string; value: string; onChange: (v: string) => void; required?: boolean }) {
   const datePart = value?.split("T")[0] ?? ""
   const timePart = value?.split("T")[1]?.slice(0, 5) ?? ""
   function update(d: string, t: string) { onChange(d && t ? `${d}T${t}` : d ? `${d}T` : "") }
   return (
     <div className="flex flex-col gap-1">
-      <label className="text-[10px] font-bold uppercase tracking-widest text-ink-400">{label}</label>
+      <label className="text-[10px] font-bold uppercase tracking-widest text-ink-400">
+        {label}{required && <span className="text-rose-500 ml-0.5">*</span>}
+      </label>
       <div className="flex gap-1.5">
         <input type="date" value={datePart} onChange={e => update(e.target.value, timePart)}
           className="flex-1 min-w-0 border border-ink-200 dark:border-white/10 bg-white dark:bg-ink-700 text-ink-900 dark:text-white px-2.5 py-1.5 text-xs rounded focus:outline-none focus:ring-2 focus:ring-brand-500" />
@@ -340,8 +342,8 @@ function ModeField({ mode, venue, onMode, onVenue }: { mode: string; venue: stri
       </div>
       {mode !== "phone_call" && (
         mode === "video_call"
-          ? <TF label="Meeting Link" value={venue} onChange={onVenue} placeholder="https://meet.google.com/…" />
-          : <TF label="Venue / Location" value={venue} onChange={onVenue} placeholder="e.g. Office, Room 2A" />
+          ? <TF label="Meeting Link *" value={venue} onChange={onVenue} placeholder="https://meet.google.com/…" />
+          : <TF label="Venue / Location *" value={venue} onChange={onVenue} placeholder="e.g. Office, Room 2A" />
       )}
     </div>
   )
@@ -359,7 +361,7 @@ function StageTransitionForm({ target, data, onChange, currentUser }: {
       <p className="text-[10px] font-bold uppercase tracking-widest text-teal-600 dark:text-teal-400">Screening Info</p>
       <div className="grid grid-cols-2 gap-2">
         <div className="flex flex-col gap-1">
-          <label className="text-[10px] font-bold uppercase tracking-widest text-ink-500 dark:text-ink-400">Sourced From</label>
+          <label className="text-[10px] font-bold uppercase tracking-widest text-ink-500 dark:text-ink-400">Sourced From <span className="text-rose-500">*</span></label>
           <select
             value={data.sourcedBy || ""}
             onChange={e => set({ sourcedBy: e.target.value })}
@@ -372,7 +374,7 @@ function StageTransitionForm({ target, data, onChange, currentUser }: {
           </select>
         </div>
         <div className="flex flex-col gap-1">
-          <label className="text-[10px] font-bold uppercase tracking-widest text-ink-500 dark:text-ink-400">Screening By</label>
+          <label className="text-[10px] font-bold uppercase tracking-widest text-ink-500 dark:text-ink-400">Screening By <span className="text-rose-500">*</span></label>
           <select
             value={data.screenedBy || currentUser || ""}
             onChange={e => set({ screenedBy: e.target.value })}
@@ -415,9 +417,9 @@ function StageTransitionForm({ target, data, onChange, currentUser }: {
     <div className="space-y-3">
       <p className="text-[10px] font-bold uppercase tracking-widest text-amber-600 dark:text-amber-400">Schedule Interview 1</p>
       <div className="grid grid-cols-2 gap-2">
-        <DateTimePicker label="Date & Time" value={data.r1Date ?? ""} onChange={v => set({ r1Date: v })} />
+        <DateTimePicker label="Date & Time" value={data.r1Date ?? ""} onChange={v => set({ r1Date: v })} required />
         <div className="flex flex-col gap-1">
-          <label className="text-[10px] font-bold uppercase tracking-widest text-ink-400">Interviewer (EL)</label>
+          <label className="text-[10px] font-bold uppercase tracking-widest text-ink-400">Interviewer (EL) <span className="text-rose-500">*</span></label>
           <select value={data.r1Interviewer ?? ""} onChange={e => set({ r1Interviewer: e.target.value })}
             className="w-full border border-ink-200 dark:border-white/10 bg-white dark:bg-ink-700 text-ink-900 dark:text-white px-2.5 py-1.5 text-xs rounded focus:outline-none focus:ring-2 focus:ring-brand-500">
             <option value="">— select EL —</option>
@@ -434,9 +436,9 @@ function StageTransitionForm({ target, data, onChange, currentUser }: {
     <div className="space-y-3">
       <p className="text-[10px] font-bold uppercase tracking-widest text-violet-600 dark:text-violet-400">Schedule Interview 2</p>
       <div className="grid grid-cols-2 gap-2">
-        <DateTimePicker label="Date & Time" value={data.r2Date ?? ""} onChange={v => set({ r2Date: v })} />
+        <DateTimePicker label="Date & Time" value={data.r2Date ?? ""} onChange={v => set({ r2Date: v })} required />
         <div className="flex flex-col gap-1">
-          <label className="text-[10px] font-bold uppercase tracking-widest text-ink-400">Interviewer (EL)</label>
+          <label className="text-[10px] font-bold uppercase tracking-widest text-ink-400">Interviewer (EL) <span className="text-rose-500">*</span></label>
           <select value={data.r2Interviewer ?? ""} onChange={e => set({ r2Interviewer: e.target.value })}
             className="w-full border border-ink-200 dark:border-white/10 bg-white dark:bg-ink-700 text-ink-900 dark:text-white px-2.5 py-1.5 text-xs rounded focus:outline-none focus:ring-2 focus:ring-brand-500">
             <option value="">— select EL —</option>
@@ -453,9 +455,9 @@ function StageTransitionForm({ target, data, onChange, currentUser }: {
     <div className="space-y-3">
       <p className="text-[10px] font-bold uppercase tracking-widest text-emerald-600 dark:text-emerald-400">Schedule Interview 3</p>
       <div className="grid grid-cols-2 gap-2">
-        <DateTimePicker label="Date & Time" value={data.r3Date ?? ""} onChange={v => set({ r3Date: v })} />
+        <DateTimePicker label="Date & Time" value={data.r3Date ?? ""} onChange={v => set({ r3Date: v })} required />
         <div className="flex flex-col gap-1">
-          <label className="text-[10px] font-bold uppercase tracking-widest text-ink-400">Interviewer (EL)</label>
+          <label className="text-[10px] font-bold uppercase tracking-widest text-ink-400">Interviewer (EL) <span className="text-rose-500">*</span></label>
           <select value={data.r3Interviewer ?? ""} onChange={e => set({ r3Interviewer: e.target.value })}
             className="w-full border border-ink-200 dark:border-white/10 bg-white dark:bg-ink-700 text-ink-900 dark:text-white px-2.5 py-1.5 text-xs rounded focus:outline-none focus:ring-2 focus:ring-brand-500">
             <option value="">— select EL —</option>
@@ -1282,6 +1284,21 @@ export function InterviewStages() {
               if (moveModalData.sourcedBy === "Employee Referral" && !moveModalData.referralEmployeeId?.trim()) { toast.error("Please enter the referring employee's ID."); return }
               if (!moveModalData.screenedBy?.trim()) { toast.error("Please select who is screening."); return }
             }
+            if (target === "l1") {
+              if (!moveModalData.r1Date?.trim()) { toast.error("Please select a date & time for Interview 1."); return }
+              if (!moveModalData.r1Interviewer?.trim()) { toast.error("Please select an interviewer for Interview 1."); return }
+              if ((moveModalData.r1Mode ?? "video_call") !== "phone_call" && !moveModalData.r1Link?.trim()) { toast.error("Please enter a meeting link / venue for Interview 1."); return }
+            }
+            if (target === "l2") {
+              if (!moveModalData.r2Date?.trim()) { toast.error("Please select a date & time for Interview 2."); return }
+              if (!moveModalData.r2Interviewer?.trim()) { toast.error("Please select an interviewer for Interview 2."); return }
+              if ((moveModalData.r2Mode ?? "video_call") !== "phone_call" && !moveModalData.r2Link?.trim()) { toast.error("Please enter a meeting link / venue for Interview 2."); return }
+            }
+            if (target === "l3") {
+              if (!moveModalData.r3Date?.trim()) { toast.error("Please select a date & time for Interview 3."); return }
+              if (!moveModalData.r3Interviewer?.trim()) { toast.error("Please select an interviewer for Interview 3."); return }
+              if ((moveModalData.r3Mode ?? "video_call") !== "phone_call" && !moveModalData.r3Link?.trim()) { toast.error("Please enter a meeting link / venue for Interview 3."); return }
+            }
             setMoveModalMoving(true)
             try {
               await axios.patch(`${BASE}/${mApp.id}/interview-stage`, {
@@ -1296,6 +1313,11 @@ export function InterviewStages() {
                 rejectionReason: moveModalData.rejectionReason?.trim() || undefined,
                 offeredCtc: moveModalData.offeredCtc?.trim() || undefined,
                 expectedDoj: moveModalData.expectedDoj?.trim() || undefined,
+                // interview schedule fields
+                interviewDate: (target === "l1" ? moveModalData.r1Date : target === "l2" ? moveModalData.r2Date : target === "l3" ? moveModalData.r3Date : undefined) || undefined,
+                interviewerName: (target === "l1" ? moveModalData.r1Interviewer : target === "l2" ? moveModalData.r2Interviewer : target === "l3" ? moveModalData.r3Interviewer : undefined) || undefined,
+                interviewMode: (target === "l1" ? moveModalData.r1Mode : target === "l2" ? moveModalData.r2Mode : target === "l3" ? moveModalData.r3Mode : undefined) || undefined,
+                interviewLink: (target === "l1" ? moveModalData.r1Link : target === "l2" ? moveModalData.r2Link : target === "l3" ? moveModalData.r3Link : undefined) || undefined,
               })
               handleMoved(mApp.id, target)
               toast.success(`${mApp.fullName} → ${target === "rejected" ? "Rejected" : STAGES.find(s => s.key === target)?.label}`)
