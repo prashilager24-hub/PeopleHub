@@ -1616,7 +1616,16 @@ function AddApplicantPanel({ onClose, onAdded }: { onClose: () => void; onAdded:
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (!fullName || !email) { toast.error("Full name and email are required."); return; }
+    if (!fullName.trim()) { toast.error("Full name is required."); return; }
+    if (!email.trim()) { toast.error("Email is required."); return; }
+    if (!phone.trim()) { toast.error("Phone number is required."); return; }
+    if (!currentCompany.trim()) { toast.error("Current company is required."); return; }
+    if (!currentDesignation.trim()) { toast.error("Designation is required."); return; }
+    if (!totalExperience.trim()) { toast.error("Total experience is required."); return; }
+    if (!currentCtc.trim()) { toast.error("Current CTC is required."); return; }
+    if (!expectedCtc.trim()) { toast.error("Expected CTC is required."); return; }
+    if (!noticePeriod.trim()) { toast.error("Notice period is required."); return; }
+    if (!linkedinUrl.trim()) { toast.error("LinkedIn URL is required."); return; }
     const title = openRoles.find(r => String(r.id) === openRoleId)?.title ?? roleTitle;
     if (!title) { toast.error("Please select an open role."); return; }
     if (source === "Employee Referral" && !referralEmployeeId.trim()) { toast.error("Please enter the referring employee's ID."); return; }
@@ -1766,18 +1775,18 @@ function AddApplicantPanel({ onClose, onAdded }: { onClose: () => void; onAdded:
                 <div className="grid grid-cols-2 gap-3">
                   <FormInput label="Full Name" value={fullName} onChange={setFullName} required />
                   <FormInput label="Email" value={email} onChange={setEmail} type="email" required />
-                  <FormInput label="Phone" value={phone} onChange={setPhone} />
+                  <FormInput label="Phone" value={phone} onChange={setPhone} required />
+                  <FormInput label="Current Company" value={currentCompany} onChange={setCurrentCompany} required />
+                  <FormInput label="Designation" value={currentDesignation} onChange={setCurrentDesignation} required />
+                  <FormInput label="Total Experience" value={totalExperience} onChange={setTotalExperience} required />
+                  <FormInput label="Current CTC" value={currentCtc} onChange={setCurrentCtc} required />
+                  <FormInput label="Expected CTC" value={expectedCtc} onChange={setExpectedCtc} required />
+                  <FormInput label="Notice Period (days)" value={noticePeriod} onChange={setNoticePeriod} required />
                   <FormInput label="Location" value={currentLocation} onChange={setCurrentLocation} />
                   <FormInput label="Preferred Location" value={preferredLocation} onChange={setPreferredLocation} />
-                  <FormInput label="Current Company" value={currentCompany} onChange={setCurrentCompany} />
-                  <FormInput label="Designation" value={currentDesignation} onChange={setCurrentDesignation} />
-                  <FormInput label="Total Experience" value={totalExperience} onChange={setTotalExperience} />
                   <FormInput label="Relevant Experience" value={relevantExperience} onChange={setRelevantExperience} />
-                  <FormInput label="Notice Period (days)" value={noticePeriod} onChange={setNoticePeriod} />
-                  <FormInput label="Current CTC" value={currentCtc} onChange={setCurrentCtc} />
-                  <FormInput label="Expected CTC" value={expectedCtc} onChange={setExpectedCtc} />
                 </div>
-                <FormInput label="LinkedIn URL" value={linkedinUrl} onChange={setLinkedinUrl} />
+                <FormInput label="LinkedIn URL" value={linkedinUrl} onChange={setLinkedinUrl} required />
                 <FormInput label="GitHub URL" value={githubUrl} onChange={setGithubUrl} />
               </div>
 
