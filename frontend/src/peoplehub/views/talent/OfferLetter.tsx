@@ -194,7 +194,7 @@ export function OfferLetter() {
                 </div>
                 <div className="space-y-1.5">
                   <Label htmlFor="o-guardianName">Father / Guardian Name <span className="text-rose-500">*</span></Label>
-                  <Input id="o-guardianName" value={f.guardianName} onChange={set("guardianName")} placeholder="e.g. Ravi Kumar" />
+                  <Input id="o-guardianName" value={f.guardianName} onChange={set("guardianName")} />
                 </div>
               </div>
               {field("addressLine1", "Address Line 1", "text", true)}
