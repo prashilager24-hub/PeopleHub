@@ -1,7 +1,7 @@
 import path from 'path';
 import fs from 'fs';
 import { Router, Request, Response } from 'express';
-import { PDFDocument, StandardFonts, rgb, PDFPage, PDFFont } from 'pdf-lib';
+import { PDFDocument, StandardFonts, rgb, PDFPage, PDFFont, PDFName } from 'pdf-lib';
 
 const router = Router();
 
@@ -89,15 +89,9 @@ function ov(
   page.drawText(text, { x, y, size, font, color: rgb(0, 0, 0) })
 }
 
-// White-out an empty placeholder area with a light dashed border
+// White-out an empty placeholder area (plain white — no dashed border)
 function ovEmpty(page: PDFPage, x: number, y: number, w: number, h: number) {
   page.drawRectangle({ x, y, width: w, height: h, color: rgb(1, 1, 1) })
-  const c = rgb(0.75, 0.75, 0.75)
-  const dash = [2, 3]
-  page.drawLine({ start: { x, y: y + h }, end: { x: x + w, y: y + h }, thickness: 0.5, color: c, dashArray: dash })
-  page.drawLine({ start: { x, y }, end: { x: x + w, y }, thickness: 0.5, color: c, dashArray: dash })
-  page.drawLine({ start: { x, y }, end: { x, y: y + h }, thickness: 0.5, color: c, dashArray: dash })
-  page.drawLine({ start: { x: x + w, y }, end: { x: x + w, y: y + h }, thickness: 0.5, color: c, dashArray: dash })
 }
 
 // Draw superscript (e.g. "th") elevated above baseline
@@ -121,6 +115,14 @@ async function generatePdf(params: {
 
   const pdfBytes = fs.readFileSync(TEMPLATE_PDF)
   const pdfDoc = await PDFDocument.load(pdfBytes)
+
+  // Remove PDF form fields (yellow fill, dotted widget borders)
+  try { pdfDoc.getForm().flatten() } catch {}
+
+  // Remove all page annotations (highlight annotations causing yellow tint)
+  for (const page of pdfDoc.getPages()) {
+    try { page.node.delete(PDFName.of('Annots')) } catch {}
+  }
 
   const regular = await pdfDoc.embedFont(StandardFonts.Helvetica)
   const bold = await pdfDoc.embedFont(StandardFonts.HelveticaBold)
@@ -222,38 +224,44 @@ async function generatePdf(params: {
     ovEmpty(p1, 108.5, 413.6, 162, 14)
   }
 
-  // CTC paragraph — complex inline bold values overlaid on existing text
-  // Line 1 (y=394.4): "...will be INR 4,50,000 (Four Lakh Fifty Thousand Only) of which INR 4,00,000"
-  // Line 2 (y=381.2): "(Four Lakh) would be fixed salary... INR 50,000 (Fifty Thousand) would be variable"
+  // CTC paragraph — inline bold values overlaid on template text
+  // Line 1 (y=394.4): "...will be [CTC AMOUNT] of which [FIXED AMOUNT]"
+  // Line 2 (y=381.2): "[(FIXED WORDS)] would be fixed salary... [VARIABLE AMOUNT] be variable"
   if (s.ctc > 0) {
-    // Segment A: "INR X (Words)" for total CTC — starts at x=211.3
+    // White out entire line 1 from "INR X" to end of line (single strip, no gap for yellow to bleed through)
+    p1.drawRectangle({ x: 210, y: 390, width: 355, height: 14, color: rgb(1, 1, 1) })
+
+    // Segment A: "INR X (Words)" for total CTC
     const ctcText = `INR ${fmt(s.ctc)} (${toWords(s.ctc)})`
-    p1.drawRectangle({ x: 210, y: 390, width: 265, height: 14, color: rgb(1, 1, 1) })
     p1.drawText(ctcText, { x: 211.3, y: 394.4, size: SZ, font: bold, color: rgb(0, 0, 0) })
 
-    // Segment B: "INR X" for fixed CTC at end of line 1 — x=515.5
-    const fixedNumText = `INR ${fmt(s.fixed)}`
-    p1.drawRectangle({ x: 514, y: 390, width: 65, height: 14, color: rgb(1, 1, 1) })
-    p1.drawText(fixedNumText, { x: 515.5, y: 394.4, size: SZ, font: bold, color: rgb(0, 0, 0) })
+    // Redraw " of which " in regular weight so template text isn't needed
+    const ctcW = bold.widthOfTextAtSize(ctcText, SZ)
+    p1.drawText(' of which ', { x: 211.3 + ctcW, y: 394.4, size: SZ, font: regular, color: rgb(0, 0, 0) })
+    const ofWhichW = regular.widthOfTextAtSize(' of which ', SZ)
 
-    // Segment C: "(Four Lakh)" wrapped to start of line 2 — x=29.5, y=381.2
+    // Segment B: "INR X" for fixed CTC — right after "of which"
+    const fixedNumText = `INR ${fmt(s.fixed)}`
+    p1.drawText(fixedNumText, { x: 211.3 + ctcW + ofWhichW, y: 394.4, size: SZ, font: bold, color: rgb(0, 0, 0) })
+
+    // White out line 2 segments
+    p1.drawRectangle({ x: 28, y: 377, width: 155, height: 14, color: rgb(1, 1, 1) })
+    // Segment C: "(FIXED WORDS)" at start of line 2
     const fixedWordsText = `(${toWords(s.fixed)})`
-    p1.drawRectangle({ x: 28, y: 377, width: 150, height: 14, color: rgb(1, 1, 1) })
     p1.drawText(fixedWordsText, { x: 29.5, y: 381.2, size: SZ, font: bold, color: rgb(0, 0, 0) })
 
-    // Segment D: "INR 50,000 (Fifty Thousand)" for variable — x=347.9, y=381.2
+    // Segment D: "INR X (Words)" for variable pay
     if (s.variable > 0) {
       const varText = `INR ${fmt(s.variable)} (${toWords(s.variable)})`
-      p1.drawRectangle({ x: 346, y: 377, width: 180, height: 14, color: rgb(1, 1, 1) })
+      p1.drawRectangle({ x: 346, y: 377, width: 190, height: 14, color: rgb(1, 1, 1) })
       p1.drawText(varText, { x: 347.9, y: 381.2, size: SZ, font: bold, color: rgb(0, 0, 0) })
     } else {
-      ovEmpty(p1, 346, 377, 180, 14)
+      p1.drawRectangle({ x: 346, y: 377, width: 190, height: 14, color: rgb(1, 1, 1) })
     }
   } else {
-    ovEmpty(p1, 210, 390, 265, 14)
-    ovEmpty(p1, 514, 390, 65, 14)
-    ovEmpty(p1, 28, 377, 150, 14)
-    ovEmpty(p1, 346, 377, 180, 14)
+    p1.drawRectangle({ x: 210, y: 390, width: 355, height: 14, color: rgb(1, 1, 1) })
+    p1.drawRectangle({ x: 28, y: 377, width: 155, height: 14, color: rgb(1, 1, 1) })
+    p1.drawRectangle({ x: 346, y: 377, width: 190, height: 14, color: rgb(1, 1, 1) })
   }
 
   // Joining date in cover letter — "Monday, 4th January 2026" at x=167.8, y=333.9
