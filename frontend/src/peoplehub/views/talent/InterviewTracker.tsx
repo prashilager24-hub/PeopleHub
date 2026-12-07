@@ -1552,6 +1552,7 @@ function AddApplicantPanel({ onClose, onAdded }: { onClose: () => void; onAdded:
   const [relevantExperience, setRelevantExperience] = useState("");
   const [linkedinUrl, setLinkedinUrl] = useState("");
   const [githubUrl, setGithubUrl] = useState("");
+  const [coverNote, setCoverNote] = useState("");
   const [isFresher, setIsFresher] = useState(false);
   const [source, setSource] = useState("LinkedIn");
   const [referralEmployeeId, setReferralEmployeeId] = useState("");
@@ -1650,6 +1651,7 @@ function AddApplicantPanel({ onClose, onAdded }: { onClose: () => void; onAdded:
       if (relevantExperience) fd.append("relevantExperience", relevantExperience);
       fd.append("linkedinUrl", linkedinUrl);
       if (githubUrl) fd.append("githubUrl", githubUrl);
+      if (coverNote.trim()) fd.append("coverNote", coverNote.trim());
       fd.append("source", source);
       if (source === "Employee Referral" && referralEmployeeId.trim()) fd.append("referralEmployeeId", referralEmployeeId.trim());
       fd.append("internalNotes", internalNotes);
@@ -1799,6 +1801,12 @@ function AddApplicantPanel({ onClose, onAdded }: { onClose: () => void; onAdded:
                 </div>
                 <FormInput label="LinkedIn URL" value={linkedinUrl} onChange={setLinkedinUrl} required />
                 <FormInput label="Other URL" value={githubUrl} onChange={setGithubUrl} />
+                <div className="flex flex-col gap-1.5">
+                  <label className="text-[10px] font-semibold uppercase tracking-widest text-ink-400">Cover Note</label>
+                  <textarea value={coverNote} onChange={e => setCoverNote(e.target.value)} rows={3}
+                    placeholder="Why are you a great fit for this role?"
+                    className="w-full border border-ink-200 dark:border-white/10 bg-white dark:bg-ink-700 text-ink-900 dark:text-white px-3 py-2 text-sm rounded resize-none focus:outline-none focus:ring-2 focus:ring-brand-500" />
+                </div>
               </div>
 
               {/* ATS */}
