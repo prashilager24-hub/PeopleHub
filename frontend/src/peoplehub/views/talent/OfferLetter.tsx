@@ -82,8 +82,11 @@ export function OfferLetter() {
     probation: form.probation,
   }), [])
 
-  // Auto-preview: call backend, get PDF blob, show in iframe
+  // Auto-preview: only fire when minimum required fields are filled
+  const canPreview = !!(debouncedF.name.trim() && debouncedF.role.trim() && Number(debouncedF.annualCtc) >= 1)
+
   useEffect(() => {
+    if (!canPreview) return
     let cancelled = false
     setPreviewing(true)
     setPreviewError(false)
@@ -100,7 +103,7 @@ export function OfferLetter() {
       .catch(() => { if (!cancelled) setPreviewError(true) })
       .finally(() => { if (!cancelled) setPreviewing(false) })
     return () => { cancelled = true }
-  }, [debouncedF, buildPayload])
+  }, [debouncedF, buildPayload, canPreview])
 
   // Cleanup blob URL on unmount
   useEffect(() => () => { if (prevUrlRef.current) URL.revokeObjectURL(prevUrlRef.current) }, [])
@@ -224,7 +227,14 @@ export function OfferLetter() {
               <Loader2 className="size-6 animate-spin text-brand-500" />
             </div>
           )}
-          {previewError && !previewing && !pdfUrl && (
+          {!canPreview && !previewing && !pdfUrl && (
+            <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-ink-400 text-sm">
+              <span className="text-2xl">📄</span>
+              <p className="font-medium text-ink-500 dark:text-ink-300">Preview will appear here</p>
+              <p className="text-xs text-ink-400">Fill in Candidate Name, Role and Annual CTC to generate</p>
+            </div>
+          )}
+          {previewError && !previewing && !pdfUrl && canPreview && (
             <div className="absolute inset-0 flex items-center justify-center text-ink-400 text-sm">
               Preview unavailable — check server logs
             </div>
