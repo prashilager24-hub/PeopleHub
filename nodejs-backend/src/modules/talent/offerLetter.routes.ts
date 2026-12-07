@@ -1,11 +1,12 @@
 import path from 'path';
 import fs from 'fs';
 import { Router, Request, Response } from 'express';
-import { PDFDocument, StandardFonts, rgb, PDFPage, PDFFont, PDFName } from 'pdf-lib';
+import puppeteer from 'puppeteer-core';
 
 const router = Router();
 
-const TEMPLATE_PDF = path.join(__dirname, 'templates', 'offer_letter_base.pdf');
+const CHROME_PATH = 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
+const LOGO_PATH = path.join(__dirname, '..', '..', '..', '..', 'frontend', 'public', 'peoplehub-logo-email.png');
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -30,13 +31,27 @@ function toWords(n: number): string {
   return parts.join(' ') + ' Only'
 }
 
-function parseDateParts(dateStr: string): { day: number; ord: string; monthName: string; year: number; dayName: string } {
+function ordinal(n: number): string {
+  const s = ['th', 'st', 'nd', 'rd']
+  const v = n % 100
+  return n + (s[(v - 20) % 10] || s[v] || s[0])
+}
+
+function formatDate(dateStr: string): string {
+  if (!dateStr) return ''
   const d = new Date(dateStr + 'T00:00:00')
-  const day = d.getDate()
-  const ord = day % 10 === 1 && day !== 11 ? 'st' : day % 10 === 2 && day !== 12 ? 'nd' : day % 10 === 3 && day !== 13 ? 'rd' : 'th'
-  const months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
+  const months = ['January', 'February', 'March', 'April', 'May', 'June',
+    'July', 'August', 'September', 'October', 'November', 'December']
+  return `${ordinal(d.getDate())} ${months[d.getMonth()]} ${d.getFullYear()}`
+}
+
+function formatDateLong(dateStr: string): string {
+  if (!dateStr) return ''
+  const d = new Date(dateStr + 'T00:00:00')
   const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
-  return { day, ord, monthName: months[d.getMonth()], year: d.getFullYear(), dayName: days[d.getDay()] }
+  const months = ['January', 'February', 'March', 'April', 'May', 'June',
+    'July', 'August', 'September', 'October', 'November', 'December']
+  return `${days[d.getDay()]}, ${ordinal(d.getDate())} ${months[d.getMonth()]} ${d.getFullYear()}`
 }
 
 // ── Salary computation ────────────────────────────────────────────────────────
@@ -45,8 +60,7 @@ interface SalaryData {
   ctc: number; variable: number; fixed: number
   basic: number; hra: number; conveyance: number; internet: number; mobile: number
   specialAllowance: number; totalA: number
-  pfEmployer: number; totalB: number
-  totalFixed: number
+  pfEmployer: number; totalB: number; totalFixed: number
   gross: number
   gratuity: number; healthInsurance: number; accidentInsurance: number; cafeteria: number; totalD: number
   totalCTC: number
@@ -61,14 +75,12 @@ function computeSalary(annualCtc: string, variablePay: string): SalaryData {
   const conveyance = Math.round(basic * 0.15)
   const internet = 12000
   const mobile = 12000
-  // PF: 12% of monthly basic, capped at ₹3,000/month (wage ceiling ₹25,000) → max ₹36,000/year
   const pfEmployer = Math.min(Math.round(basic * 0.12), 36000)
   const specialAllowance = Math.max(0, fixed - basic - hra - conveyance - internet - mobile - pfEmployer)
   const totalA = basic + hra + conveyance + internet + mobile + specialAllowance
   const totalB = pfEmployer
   const totalFixed = totalA + totalB
   const gross = totalFixed + variable
-  // gratuity = monthly_basic × 15/26 (annual provision)
   const gratuity = Math.round(basic / 12 * 15 / 26)
   const healthInsurance = 35000
   const accidentInsurance = 1800
@@ -78,341 +90,317 @@ function computeSalary(annualCtc: string, variablePay: string): SalaryData {
   return { ctc, variable, fixed, basic, hra, conveyance, internet, mobile, specialAllowance, totalA, pfEmployer, totalB, totalFixed, gross, gratuity, healthInsurance, accidentInsurance, cafeteria, totalD, totalCTC }
 }
 
-// ── PDF overlay helpers ───────────────────────────────────────────────────────
+// ── HTML template ─────────────────────────────────────────────────────────────
 
-// White-out a rectangle then draw text at (x, y) in PDF coords (origin = bottom-left)
-function ov(
-  page: PDFPage, font: PDFFont, text: string,
-  x: number, y: number, size: number, clearW: number, clearH = size + 4
-) {
-  page.drawRectangle({ x: x - 1, y: y - 2, width: clearW + 2, height: clearH, color: rgb(1, 1, 1) })
-  page.drawText(text, { x, y, size, font, color: rgb(0, 0, 0) })
+function logoDataUrl(): string {
+  try {
+    const buf = fs.readFileSync(LOGO_PATH)
+    return `data:image/png;base64,${buf.toString('base64')}`
+  } catch {
+    return ''
+  }
 }
 
-// White-out an empty placeholder area (plain white — no dashed border)
-function ovEmpty(page: PDFPage, x: number, y: number, w: number, h: number) {
-  page.drawRectangle({ x, y, width: w, height: h, color: rgb(1, 1, 1) })
-}
-
-// Draw superscript (e.g. "th") elevated above baseline
-function ovSup(page: PDFPage, font: PDFFont, sup: string, x: number, baseY: number, baseSize: number) {
-  page.drawText(sup, { x, y: baseY + baseSize * 0.4, size: baseSize * 0.65, font, color: rgb(0, 0, 0) })
-}
-
-// ── PDF generation ────────────────────────────────────────────────────────────
-
-async function generatePdf(params: {
+function buildHtml(p: {
   offerDate: string; candidateName: string; relation: string; guardianName: string
   addressLine1: string; addressLine2: string; city: string; state: string; pincode: string
-  designation: string; location: string; joining: string
+  designation: string; location: string; joining: string; probation: string
   s: SalaryData
-}): Promise<Buffer> {
-  const { offerDate, candidateName, relation, guardianName, addressLine1, addressLine2, city, state, pincode, designation, location, joining, s } = params
-
-  const name = candidateName || ''
-  const desig = designation || ''
-  const loc = location || ''
-
-  const pdfBytes = fs.readFileSync(TEMPLATE_PDF)
-  const pdfDoc = await PDFDocument.load(pdfBytes)
-
-  // Remove PDF form fields (yellow fill, dotted widget borders)
-  try { pdfDoc.getForm().flatten() } catch {}
-
-  // Remove all page annotations (highlight annotations causing yellow tint)
-  for (const page of pdfDoc.getPages()) {
-    try { page.node.delete(PDFName.of('Annots')) } catch {}
-  }
-
-  const regular = await pdfDoc.embedFont(StandardFonts.Helvetica)
-  const bold = await pdfDoc.embedFont(StandardFonts.HelveticaBold)
-
-  const pages = pdfDoc.getPages()
-  const p1 = pages[0]  // cover letter
-  const p2 = pages[1]  // general terms (COMMENCEMENT joining date)
-  const p3 = pages[2]  // annexure 1 salary table
-  const p5 = pages[4]  // declaration
-
-  const SZ = 10.1   // body font size matching original
-  const SZS = 9.1   // table font size
-
-  // monthly helper: round annual to monthly for table display
+}): string {
+  const { offerDate, candidateName, relation, guardianName, addressLine1, addressLine2, city, state, pincode, designation, location, joining, probation, s } = p
+  const logo = logoDataUrl()
   const mo = (annual: number) => fmt(Math.round(annual / 12))
+  const dateFormatted = formatDate(offerDate)
+  const joiningLong = formatDateLong(joining)
+  const joiningShort = formatDate(joining)
+  const statePin = [state, pincode].filter(Boolean).join(' - ')
+  const probDays = Number(probation) || 120
+  const noticeDays = probDays <= 90 ? 7 : 60
 
-  // ── PAGE 1: Cover letter ──────────────────────────────────────────────────
+  return `<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8"/>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: 'Times New Roman', Times, serif; font-size: 10pt; color: #000; background: #fff; }
+  .page { width: 210mm; min-height: 297mm; padding: 18mm 20mm 18mm 20mm; page-break-after: always; position: relative; }
+  .page:last-child { page-break-after: auto; }
 
-  // Offer date — "27th November 2025" at x=29.5, y=685.4
-  if (offerDate) {
-    const dp = parseDateParts(offerDate)
-    // White out original date area (wide enough for any date string)
-    p1.drawRectangle({ x: 28, y: 681, width: 160, height: 14, color: rgb(1, 1, 1) })
-    // Write day number
-    const dayStr = String(dp.day)
-    bold.widthOfTextAtSize(dayStr, SZ)
-    p1.drawText(dayStr, { x: 29.5, y: 685.4, size: SZ, font: bold, color: rgb(0, 0, 0) })
-    // Superscript ordinal
-    const dayW = bold.widthOfTextAtSize(dayStr, SZ)
-    ovSup(p1, bold, dp.ord, 29.5 + dayW, 685.4, SZ)
-    // Month year
-    const supW = bold.widthOfTextAtSize(dp.ord, SZ * 0.65)
-    p1.drawText(` ${dp.monthName} ${dp.year}`, { x: 29.5 + dayW + supW + 1, y: 685.4, size: SZ, font: bold, color: rgb(0, 0, 0) })
-  } else {
-    ovEmpty(p1, 28, 681, 160, 14)
+  /* Header */
+  .header { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 3px solid #e06c00; padding-bottom: 10px; margin-bottom: 18px; }
+  .logo img { height: 36px; }
+  .logo-text { font-family: Arial, sans-serif; font-size: 20pt; font-weight: 900; color: #e06c00; letter-spacing: 1px; }
+  .contact { text-align: right; font-size: 8pt; color: #333; line-height: 1.6; }
+  .contact span { color: #e06c00; font-weight: bold; }
+
+  /* Cover letter body */
+  .date { font-weight: bold; margin-bottom: 14px; font-size: 10pt; }
+  .address { margin-bottom: 14px; line-height: 1.7; font-size: 10pt; }
+  .subject { margin-bottom: 10px; font-size: 10pt; }
+  .subject strong { font-weight: bold; }
+  p.body { font-size: 10pt; line-height: 1.6; margin-bottom: 10px; text-align: justify; }
+  .field-line { margin-bottom: 6px; font-size: 10pt; }
+  .field-line strong { font-weight: bold; }
+  ul.refer { margin: 8px 0 8px 22px; font-size: 10pt; }
+  ul.refer li { margin-bottom: 2px; }
+
+  /* Page 2 - general terms */
+  h2.section { font-family: Arial, sans-serif; font-size: 10pt; font-weight: bold; text-transform: uppercase; margin: 14px 0 6px; letter-spacing: 0.5px; }
+  h1.page-title { font-family: Arial, sans-serif; font-size: 12pt; font-weight: bold; text-align: center; margin-bottom: 16px; text-transform: uppercase; }
+
+  /* Salary table */
+  table.salary { width: 100%; border-collapse: collapse; font-size: 9pt; margin: 10px 0; }
+  table.salary th, table.salary td { border: 1px solid #000; padding: 3px 5px; }
+  table.salary th { background: #d9e1f2; font-weight: bold; text-align: center; }
+  table.salary .label { background: #d9e1f2; font-weight: bold; }
+  table.salary .subtotal { background: #f2f2f2; font-weight: bold; }
+  table.salary .total { background: #bdd7ee; font-weight: bold; }
+  table.salary .num { text-align: right; }
+  table.salary .comment { font-size: 8pt; }
+  .leaves-table { width: 100%; border-collapse: collapse; font-size: 9pt; margin: 8px 0; }
+  .leaves-table th, .leaves-table td { border: 1px solid #000; padding: 3px 6px; }
+  .leaves-table th { background: #d9e1f2; font-weight: bold; }
+
+  /* Declaration */
+  .declaration p { font-size: 10pt; line-height: 1.65; margin-bottom: 10px; text-align: justify; }
+  .sign-line { margin-top: 24px; display: flex; gap: 60px; font-size: 10pt; }
+  .sign-block { flex: 1; }
+  .sign-block .label { font-weight: bold; margin-bottom: 2px; }
+  .sign-block .line { border-bottom: 1px solid #000; height: 24px; }
+
+  @media print {
+    body { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   }
+</style>
+</head>
+<body>
 
-  // Candidate name line — "Sneha S," at x=29.5, y=659.5
-  if (name) {
-    ov(p1, bold, `${name},`, 29.5, 659.5, SZ, 160)
-  } else {
-    ovEmpty(p1, 28.5, 657.5, 162, 14)
+<!-- PAGE 1: Cover Letter -->
+<div class="page">
+  <div class="header">
+    <div class="logo">${logo ? `<img src="${logo}" alt="TapMind"/>` : '<div class="logo-text">TapMind</div>'}</div>
+    <div class="contact">
+      <div><span>📞</span> 080-45145425</div>
+      <div><span>✉</span> hello@tapmind.com</div>
+    </div>
+  </div>
+
+  <div class="date">${dateFormatted}</div>
+
+  <div class="address">
+    <strong>${candidateName},</strong><br/>
+    ${relation} ${guardianName},<br/>
+    ${addressLine1}${addressLine2 ? ',<br/>' + addressLine2 : ''}<br/>
+    ${city}<br/>
+    ${statePin ? statePin + '.' : ''}
+  </div>
+
+  <div class="subject"><strong>Subject: Offer of Employment</strong></div>
+
+  <p class="body">Dear <strong>${candidateName}</strong>,</p>
+
+  <p class="body">We are pleased to refer to your application for a position at TapMind Technologies Private Limited. We sincerely appreciate your interest in our organization and, following the discussions held with you, are delighted to extend a formal offer of employment.</p>
+
+  <p class="body">Your employment with the Company will be governed by the Terms of Employment as detailed in this offer letter and the accompanying employment agreement.</p>
+
+  <div class="field-line">Designation: <strong>${designation}</strong></div>
+  <div class="field-line" style="margin-bottom:10px;">Work Location: <strong>${location}</strong></div>
+
+  <p class="body">Your annual cost to company will be <strong>INR ${fmt(s.ctc)} (${toWords(s.ctc)})</strong> of which <strong>INR ${fmt(s.fixed)} (${toWords(s.fixed)})</strong> would be fixed salary, payable on a monthly basis, <strong>INR ${s.variable > 0 ? fmt(s.variable) + ' (' + toWords(s.variable) + ')' : '—'}</strong> would be variable salary payable annually in accordance with the Company's Variable Pay Policy. Applicable taxes and other deductions, if any, will be deducted from your monthly gross salary.</p>
+
+  <p class="body">Your date of joining will be <strong>${joiningLong}</strong> at 10:30 AM at our Bangalore office.</p>
+
+  <p class="body">Kindly refer to:</p>
+  <ul class="refer">
+    <li>Annexure 1 for Compensation and Benefits.</li>
+    <li>Annexure 2 for Declaration.</li>
+  </ul>
+</div>
+
+<!-- PAGE 2: General Terms -->
+<div class="page">
+  <div class="header">
+    <div class="logo">${logo ? `<img src="${logo}" alt="TapMind"/>` : '<div class="logo-text">TapMind</div>'}</div>
+    <div class="contact">
+      <div><span>📞</span> 080-45145425</div>
+      <div><span>✉</span> hello@tapmind.com</div>
+    </div>
+  </div>
+
+  <h1 class="page-title">General Terms &amp; Conditions</h1>
+
+  <h2 class="section">Offer Acceptance</h2>
+  <p class="body">You are required to send an email to ta@tapmind.com acknowledging the receipt and acceptance of this offer letter within 48 hours of receiving this offer. Failure to do so will result in the cancellation of this offer.</p>
+
+  <h2 class="section">Commencement</h2>
+  <p class="body">Based on our discussions, you have confirmed that you will join us on <strong>${joiningShort}</strong>. By accepting this offer, you agree to join us on the date mentioned above. You must provide us with proof of the resignation acceptance email from your current organization within seven calendar days of accepting this offer. If there's a change in joining date after you accept this offer, you must inform us at least five calendar days before the above-mentioned joining date. It is the company's discretion whether to accept the new joining date or cancel the offer.</p>
+
+  <h2 class="section">Background Verification</h2>
+  <p class="body">TapMind follows a strict Background Verification process, which is further detailed in terms of Employment. This offer and your employment with the Company is subject to the satisfactory completion of background verification and reference checks, which may occur at any time before or after the effective start date of your employment. Hence, we request you to submit authentic documents at the time of joining. Any discrepancy in the authenticity of the documents will lead to immediate cancellation of the offer or termination of employment.</p>
+
+  <h2 class="section">Probation</h2>
+  <p class="body">You will be on probation for <strong>${probDays} days</strong> from the date of joining. On successfully completing probation, the employee's reporting manager will conduct a performance review and confirm the employment only if found to be performing at desired levels.</p>
+
+  <h2 class="section">Termination</h2>
+  <p class="body">The employee will have ${probDays} days probation period during which either party can terminate the contract with 7 calendar days of written notice. Upon confirmation after the probation period, either party may terminate this agreement at any time by giving ${noticeDays} calendar days written notice.</p>
+
+  <p class="body" style="margin-top:14px;">Congratulations, and we eagerly look forward to having you onboard and being a part of an exciting digital marketing domain. Before joining, we strongly encourage you to visit our company's website https://tapmind.com and familiarize yourself with our history, culture, product, and service offerings.</p>
+</div>
+
+<!-- PAGE 3: Annexure 1 -->
+<div class="page">
+  <div class="header">
+    <div class="logo">${logo ? `<img src="${logo}" alt="TapMind"/>` : '<div class="logo-text">TapMind</div>'}</div>
+    <div class="contact">
+      <div><span>📞</span> 080-45145425</div>
+      <div><span>✉</span> hello@tapmind.com</div>
+    </div>
+  </div>
+
+  <h1 class="page-title">Annexure 1 — Compensation &amp; Benefits</h1>
+  <p class="body" style="margin-bottom:8px;">The annual compensation structure as per the Company guidelines is as below:</p>
+
+  <table class="salary">
+    <tbody>
+      <tr><td colspan="4" class="label" style="text-align:center;font-size:10pt;padding:5px;">Annexure I – Annual Salary Computation</td></tr>
+      <tr><td class="label">Name</td><td colspan="3">${candidateName}</td></tr>
+      <tr><td class="label">Designation</td><td colspan="3">${designation}</td></tr>
+      <tr><td class="label">Annual Gross Salary (INR)</td><td colspan="3">${fmt(s.ctc)}</td></tr>
+      <tr class="label">
+        <td style="width:5%">Sl No</td>
+        <td style="width:35%">Components</td>
+        <td class="num" style="width:15%">Monthly Payout INR</td>
+        <td class="num" style="width:15%">Annual Payout INR</td>
+        <td style="width:30%">Comments</td>
+      </tr>
+      <tr><td colspan="5" class="label">Base Pay</td></tr>
+      <tr><td rowspan="7">A</td><td>Basic Salary</td><td class="num">${mo(s.basic)}</td><td class="num">${fmt(s.basic)}</td><td class="comment"></td></tr>
+      <tr><td>House Rent Allowance</td><td class="num">${mo(s.hra)}</td><td class="num">${fmt(s.hra)}</td><td class="comment"></td></tr>
+      <tr><td>Conveyance Allowance</td><td class="num">${mo(s.conveyance)}</td><td class="num">${fmt(s.conveyance)}</td><td class="comment"></td></tr>
+      <tr><td>Internet Allowance</td><td class="num">${mo(s.internet)}</td><td class="num">${fmt(s.internet)}</td><td class="comment"></td></tr>
+      <tr><td>Mobile Allowance</td><td class="num">${mo(s.mobile)}</td><td class="num">${fmt(s.mobile)}</td><td class="comment"></td></tr>
+      <tr><td>Special Allowance</td><td class="num">${mo(s.specialAllowance)}</td><td class="num">${fmt(s.specialAllowance)}</td><td class="comment"></td></tr>
+      <tr class="subtotal"><td>Total A</td><td class="num">${mo(s.totalA)}</td><td class="num">${fmt(s.totalA)}</td><td class="comment"></td></tr>
+      <tr><td colspan="5" class="label">Company Contributions</td></tr>
+      <tr><td rowspan="2">B</td><td>Provident Fund</td><td class="num">${mo(s.pfEmployer)}</td><td class="num">${fmt(s.pfEmployer)}</td><td class="comment">The company will contribute 12% within the wage ceiling of Rs.25,000 (Max Rs.3000) to your PF Account.</td></tr>
+      <tr class="subtotal"><td>Total B</td><td class="num">${mo(s.pfEmployer)}</td><td class="num">${fmt(s.pfEmployer)}</td><td class="comment"></td></tr>
+      <tr class="total"><td colspan="2">Total Fixed CTC (A+B)</td><td class="num">${mo(s.totalFixed)}</td><td class="num">${fmt(s.totalFixed)}</td><td class="comment"></td></tr>
+      <tr><td colspan="5" class="label">Variable Pay</td></tr>
+      <tr><td rowspan="2">C</td><td>Variable Pay</td><td class="num"></td><td class="num">${s.variable > 0 ? fmt(s.variable) : '—'}</td><td class="comment">Will be paid as per the agreement terms &amp; conditions</td></tr>
+      <tr class="subtotal"><td>Total C</td><td class="num"></td><td class="num">${s.variable > 0 ? fmt(s.variable) : '—'}</td><td class="comment"></td></tr>
+      <tr class="total"><td colspan="2">Gross Salary (A+B+C)</td><td class="num">${mo(s.gross)}</td><td class="num">${fmt(s.gross)}</td><td class="comment"></td></tr>
+      <tr><td colspan="5" class="label">Additional Benefits</td></tr>
+      <tr><td rowspan="5">D</td><td>Gratuity</td><td class="num">${mo(s.gratuity)}</td><td class="num">${fmt(s.gratuity)}</td><td class="comment">As per the Payment of Gratuity Act</td></tr>
+      <tr><td>Health Insurance</td><td class="num">${mo(s.healthInsurance)}</td><td class="num">${fmt(s.healthInsurance)}</td><td class="comment">Rs.3 lakh Coverage for Self, Spouse, Parents, and Kids</td></tr>
+      <tr><td>Personal Accident Insurance</td><td class="num">${mo(s.accidentInsurance)}</td><td class="num">${fmt(s.accidentInsurance)}</td><td class="comment">In case of death due to an accident, the policy pays out a lump sum amount of Rs. 10,00,000 to the nominee of the policyholder.</td></tr>
+      <tr><td>Cafeteria facilities</td><td class="num">${mo(s.cafeteria)}</td><td class="num">${fmt(s.cafeteria)}</td><td class="comment"></td></tr>
+      <tr class="subtotal"><td>Total D</td><td class="num">${mo(s.totalD)}</td><td class="num">${fmt(s.totalD)}</td><td class="comment"></td></tr>
+      <tr class="total"><td colspan="2">Total Cost to Company</td><td class="num">${mo(s.totalCTC)}</td><td class="num">${fmt(s.totalCTC)}</td><td class="comment"></td></tr>
+    </tbody>
+  </table>
+
+  <p class="body" style="margin-top:10px;">Please feel free to send in your queries to ta@tapmind.com for any further clarifications concerning compensation. The organization reserves the right to modify policies and the salary structure at its discretion.</p>
+</div>
+
+<!-- PAGE 4: Benefits & Leaves -->
+<div class="page">
+  <div class="header">
+    <div class="logo">${logo ? `<img src="${logo}" alt="TapMind"/>` : '<div class="logo-text">TapMind</div>'}</div>
+    <div class="contact">
+      <div><span>📞</span> 080-45145425</div>
+      <div><span>✉</span> hello@tapmind.com</div>
+    </div>
+  </div>
+
+  <h2 class="section">Employee's Provident Fund Contribution</h2>
+  <p class="body">Company will deduct a matching contribution of 12% of Basic Salary and Dearness Allowance from your monthly earnings towards the employee's PF contribution. It will be deposited into your PF Account as per statutory requirements along with the employer's contribution as mentioned above.</p>
+
+  <h2 class="section">Employee's ESI Contribution</h2>
+  <p class="body">A contribution of 1.75% of Gross Salary will be deducted from your gross earning per month towards your contribution to the ESI. It will be deposited into your ESI Account as per statutory requirements along with the employer's contribution as mentioned above. As announced by the Employees' State Insurance Corporation (ESIC) in September 2016, the monthly wage threshold for being part of the ESIC scheme is increased from INR 15,000 to INR 21,000. This means, any employee earning a monthly gross salary of up to INR 21,000 per annum must be enrolled in the ESI scheme. This enrollment is not optional for employees falling within this threshold salary.</p>
+
+  <h2 class="section">Health Insurance</h2>
+  <p class="body">All employees along with their immediate family (spouse, parents, and dependent children), are covered under the Group Medical Insurance scheme for an amount of INR 3,00,000 and Personal Accident coverage of INR 10,00,000 (protection against death or disability caused due to an accident.) The premium for Group Medical Insurance and Personal accident are borne by the company and is reflected under "cost to the company."</p>
+
+  <h2 class="section">Deductions</h2>
+  <p class="body">Per month from Gross Salary include Professional tax, PF, ESI and Income tax as per statutory requirements.</p>
+
+  <h2 class="section">Leaves</h2>
+  <table class="leaves-table">
+    <tr><th>Type of Leave</th><th>Entitlement (Financial Year)</th><th>Eligibility to avail leave</th></tr>
+    <tr><td>Earned Leave</td><td>13 days</td><td>As mentioned in the Company leave policy</td></tr>
+    <tr><td>Sick Leave</td><td>12 days</td><td>As mentioned in the Company leave policy</td></tr>
+    <tr><td>Maternity Leave</td><td>Up to 26 consecutive weeks</td><td>As mentioned in the Company leave policy</td></tr>
+    <tr><td>Paternity Leave</td><td>5 business days</td><td>As mentioned in the Company leave policy</td></tr>
+    <tr><td>Adoptive/Commissioning Leave</td><td>Up to 12 consecutive weeks</td><td>As mentioned in the Company leave policy</td></tr>
+    <tr><td>Bereavement Leave</td><td>Five business days</td><td>As mentioned in the Company leave policy</td></tr>
+  </table>
+
+  <h2 class="section">Holidays</h2>
+  <p class="body">The company will release a Holiday calendar with 12 days of holidays in a year, as per National and State holidays.</p>
+
+  <h2 class="section">Additional Benefits</h2>
+  <p class="body">The Company provides various perks for employees working from the office, like company-sponsored lunch, cafeteria facilities, and other events. All these perks add up to INR 90,000 per employee in a year.</p>
+
+  <p class="body" style="margin-top:14px; font-style:italic; font-size:9pt;">NOTE: All the details mentioned in this offer letter are for the employee's reference. They are all governed by the underlying guidelines and policies issued by the company.</p>
+</div>
+
+<!-- PAGE 5: Declaration -->
+<div class="page">
+  <div class="header">
+    <div class="logo">${logo ? `<img src="${logo}" alt="TapMind"/>` : '<div class="logo-text">TapMind</div>'}</div>
+    <div class="contact">
+      <div><span>📞</span> 080-45145425</div>
+      <div><span>✉</span> hello@tapmind.com</div>
+    </div>
+  </div>
+
+  <h1 class="page-title">Annexure 2 — Declaration</h1>
+
+  <div class="declaration">
+    <p>I hereby represent and warrant that as on my effective start date of employment with the Company, I will have: (a) terminated my employment with any current/previous employer or any other employment or contractor relationships, and (b) satisfactorily performed and completed all my obligations which apply/applied to me vis-à-vis any current/previous employer and any other employment or contractor relationships.</p>
+    <p>As part of my association with the Company, I must fully understand this philosophy and its policies governing it. I shall maintain utmost discipline and good conduct in dealing with my colleagues, customers, etc. I will be required to comply with all such rules and regulations as the Company may frame from time to time.</p>
+    <p>This Offer of Employment is being made to me by the Company based on the information and particulars furnished by me in my application (including resume) at the time of my interview and subsequent discussions. Suppose it transpires that I have made a false statement (or have not disclosed a material fact), the management may take such action as it deems fit in its sole discretion, including termination of my employment.</p>
+    <p>We welcome you to the TapMind family and look forward to a fruitful collaboration.</p>
+    <p>I, <strong>${candidateName}</strong>, have read, understood, and accept the terms and conditions of the offer of employment as set out above.</p>
+
+    <div class="sign-line">
+      <div class="sign-block">
+        <div class="label">Date:</div>
+        <div class="line"></div>
+      </div>
+      <div class="sign-block">
+        <div class="label">Signature:</div>
+        <div class="line"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+</body>
+</html>`
+}
+
+// ── PDF generation ─────────────────────────────────────────────────────────────
+
+async function generatePdf(html: string): Promise<Buffer> {
+  const browser = await puppeteer.launch({
+    executablePath: CHROME_PATH,
+    headless: true,
+    args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage'],
+  })
+  try {
+    const page = await browser.newPage()
+    await page.setContent(html, { waitUntil: 'load' })
+    const pdf = await page.pdf({
+      format: 'A4',
+      printBackground: true,
+      margin: { top: '0', right: '0', bottom: '0', left: '0' },
+    })
+    return Buffer.from(pdf)
+  } finally {
+    await browser.close()
   }
-
-  // Guardian line — "D/O R Santhosh," at x=29.5, y=645.5
-  if (relation && guardianName) {
-    ov(p1, regular, `${relation} ${guardianName},`, 29.5, 645.5, SZ, 180)
-  } else {
-    ovEmpty(p1, 28, 641, 180, 14)
-  }
-
-  // Address line 1 — "Flat no 11, Eshanya Apartment" at x=29.5, y=631.6
-  if (addressLine1) {
-    ov(p1, regular, addressLine1, 29.5, 631.6, SZ, 200)
-  } else {
-    ovEmpty(p1, 28, 627, 200, 14)
-  }
-
-  // Address line 2 — "Shettigere Village Road," at x=29.5, y=617.7
-  if (addressLine2) {
-    ov(p1, regular, `${addressLine2},`, 29.5, 617.7, SZ, 200)
-  } else {
-    ovEmpty(p1, 28, 613, 200, 14)
-  }
-
-  // City — "Bengaluru" at x=29.5, y=603.8
-  if (city) {
-    ov(p1, regular, city, 29.5, 603.8, SZ, 150)
-  } else {
-    ovEmpty(p1, 28, 599, 150, 14)
-  }
-
-  // State - Pincode — "Karnataka - 562157." at x=29.5, y=589.9
-  const statePinStr = [state, pincode].filter(Boolean).join(' - ')
-  if (statePinStr) {
-    ov(p1, regular, `${statePinStr}.`, 29.5, 589.9, SZ, 160)
-  } else {
-    ovEmpty(p1, 28, 585, 160, 14)
-  }
-
-  // "Dear Sneha S," — name starts at x=57.1, y=542.6
-  if (name) {
-    ov(p1, bold, `${name},`, 57.1, 542.6, SZ, 160)
-  } else {
-    ovEmpty(p1, 56.1, 540.6, 162, 14)
-  }
-
-  // Designation — "Business Development Representative" at x=97.0, y=436.7
-  if (desig) {
-    ov(p1, bold, desig, 97.0, 436.7, SZ, 260)
-  } else {
-    ovEmpty(p1, 96, 434.7, 262, 14)
-  }
-
-  // Location — "Bangalore" at x=109.5, y=415.6
-  if (loc) {
-    ov(p1, bold, loc, 109.5, 415.6, SZ, 160)
-  } else {
-    ovEmpty(p1, 108.5, 413.6, 162, 14)
-  }
-
-  // CTC paragraph — inline bold values overlaid on template text
-  // Line 1 (y=394.4): "...will be [CTC AMOUNT] of which [FIXED AMOUNT]"
-  // Line 2 (y=381.2): "[(FIXED WORDS)] would be fixed salary... [VARIABLE AMOUNT] be variable"
-  if (s.ctc > 0) {
-    // White out entire line 1 from "INR X" to end of line (single strip, no gap for yellow to bleed through)
-    p1.drawRectangle({ x: 210, y: 390, width: 355, height: 14, color: rgb(1, 1, 1) })
-
-    // Segment A: "INR X (Words)" for total CTC
-    const ctcText = `INR ${fmt(s.ctc)} (${toWords(s.ctc)})`
-    p1.drawText(ctcText, { x: 211.3, y: 394.4, size: SZ, font: bold, color: rgb(0, 0, 0) })
-
-    // Redraw " of which " in regular weight so template text isn't needed
-    const ctcW = bold.widthOfTextAtSize(ctcText, SZ)
-    p1.drawText(' of which ', { x: 211.3 + ctcW, y: 394.4, size: SZ, font: regular, color: rgb(0, 0, 0) })
-    const ofWhichW = regular.widthOfTextAtSize(' of which ', SZ)
-
-    // Segment B: "INR X" for fixed CTC — right after "of which"
-    const fixedNumText = `INR ${fmt(s.fixed)}`
-    p1.drawText(fixedNumText, { x: 211.3 + ctcW + ofWhichW, y: 394.4, size: SZ, font: bold, color: rgb(0, 0, 0) })
-
-    // White out line 2 segments
-    p1.drawRectangle({ x: 28, y: 377, width: 155, height: 14, color: rgb(1, 1, 1) })
-    // Segment C: "(FIXED WORDS)" at start of line 2
-    const fixedWordsText = `(${toWords(s.fixed)})`
-    p1.drawText(fixedWordsText, { x: 29.5, y: 381.2, size: SZ, font: bold, color: rgb(0, 0, 0) })
-
-    // Segment D: "INR X (Words)" for variable pay
-    if (s.variable > 0) {
-      const varText = `INR ${fmt(s.variable)} (${toWords(s.variable)})`
-      p1.drawRectangle({ x: 346, y: 377, width: 190, height: 14, color: rgb(1, 1, 1) })
-      p1.drawText(varText, { x: 347.9, y: 381.2, size: SZ, font: bold, color: rgb(0, 0, 0) })
-    } else {
-      p1.drawRectangle({ x: 346, y: 377, width: 190, height: 14, color: rgb(1, 1, 1) })
-    }
-  } else {
-    p1.drawRectangle({ x: 210, y: 390, width: 355, height: 14, color: rgb(1, 1, 1) })
-    p1.drawRectangle({ x: 28, y: 377, width: 155, height: 14, color: rgb(1, 1, 1) })
-    p1.drawRectangle({ x: 346, y: 377, width: 190, height: 14, color: rgb(1, 1, 1) })
-  }
-
-  // Joining date in cover letter — "Monday, 4th January 2026" at x=167.8, y=333.9
-  if (joining) {
-    const dp = parseDateParts(joining)
-    const prefix = `${dp.dayName}, `
-    const dayStr = String(dp.day)
-    const suffix = ` ${dp.monthName} ${dp.year}`
-    // White out original joining date area
-    p1.drawRectangle({ x: 166, y: 329, width: 165, height: 15, color: rgb(1, 1, 1) })
-    let curX = 167.8
-    p1.drawText(prefix, { x: curX, y: 333.9, size: SZ, font: bold, color: rgb(0, 0, 0) })
-    curX += bold.widthOfTextAtSize(prefix, SZ)
-    p1.drawText(dayStr, { x: curX, y: 333.9, size: SZ, font: bold, color: rgb(0, 0, 0) })
-    const dayW = bold.widthOfTextAtSize(dayStr, SZ)
-    ovSup(p1, bold, dp.ord, curX + dayW, 333.9, SZ)
-    const supW = bold.widthOfTextAtSize(dp.ord, SZ * 0.65)
-    p1.drawText(suffix, { x: curX + dayW + supW, y: 333.9, size: SZ, font: bold, color: rgb(0, 0, 0) })
-  } else {
-    ovEmpty(p1, 166, 329, 165, 15)
-  }
-
-  // ── PAGE 2: Joining date in COMMENCEMENT section ──────────────────────────
-  // "4th January 2026" at x=392.3, y=614.1
-  if (joining) {
-    const dp = parseDateParts(joining)
-    const dayStr = String(dp.day)
-    const suffix = ` ${dp.monthName} ${dp.year}`
-    // White out original date area (from x=390 to x=530)
-    p2.drawRectangle({ x: 390, y: 610, width: 145, height: 14, color: rgb(1, 1, 1) })
-    let curX = 392.3
-    p2.drawText(dayStr, { x: curX, y: 614.1, size: SZ, font: bold, color: rgb(0, 0, 0) })
-    const dayW = bold.widthOfTextAtSize(dayStr, SZ)
-    ovSup(p2, bold, dp.ord, curX + dayW, 614.1, SZ)
-    const supW = bold.widthOfTextAtSize(dp.ord, SZ * 0.65)
-    p2.drawText(suffix, { x: curX + dayW + supW, y: 614.1, size: SZ, font: bold, color: rgb(0, 0, 0) })
-  } else {
-    ovEmpty(p2, 390, 610, 145, 14)
-  }
-
-  // ── PAGE 3: Annexure 1 salary table ──────────────────────────────────────
-  // Meta table values (name, designation, annual gross)
-  if (name) {
-    ov(p3, bold, name, 231.5, 610.3, SZS, 200)
-  } else {
-    ovEmpty(p3, 230.5, 608.3, 202, 13)
-  }
-  if (desig) {
-    ov(p3, bold, desig, 231.5, 598.8, SZS, 230)
-  } else {
-    ovEmpty(p3, 230.5, 596.8, 232, 13)
-  }
-  if (s.ctc > 0) {
-    ov(p3, bold, fmt(s.ctc), 231.5, 583.9, SZS, 90)
-  } else {
-    ovEmpty(p3, 230.5, 581.9, 92, 13)
-  }
-
-  // Salary rows — Monthly at x=231.5, Annual at x=283.1
-  // Basic Salary — y=534.9
-  ov(p3, regular, mo(s.basic), 231.5, 534.9, SZS, 55)
-  ov(p3, regular, fmt(s.basic), 283.1, 534.9, SZS, 70)
-
-  // HRA — y=521.7
-  ov(p3, regular, mo(s.hra), 231.5, 521.7, SZS, 55)
-  ov(p3, regular, fmt(s.hra), 283.1, 521.7, SZS, 70)
-
-  // Conveyance — y=508.5
-  ov(p3, regular, mo(s.conveyance), 231.5, 508.5, SZS, 55)
-  ov(p3, regular, fmt(s.conveyance), 283.1, 508.5, SZS, 70)
-
-  // Internet — y=495.0
-  ov(p3, regular, mo(s.internet), 231.5, 495.0, SZS, 55)
-  ov(p3, regular, fmt(s.internet), 283.1, 495.0, SZS, 70)
-
-  // Mobile — y=481.8
-  ov(p3, regular, mo(s.mobile), 231.5, 481.8, SZS, 55)
-  ov(p3, regular, fmt(s.mobile), 283.1, 481.8, SZS, 70)
-
-  // Special Allowance — y=468.6
-  ov(p3, regular, mo(s.specialAllowance), 231.5, 468.6, SZS, 55)
-  ov(p3, regular, fmt(s.specialAllowance), 283.1, 468.6, SZS, 70)
-
-  // Total A — y=455.4
-  ov(p3, bold, mo(s.totalA), 231.5, 455.4, SZS, 55)
-  ov(p3, bold, fmt(s.totalA), 283.1, 455.4, SZS, 70)
-
-  // PF Employer (Total B) — y=430.7 for PF row; total B at same y typically
-  ov(p3, regular, mo(s.pfEmployer), 231.5, 430.7, SZS, 55)
-  ov(p3, regular, fmt(s.pfEmployer), 283.1, 430.7, SZS, 70)
-
-  // Total B — y=395.6 (PF section total)
-  ov(p3, bold, mo(s.pfEmployer), 231.5, 395.6, SZS, 55)
-  ov(p3, bold, fmt(s.pfEmployer), 283.1, 395.6, SZS, 70)
-
-  // Total Fixed CTC (A+B) — y=382.2
-  ov(p3, bold, mo(s.totalFixed), 231.5, 382.2, SZS, 55)
-  ov(p3, bold, fmt(s.totalFixed), 283.1, 382.2, SZS, 70)
-
-  // Variable Pay — y=346.7 (annual only, monthly blank)
-  if (s.variable > 0) {
-    ov(p3, regular, fmt(s.variable), 283.1, 346.7, SZS, 70)
-  } else {
-    ovEmpty(p3, 282, 342, 72, 13)
-  }
-
-  // Total C — y=333.5
-  if (s.variable > 0) {
-    ov(p3, bold, fmt(s.variable), 283.1, 333.5, SZS, 70)
-  } else {
-    ovEmpty(p3, 282, 329, 72, 13)
-  }
-
-  // Gross Salary (A+B+C) — y=320.3
-  ov(p3, bold, mo(s.gross), 231.5, 320.3, SZS, 55)
-  ov(p3, bold, fmt(s.gross), 283.1, 320.3, SZS, 70)
-
-  // Gratuity — y=293.6
-  ov(p3, regular, mo(s.gratuity), 231.5, 293.6, SZS, 55)
-  ov(p3, regular, fmt(s.gratuity), 283.1, 293.6, SZS, 70)
-
-  // Health Insurance — y=271.3
-  ov(p3, regular, mo(s.healthInsurance), 231.5, 271.3, SZS, 55)
-  ov(p3, regular, fmt(s.healthInsurance), 283.1, 271.3, SZS, 70)
-
-  // Personal Accident — y=248.9
-  ov(p3, regular, mo(s.accidentInsurance), 231.5, 248.9, SZS, 55)
-  ov(p3, regular, fmt(s.accidentInsurance), 283.1, 248.9, SZS, 70)
-
-  // Cafeteria — y=224.7
-  ov(p3, regular, mo(s.cafeteria), 231.5, 224.7, SZS, 55)
-  ov(p3, regular, fmt(s.cafeteria), 283.1, 224.7, SZS, 70)
-
-  // Total D — y=211.5
-  ov(p3, bold, mo(s.totalD), 231.5, 211.5, SZS, 55)
-  ov(p3, bold, fmt(s.totalD), 283.1, 211.5, SZS, 70)
-
-  // Total CTC — y=198.1
-  ov(p3, bold, mo(s.totalCTC), 231.5, 198.1, SZS, 55)
-  ov(p3, bold, fmt(s.totalCTC), 283.1, 198.1, SZS, 70)
-
-  // ── PAGE 5: Declaration ───────────────────────────────────────────────────
-  // "I, Sneha S, have read..." — name at x=40.8, y=401.9
-  if (name && p5) {
-    ov(p5, bold, name, 40.8, 401.9, SZ, 160)
-  } else if (p5) {
-    ovEmpty(p5, 39.8, 399.9, 162, 14)
-  }
-
-  const outBytes = await pdfDoc.save()
-  return Buffer.from(outBytes)
 }
 
 // ── Route ─────────────────────────────────────────────────────────────────────
@@ -423,32 +411,23 @@ router.post('/generate', async (req: Request, res: Response) => {
       offerDate = '', candidateName = '', relation = 'D/O', guardianName = '',
       addressLine1 = '', addressLine2 = '', city = '', state = '', pincode = '',
       designation = '', location = '', annualCtc = '', variablePay = '',
-      joining = '',
+      joining = '', probation = '120',
     } = req.body as Record<string, string>
 
-    // BUG-003 & BUG-004: validate CTC before generating PDF
-    const ctcNum = Number(annualCtc);
+    const ctcNum = Number(annualCtc)
     if (!annualCtc || isNaN(ctcNum) || ctcNum < 1) {
-      res.status(400).json({ success: false, message: 'annualCtc must be a positive number (minimum 1).' });
-      return;
+      res.status(400).json({ success: false, message: 'annualCtc must be a positive number.' })
+      return
     }
-    const varNum = Number(variablePay) || 0;
-    if (varNum < 0) {
-      res.status(400).json({ success: false, message: 'variablePay cannot be negative.' });
-      return;
-    }
-    if (varNum >= ctcNum) {
-      res.status(400).json({ success: false, message: 'variablePay must be less than annualCtc.' });
-      return;
+    const varNum = Number(variablePay) || 0
+    if (varNum < 0 || varNum >= ctcNum) {
+      res.status(400).json({ success: false, message: 'variablePay must be 0 or more and less than annualCtc.' })
+      return
     }
 
     const s = computeSalary(annualCtc, variablePay)
-
-    const buf = await generatePdf({
-      offerDate, candidateName, relation, guardianName,
-      addressLine1, addressLine2, city, state, pincode,
-      designation, location, joining, s,
-    })
+    const html = buildHtml({ offerDate, candidateName, relation, guardianName, addressLine1, addressLine2, city, state, pincode, designation, location, joining, probation, s })
+    const buf = await generatePdf(html)
 
     const filename = `${(candidateName || 'Offer').replace(/\s+/g, '_')}_Offer_Letter_TapMind.pdf`
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"`)
