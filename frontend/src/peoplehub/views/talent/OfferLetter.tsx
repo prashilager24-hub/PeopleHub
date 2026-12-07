@@ -1,6 +1,6 @@
-import { useState, useEffect, useRef, useCallback } from "react"
+import { useState, useCallback } from "react"
 import axios from "axios"
-import { Download, Send, Loader2, Eye } from "lucide-react"
+import { Download, Send, Loader2 } from "lucide-react"
 import { NativeSelect, PageHeader, Panel } from "@/peoplehub/blocks/page"
 import { Button, Label, TextInput as Input, toast } from "@/peoplehub/ui"
 
@@ -43,10 +43,6 @@ export function OfferLetter() {
     manager: "",
   })
   const [downloading, setDownloading] = useState(false)
-  const [previewing, setPreviewing] = useState(false)
-  const [previewError, setPreviewError] = useState(false)
-  const [pdfUrl, setPdfUrl] = useState<string>("")
-  const prevUrlRef = useRef<string>("")
 
   const ctc = Number(f.annualCtc) || 0
   const variable = Number(f.variablePay) || 0
@@ -73,42 +69,22 @@ export function OfferLetter() {
     probation: form.probation,
   }), [])
 
-  // Cleanup blob URL on unmount
-  useEffect(() => () => { if (prevUrlRef.current) URL.revokeObjectURL(prevUrlRef.current) }, [])
-
-  async function generatePreview() {
+  async function downloadDocx() {
     if (!f.name.trim()) { toast.error("Please enter the candidate name."); return }
     if (!f.role.trim()) { toast.error("Please enter the designation."); return }
     if (!f.annualCtc || Number(f.annualCtc) < 1) { toast.error("Please enter a valid Annual CTC."); return }
     if (!f.joining) { toast.error("Please select the date of joining."); return }
-    setPreviewing(true)
-    setPreviewError(false)
-    try {
-      const res = await axios.post(`${BASE}/offer-letter/generate`, buildPayload(f), { responseType: "blob" })
-      const blob = new Blob([res.data], { type: "application/pdf" })
-      const url = URL.createObjectURL(blob)
-      setPdfUrl(url)
-      if (prevUrlRef.current) URL.revokeObjectURL(prevUrlRef.current)
-      prevUrlRef.current = url
-    } catch {
-      setPreviewError(true)
-      toast.error("Failed to generate preview. Check server logs.")
-    } finally {
-      setPreviewing(false)
-    }
-  }
-
-  async function downloadPdf() {
-    if (!f.name.trim()) { toast.error("Please enter the candidate name."); return }
-    if (!f.annualCtc) { toast.error("Please enter the Annual CTC."); return }
-    if (!f.joining) { toast.error("Please select the date of joining."); return }
     setDownloading(true)
     try {
-      const res = await axios.post(`${BASE}/offer-letter/generate`, buildPayload(f), { responseType: "blob" })
-      const url = URL.createObjectURL(new Blob([res.data], { type: "application/pdf" }))
+      const res = await axios.post(`${BASE}/offer-letter/generate`, buildPayload(f), {
+        responseType: "blob",
+      })
+      const url = URL.createObjectURL(new Blob([res.data], {
+        type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      }))
       const a = document.createElement("a")
       a.href = url
-      a.download = `${(f.name || "Offer").replace(/\s+/g, "_")}_Offer_Letter_TapMind.pdf`
+      a.download = `${(f.name || "Offer").replace(/\s+/g, "_")}_Offer_Letter_TapMind.docx`
       a.click()
       URL.revokeObjectURL(url)
       toast.success("Offer letter downloaded.")
@@ -131,11 +107,12 @@ export function OfferLetter() {
       <PageHeader
         eyebrow="Talent Acquisition"
         title="Offer Letter Generation"
-        description="Fill in the details, then click Generate Preview. Download when ready."
+        description="Fill in the details and download the offer letter as a Word document."
         actions={
           <>
-            <Button onClick={downloadPdf} disabled={downloading}>
-              <Download /> {downloading ? "Generating…" : "Download PDF"}
+            <Button onClick={downloadDocx} disabled={downloading}>
+              {downloading ? <Loader2 className="size-4 animate-spin" /> : <Download />}
+              {downloading ? "Generating…" : "Download DOCX"}
             </Button>
             <Button variant="outline" onClick={() => toast.success(`Offer letter sent to ${f.name} for e-signature`)}>
               <Send /> Send for e-sign
@@ -146,7 +123,7 @@ export function OfferLetter() {
 
       <div className="grid gap-6 xl:grid-cols-[380px_1fr]">
         {/* ── Form ── */}
-        <div className="space-y-4">
+        <div className="space-y-4 xl:max-w-sm">
           <Panel title="Letter Details">
             <div className="grid gap-4">
               <div className="space-y-1.5">
@@ -210,56 +187,24 @@ export function OfferLetter() {
           </Panel>
         </div>
 
-        {/* ── PDF Preview ── */}
-        <div className="relative rounded-xl border border-ink-200 dark:border-white/10 overflow-hidden" style={{ minHeight: "80vh" }}>
-          {previewing && (
-            <div className="absolute inset-0 flex items-center justify-center bg-white/60 dark:bg-black/50 z-10">
-              <Loader2 className="size-6 animate-spin text-brand-500" />
-            </div>
-          )}
-          {!previewing && !pdfUrl && (
-            <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 text-ink-400 text-sm">
-              <span className="text-3xl">📄</span>
-              <p className="font-medium text-ink-500 dark:text-ink-300">Preview will appear here</p>
-              <p className="text-xs text-ink-400 mb-2">Fill in the form details, then generate a preview</p>
-              <button
-                onClick={generatePreview}
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium transition-colors"
-              >
-                <Eye className="size-4" /> Generate Preview
-              </button>
-            </div>
-          )}
-          {previewError && !previewing && pdfUrl === "" && (
-            <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 text-ink-400 text-sm">
-              <p className="text-red-500">Preview failed — check server logs</p>
-              <button
-                onClick={generatePreview}
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium transition-colors"
-              >
-                <Eye className="size-4" /> Retry
-              </button>
-            </div>
-          )}
-          {pdfUrl && (
-            <>
-              <div className="absolute top-3 right-3 z-10">
-                <button
-                  onClick={generatePreview}
-                  disabled={previewing}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/90 dark:bg-black/60 border border-ink-200 dark:border-white/10 text-xs font-medium text-ink-700 dark:text-ink-200 hover:bg-white dark:hover:bg-black/80 transition-colors shadow-sm disabled:opacity-50"
-                >
-                  <Eye className="size-3.5" /> Refresh Preview
-                </button>
-              </div>
-              <iframe
-                src={`${pdfUrl}#toolbar=0`}
-                className="w-full h-full border-0"
-                style={{ minHeight: "80vh" }}
-                title="Offer Letter Preview"
-              />
-            </>
-          )}
+        {/* ── Download info ── */}
+        <div className="rounded-xl border border-ink-200 dark:border-white/10 p-6 flex flex-col items-center justify-center gap-4 text-center" style={{ minHeight: "40vh" }}>
+          <span className="text-5xl">📄</span>
+          <div>
+            <p className="font-semibold text-ink-700 dark:text-ink-200 text-base mb-1">Word Document (.docx)</p>
+            <p className="text-sm text-ink-400 dark:text-ink-400 max-w-xs">
+              Fill in the details on the left, then click <strong>Download DOCX</strong> to get the filled offer letter.
+              You can open it in Word, make any final edits, and send.
+            </p>
+          </div>
+          <button
+            onClick={downloadDocx}
+            disabled={downloading}
+            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-brand-600 hover:bg-brand-700 disabled:opacity-60 text-white text-sm font-medium transition-colors"
+          >
+            {downloading ? <Loader2 className="size-4 animate-spin" /> : <Download className="size-4" />}
+            {downloading ? "Generating…" : "Download DOCX"}
+          </button>
         </div>
       </div>
     </div>
