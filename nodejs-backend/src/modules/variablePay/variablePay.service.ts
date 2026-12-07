@@ -179,8 +179,8 @@ async function notify(users: (number | null | undefined)[], title: string, body:
   const ids = [...new Set(users.filter((u): u is number => !!u))];
   if (!ids.length) return;
   await pool.execute(
-    "INSERT INTO Notification (Title, Body, Level, LinkUrl, Audience, ExpiresAt, IsActive, CreatedBy, CreatedAt, Source, DeliveredAt) VALUES (?, ?, 'info', ?, ?, ?, 1, ?, NOW(), 'VARIABLE_PAY', NOW())",
-    [title, body, link, JSON.stringify({ all: false, departments: [], roles: [], users: ids }), new Date(Date.now() + 30 * 86_400_000), actor ?? 1]).catch(() => undefined);
+    "INSERT INTO Notification (Title, Body, Level, LinkUrl, Audience, ExpiresAt, IsActive, CreatedBy, CreatedAt, Source, DeliveredAt) VALUES (?, ?, 'info', ?, ?, ?, 1, ?, ?, 'VARIABLE_PAY', ?)",
+    [title, body, link, JSON.stringify({ all: false, departments: [], roles: [], users: ids }), new Date(Date.now() + 30 * 86_400_000), actor ?? 1, new Date(), new Date()]).catch(() => undefined);
 }
 const inr = (v: number) => `₹${Math.round(v).toLocaleString('en-IN')}`;
 

@@ -224,8 +224,8 @@ async function notify(users: number[], title: string, body: string, link: string
   const ids = [...new Set(users)].filter((u) => u && u !== actor);
   if (!ids.length) return;
   await pool.query(
-    "INSERT INTO Notification (Title, Body, Level, LinkUrl, Audience, ExpiresAt, IsActive, CreatedBy, CreatedAt, Source, DeliveredAt) VALUES (?, ?, ?, ?, ?, ?, 1, ?, NOW(), 'IDEABOX', NOW())",
-    [title.slice(0, 200), body.slice(0, 1000), level, link, JSON.stringify({ all: false, departments: [], roles: [], users: ids }), new Date(Date.now() + 30 * 86_400_000), actor ?? 1]);
+    "INSERT INTO Notification (Title, Body, Level, LinkUrl, Audience, ExpiresAt, IsActive, CreatedBy, CreatedAt, Source, DeliveredAt) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, 'IDEABOX', ?)",
+    [title.slice(0, 200), body.slice(0, 1000), level, link, JSON.stringify({ all: false, departments: [], roles: [], users: ids }), new Date(Date.now() + 30 * 86_400_000), actor ?? 1, new Date(), new Date()]);
   const [people] = await pool.query<Row[]>("SELECT UserEmail FROM Users WHERE UserID IN (?) AND UserEmail IS NOT NULL AND UserEmail <> ''", [ids]);
   const html = emailHtml(title, body, link);
   // one email per person, so nobody sees the others' addresses

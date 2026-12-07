@@ -1,16 +1,18 @@
 /**
  * People Hub → HRMS → Document Centre. Three tabs:
- *   Company Documents  HR (and the Super Admin) add one or several at a time (Name, Type, File, Acknowledgement + instructions,
- *                      employee types); everyone reads the ones meant for them. One that needs acknowledgement stops each
+ *   Company Documents  HR (and the Super Admin) add one or several at a time (Name, Type, File, Acknowledgement + instructions);
+ *                      everyone reads them. One that needs acknowledgement stops each
  *                      employee at sign-in (DocAckGate) until they acknowledge it.
  *   Employee Documents HR only: a table of every employee's documents (uploaded by them or by HR) with filters, and the upload
  *                      form: choose employees (all, by department, by sub department, or by name), Name, Category (HR keeps
  *                      the list), Description, File, Acknowledgement, and "Publish to Employee Portal". Unpublished ones stay with
  *                      HR and the Super Admin; published ones land in each person's My Documents and they are told (bell + email).
- *   My Documents       my joining documents checklist, then a table of everything mine (HR's and my own uploads).
+ *   My Documents       what HR asked me for (I upload it there, and only there), what HR sent me (reply with a file),
+ *                      and what I uploaded with its status.
  */
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import axios from "axios";
+import { useLocation, useSearchParams } from "react-router-dom";
 import { BadgeCheck, ChevronDown, Building2, CheckCircle2, Clock, FileText, FolderOpen, Inbox, MessageSquareReply, Pencil, Plus, Search, Send, ShieldCheck, Trash2, Undo2, Upload, Users, X } from "lucide-react";
 import { Button, Card, Input, Modal, ModalBody, ModalContent, ModalFooter, ModalHeader, Pagination, Select, SelectItem, Spinner, Tab, Tabs, Textarea } from "@/components/ui";
 import { BASE, Empty, FileLink, FilePicker, Header, day, fail, ok, sizeText, useLoad } from "./common";
@@ -78,10 +80,10 @@ function DocTable({ rows, canDelete, onDelete, forWho, showOwner, showStatus, ac
           {rows.map((x) => (
             <tr key={x.id} className="border-t border-ink-100 align-top dark:border-white/5">
               {showOwner && <td className="px-3 py-2.5 font-semibold">{x.owner}</td>}
-              {showOwner && <td className="px-3 py-2.5 text-xs text-ink-600 dark:text-ink-300">{x.department || "—"}</td>}
+              {showOwner && <td className="min-w-[190px] max-w-[240px] whitespace-normal px-3 py-2.5 text-xs leading-snug text-ink-600 dark:text-ink-300">{x.department || "—"}</td>}
               <td className="px-3 py-2.5">
                 <span className="flex items-center gap-2 font-semibold"><FileText size={15} className="shrink-0 text-ink-400" />{x.title}</span>
-                {x.description && <span className="mt-0.5 block max-w-[260px] text-xs text-ink-500">{x.description}</span>}
+                {x.description && <span className="mt-0.5 block min-w-[180px] max-w-[260px] whitespace-normal break-words text-xs leading-snug text-ink-500">{x.description}</span>}
               </td>
               <td className="px-3 py-2.5 text-ink-600 dark:text-ink-300">{x.categoryLabel}</td>
               <td className="px-3 py-2.5"><FileLink file={x.file} /><span className="text-[11px] text-ink-400">{sizeText(x.file.size)}</span></td>
@@ -90,7 +92,7 @@ function DocTable({ rows, canDelete, onDelete, forWho, showOwner, showStatus, ac
               {ack && <td className="px-3 py-2.5"><AckCell x={x} hr={hrAck} /></td>}
               {showReply && (
                 <td className="px-3 py-2.5 text-xs">
-                  {x.reply ? <><FileLink file={x.reply.file} />{x.reply.note && <span className="block max-w-[200px] text-ink-500">{x.reply.note}</span>}<span className="text-[11px] text-ink-400">{day(x.reply.at.slice(0, 10))}</span></>
+                  {x.reply ? <><FileLink file={x.reply.file} />{x.reply.note && <span className="block min-w-[140px] max-w-[200px] whitespace-normal break-words leading-snug text-ink-500">{x.reply.note}</span>}<span className="text-[11px] text-ink-400">{day(x.reply.at.slice(0, 10))}</span></>
                     : x.uploadedById !== x.userId ? <span className="text-ink-400">No reply yet</span> : <span className="text-ink-300">—</span>}
                 </td>
               )}
@@ -124,7 +126,20 @@ const verify = (x: Doc, good: boolean, done: () => void) => {
 
 export default function DocumentsPage() {
   const mine = useLoad<Page>(`${BASE}/documents`);
-  const [tab, setTab] = useState("company");
+  // ?tab=company|employee|mine (the bell's Open links here): opens that tab, and reloads even when the page is already open
+  const [params] = useSearchParams();
+  const loc = useLocation();
+  const [tab, setTab] = useState(params.get("tab") ?? "company");
+  const reload = mine.load;
+  const first = useRef(true);
+  useEffect(() => {
+    const want = params.get("tab");
+    if (want) setTab(want);
+    if (first.current) { first.current = false; return; }
+    reload();
+  }, [loc.key]); // eslint-disable-line react-hooks/exhaustive-deps
+  // acknowledged in the sign-in window: show it here at once
+  useEffect(() => { const on = () => reload(); window.addEventListener("doc-acknowledged", on); return () => window.removeEventListener("doc-acknowledged", on); }, [reload]);
   const d = mine.d;
   if (mine.loading && !d) return <div className="flex justify-center py-20"><Spinner /></div>;
   if (!d) return <Card className="p-10 text-center text-sm text-rose-600">{mine.error}</Card>;
@@ -134,7 +149,7 @@ export default function DocumentsPage() {
       <Header title="Document Centre" sub="Company policies and forms, the documents HR shares with each employee, and your own documents." />
       <Card className="p-0">
         <div className="px-5 pt-3">
-          <Tabs aria-label="Documents" selectedKey={tab} onSelectionChange={(k) => setTab(String(k))}>
+          <Tabs aria-label="Documents" selectedKey={tab === "employee" && !d.hr ? "mine" : tab} onSelectionChange={(k) => setTab(String(k))}>
             <Tab key="company" title={<span className="flex items-center gap-2"><Building2 size={15} />Company Documents</span>}>
               <div className="pb-6 pt-3"><Company d={d} onChanged={mine.load} /></div>
             </Tab>
@@ -171,9 +186,9 @@ function Company({ d, onChanged }: { d: Page; onChanged: () => void }) {
         </div>
         {d.hr && <Button color="primary" startContent={<Plus size={15} />} onPress={() => setAdd(true)}>Add company documents</Button>}
       </div>
-      {rows.length ? <DocTable ack hrAck={d.hr} rows={rows} canDelete={() => d.hr} onDelete={(x) => remove(x, onChanged)} forWho={d.hr ? d.employeeTypes : undefined} />
+      {rows.length ? <DocTable ack hrAck={d.hr} rows={rows} canDelete={() => d.hr} onDelete={(x) => remove(x, onChanged)} />
         : <Empty icon={Building2} title="No company documents yet" text={d.hr ? "Add the policies, handbook and holiday calendar." : "HR adds policies and the handbook here."} />}
-      {add && <AddCompanyDocs onClose={() => setAdd(false)} types={d.companyCategories} employeeTypes={d.employeeTypes} onDone={() => { setAdd(false); onChanged(); }} />}
+      {add && <AddCompanyDocs onClose={() => setAdd(false)} types={d.companyCategories} onDone={() => { setAdd(false); onChanged(); }} />}
     </div>
   );
 }
@@ -183,7 +198,7 @@ let rowKey = 1;
 const blankRow = (category: string): CompanyRow => ({ key: rowKey++, title: "", category, file: null, ack: false, instruction: "", types: [] });
 
 /** One or several company documents in one go: Name, Type, File, Acknowledgement + instructions, who sees it */
-function AddCompanyDocs({ onClose, types, employeeTypes, onDone }: { onClose: () => void; types: string[]; employeeTypes: Cat[]; onDone: () => void }) {
+function AddCompanyDocs({ onClose, types, onDone }: { onClose: () => void; types: string[]; onDone: () => void }) {
   const [rows, setRows] = useState<CompanyRow[]>([blankRow(types[0] ?? "")]);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
@@ -202,7 +217,7 @@ function AddCompanyDocs({ onClose, types, employeeTypes, onDone }: { onClose: ()
       for (const x of rows) {
         await axios.post(`${BASE}/documents`, {
           scope: "COMPANY", userId: null, category: x.category, title: x.title.trim(), fileId: x.file!.id,
-          ackRequired: x.ack, instruction: x.ack ? x.instruction.trim() : "", employeeTypes: x.types,
+          ackRequired: x.ack, instruction: x.ack ? x.instruction.trim() : "",
         });
         done++;
       }
@@ -238,10 +253,6 @@ function AddCompanyDocs({ onClose, types, employeeTypes, onDone }: { onClose: ()
               </label>
               {x.ack && <Textarea label="Instructions for Employees *" size="sm" minRows={3} maxLength={1000} value={x.instruction} onValueChange={(v) => set(x.key, { instruction: v })}
                 placeholder="Write instructions: what they must read and agree to. Employees see this and cannot use the application until they acknowledge." />}
-              <Select label="Employee type" size="sm" selectionMode="multiple" selectedKeys={new Set(x.types)} onSelectionChange={(k) => set(x.key, { types: [...k].map(String) })}
-                description={x.types.length ? "Only these employee types see it." : "Empty means everyone sees it."} placeholder="Everyone">
-                {employeeTypes.map((t) => <SelectItem key={t.key}>{t.label}</SelectItem>)}
-              </Select>
             </div>
           ))}
           <button type="button" onClick={() => setRows((r) => [...r, blankRow(types[0] ?? "")])} className="self-end text-sm font-semibold text-brand-600 hover:underline">+ Add another company document</button>
@@ -436,10 +447,10 @@ function RequestTable({ rows, onCancel, onUpload }: { rows: Req[]; onCancel?: (x
           {rows.map((x) => (
             <tr key={x.id} className="border-t border-ink-100 align-top dark:border-white/5">
               {hrView && <td className="px-3 py-2.5 font-semibold">{x.employee}</td>}
-              {hrView && <td className="px-3 py-2.5 text-xs text-ink-600 dark:text-ink-300">{x.department || "—"}</td>}
+              {hrView && <td className="min-w-[190px] max-w-[240px] whitespace-normal px-3 py-2.5 text-xs leading-snug text-ink-600 dark:text-ink-300">{x.department || "—"}</td>}
               <td className="px-3 py-2.5 font-semibold">{x.title}</td>
               <td className="px-3 py-2.5 text-ink-600 dark:text-ink-300">{x.categoryLabel}</td>
-              <td className="max-w-[240px] px-3 py-2.5 text-xs text-ink-500">{x.note || "—"}</td>
+              <td className="min-w-[200px] max-w-[280px] whitespace-normal break-words px-3 py-2.5 text-xs leading-snug text-ink-500">{x.note || "—"}</td>
               <td className="px-3 py-2.5 text-xs text-ink-500">{x.requestedBy} · {day(x.requestedAt.slice(0, 10))}</td>
               <td className="px-3 py-2.5 text-xs">{x.dueDate ? day(x.dueDate) : "—"}</td>
               <td className="px-3 py-2.5"><ReqPill x={x} /></td>
@@ -579,7 +590,6 @@ function EmployeeDocForm({ hr, categories, onCats, onClose, onSaved, selfId, req
 /** HR's list of document categories: add one, remove one, and choose which ones employees may upload themselves */
 function CategoryManager({ categories, onChange, onClose }: { categories: Cat[]; onChange: (c: Cat[]) => void; onClose: () => void }) {
   const [name, setName] = useState("");
-  const [self, setSelf] = useState(false);
   const [busy, setBusy] = useState(false);
   const run = (req: Promise<{ data: unknown }>) => {
     setBusy(true);
@@ -590,24 +600,22 @@ function CategoryManager({ categories, onChange, onClose }: { categories: Cat[];
       <ModalContent>
         <ModalHeader>Document categories</ModalHeader>
         <ModalBody>
-          <p className="text-sm text-ink-500">These are the types of document. Tick "Employees can upload" for the ones an employee may upload themselves (the joining documents are here too).</p>
+          <p className="text-sm text-ink-500">These are the types of document you send employees and ask them for (the joining documents are here too).</p>
           <div className="max-h-80 overflow-y-auto border border-ink-200 dark:border-white/10">
             <table className="w-full text-sm">
-              <thead className="sticky top-0 bg-ink-50 text-left text-xs text-ink-500 dark:bg-ink-800"><tr><th className="px-3 py-2 font-semibold">Description</th><th className="px-3 py-2 font-semibold">Code</th><th className="px-3 py-2 font-semibold">Employees can upload</th><th /></tr></thead>
+              <thead className="sticky top-0 bg-ink-50 text-left text-xs text-ink-500 dark:bg-ink-800"><tr><th className="px-3 py-2 font-semibold">Description</th><th className="px-3 py-2 font-semibold">Code</th><th /></tr></thead>
               <tbody>
                 {categories.map((c) => (
                   <tr key={c.key} className="border-t border-ink-100 dark:border-white/5">
                     <td className="px-3 py-2">{c.label}</td><td className="px-3 py-2 text-xs text-ink-500">{c.key}</td>
-                    <td className="px-3 py-2"><input type="checkbox" aria-label={`Employees can upload ${c.label}`} className="h-4 w-4 accent-[#ff6a1f]" checked={!!c.employeeUpload} disabled={busy} onChange={(e) => run(axios.patch(`${BASE}/documents/categories/${encodeURIComponent(c.key)}`, { employeeUpload: e.target.checked }))} /></td>
                     <td className="px-2 text-right">{c.key !== "OTHER" && <Button isIconOnly size="sm" variant="light" aria-label={`Remove ${c.label}`} isDisabled={busy} onPress={() => run(axios.delete(`${BASE}/documents/categories/${encodeURIComponent(c.key)}`))}><Trash2 size={14} /></Button>}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-          <form className="flex flex-wrap items-end gap-3" onSubmit={(e) => { e.preventDefault(); if (name.trim().length >= 2) { run(axios.post(`${BASE}/documents/categories`, { description: name.trim(), employeeUpload: self })); setName(""); } }}>
+          <form className="flex flex-wrap items-end gap-3" onSubmit={(e) => { e.preventDefault(); if (name.trim().length >= 2) { run(axios.post(`${BASE}/documents/categories`, { description: name.trim() })); setName(""); } }}>
             <Input label="New category" size="sm" className="min-w-[200px] flex-1" value={name} onValueChange={setName} placeholder="e.g. Tax Declaration" />
-            <label className="mb-2 flex cursor-pointer items-center gap-2 text-sm"><input type="checkbox" className="h-4 w-4 accent-[#ff6a1f]" checked={self} onChange={(e) => setSelf(e.target.checked)} />Employees can upload</label>
             <Button type="submit" color="primary" isDisabled={busy || name.trim().length < 2} startContent={<Plus size={14} />}>Add</Button>
           </form>
         </ModalBody>
@@ -649,7 +657,6 @@ function ReplyForm({ doc, onClose, onSaved }: { doc: Doc; onClose: () => void; o
 // ── My Documents ────────────────────────────────────────────────────────────────────────────────
 
 function Mine({ d, onChanged, onCats }: { d: Page; onChanged: () => void; onCats: (c: Cat[]) => void }) {
-  const [add, setAdd] = useState(false);
   const [answer, setAnswer] = useState<Req | null>(null);
   const [reply, setReply] = useState<Doc | null>(null);
   const me = d.person.userId;
@@ -657,7 +664,6 @@ function Mine({ d, onChanged, onCats }: { d: Page; onChanged: () => void; onCats
   const mine = d.documents.filter((x) => x.uploadedById === me);
   const open = d.requests.filter((x) => x.status === "OPEN").length;
   const pending = fromHr.filter((x) => x.ackRequired && x.published && !x.acknowledgedAt).length;
-  const mineCats = d.categories.filter((c) => c.employeeUpload);
   return (
     <div className="flex flex-col gap-6">
       <div>
@@ -675,14 +681,11 @@ function Mine({ d, onChanged, onCats }: { d: Page; onChanged: () => void; onCats
           : <Empty icon={Users} title="Nothing from HR yet" text="Documents HR sends you appear here." />}
       </div>
       <div>
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-          <p className="text-base font-bold">My uploads <span className="font-normal text-ink-500">({mine.length})</span></p>
-          <Button variant="bordered" startContent={<Upload size={15} />} onPress={() => setAdd(true)}>Upload my document</Button>
-        </div>
+        <p className="mb-1 text-base font-bold">My uploads <span className="font-normal text-ink-500">({mine.length})</span></p>
+        <p className="mb-3 text-sm text-ink-500">What you uploaded for HR's requests, and whether HR verified it. If HR sends one back, the request opens again above.</p>
         {mine.length ? <DocTable showStatus rows={mine} canDelete={(x) => x.status !== "VERIFIED"} onDelete={(x) => remove(x, onChanged)} />
-          : <Empty icon={FolderOpen} title="You have not uploaded anything" text="Upload your joining documents and others HR has opened for you." />}
+          : <Empty icon={FolderOpen} title="You have not uploaded anything" text="When HR asks you for a document, upload it with Upload under Requested from you." />}
       </div>
-      {add && <EmployeeDocForm categories={mineCats} onCats={onCats} selfId={me} onClose={() => setAdd(false)} onSaved={onChanged} />}
       {answer && <EmployeeDocForm categories={d.categories} onCats={onCats} selfId={me} request={answer} onClose={() => setAnswer(null)} onSaved={onChanged} />}
       {reply && <ReplyForm doc={reply} onClose={() => setReply(null)} onSaved={onChanged} />}
     </div>

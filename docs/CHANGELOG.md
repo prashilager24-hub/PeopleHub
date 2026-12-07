@@ -135,6 +135,37 @@ Restart both. Then, only if needed, restore the backup from step 1. HRMS has an 
 
 ---
 
+## 2026-12-07 — Idea Box: new motivating content on My Ideas  (commits: not yet)
+Summary: My Ideas reads like an innovation and recognition programme rather than a feedback form.
+### Frontend
+- `views/ideabox/MyIdeas.tsx`: heading "Big ideas start with you. Make an impact!" with the new intro and "Your ideas. Our growth. Shared success."; counter "You've shared N great ideas!" ("Share your first idea!" at 0); "Ideas that make a difference" (6 points) and "Let's keep ideas business-focused" (4 points + "Have a personal concern? ..."); form heading "Your idea can make a difference", quota "N of 5 ideas remaining this month", example idea (Automate Monthly Reporting) as the placeholder, attachment hint, and a "Great ideas deserve recognition!" card under the form (Kudos points; small ideas count too). "dropped" wording changed to "shared".
+- `views/ideabox/SubmitButton.tsx`: "Submit my idea", kept on one line.
+- Responsive layout (same design as before: the Idea Box in the centre of the dark panel, recognition card under the form): smaller heading and text on laptop screens, the box sized to the free space, both columns end level, phones stack with no sideways scroll. Checked at 1350×650, 1350×1000, 1920×950 and 400 px wide.
+### Backend
+none
+### Database
+none
+
+## 2026-12-07 — Notifications: Open goes to the right tab, correct times, HR My Space card  (commits: not yet)
+Summary: Open on a Document Centre notification now lands on the right tab; new notifications no longer show "in about 5 hours"; HR sees their notifications on My Space.
+### Frontend
+- `components/notifications/NotificationsPanel.tsx` (new): HR's notifications as a small moving list in the lower half of the HR Activity card on My Space (`peoplehub/views/home/MySpace.tsx`), shown to people with update access to Document Centre or Leave (the HR view). Each row is a dot, the title and the time; it moves up like the HR Activity list, pauses on hover, stands still for 3 or fewer; a click opens the page and marks it read. HR Activity keeps the top half.
+- `views/hrms/Documents.tsx`: reads `?tab=company|employee|mine` and reloads when a notification link is opened while already on the page.
+### Backend
+- `modules/hrms/documents.service.ts`: Document Centre notifications link to `/hub/hrms/documents?tab=mine` (employee) or `?tab=employee` (HR: upload for a request, reply, acknowledgement).
+- `hrms.common.ts`, `ideabox.service.ts`, `variablePay.service.ts`: the notification time is written from the app (`new Date()`) instead of the database `NOW()`; the DB clock is IST while the app pool reads UTC, so times showed 5½ h ahead.
+### Database
+none. Locally, 2 old Document Centre notifications were relinked and 2 notifications dated in the future were moved back 5½ h. Older notifications that already look past still carry the 5½ h shift.
+
+## 2026-12-07 — Document Centre: uploads only on HR requests, Admin reads only, walkthrough fixes  (commits: not yet)
+Summary: employees upload a document only when HR asks for it; company documents are for everyone; the Admin user type reads only; fixes found in the full walkthrough.
+### Frontend
+- `views/hrms/Documents.tsx`: My Documents has no "Upload my document" any more; the employee uploads with Upload on a request under "Requested from you". Category list no longer has "Employees can upload". Add company documents has no Employee type choice and the table no "For" column. Long text in the document tables wraps inside its column (request Note such as "Sent back: …", document description, reply note, Department) instead of running over the next column. My Documents refreshes as soon as a document is acknowledged in the sign-in window (event `doc-acknowledged` from `components/layout/DocAckGate.tsx`), so it no longer says Pending.
+### Backend
+- `modules/hrms/documents.service.ts`: an employee's own upload without a request is refused (403). HR "Send back" on an upload made for a request opens the request again with "Sent back: reason" and tells the employee (bell + email); removing such an upload also reopens it. Cancelling a request tells the employee ("No longer needed") and the employee still sees it as Cancelled. Company documents ignore employee types. In the Document Centre the Admin user type is no longer HR (only HR and the Super Admin add company documents, see everyone's documents, request and verify). Department column shows "department · sub department".
+### Database
+none
+
 ## 2026-12-07 — Employee picker layout, document filters, Switch User shows names only  (commits: not yet)
 Summary: the "choose employees" block in Document Centre forms now has three matching fields, and Switch User lists people by name only.
 ### Frontend

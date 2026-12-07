@@ -44,6 +44,8 @@ export default function DocAckGate() {
     try {
       await axios.post(`${BASE}/documents/${doc.id}/acknowledge`);
       setList((l) => l.slice(1));
+      // pages that show the acknowledgement (Document Centre) refresh themselves
+      window.dispatchEvent(new CustomEvent("doc-acknowledged", { detail: doc.id }));
     } catch (e: any) { setErr(e?.response?.data?.message ?? "Could not save your acknowledgement. Try again."); }
     finally { setBusy(false); }
   };

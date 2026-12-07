@@ -101,8 +101,8 @@ export async function notify(users: (number | null | undefined)[], title: string
   const ids = [...new Set(users.filter((u): u is number => !!u && u !== actor))];
   if (!ids.length) return;
   await pool.execute(
-    "INSERT INTO Notification (Title, Body, Level, LinkUrl, Audience, ExpiresAt, IsActive, CreatedBy, CreatedAt, Source, DeliveredAt) VALUES (?, ?, ?, ?, ?, ?, 1, ?, NOW(), 'HRMS', NOW())",
-    [title.slice(0, 200), body.slice(0, 1000), level, link, JSON.stringify({ all: false, departments: [], roles: [], users: ids }), new Date(Date.now() + 30 * 86_400_000), actor ?? 1]);
+    "INSERT INTO Notification (Title, Body, Level, LinkUrl, Audience, ExpiresAt, IsActive, CreatedBy, CreatedAt, Source, DeliveredAt) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, 'HRMS', ?)",
+    [title.slice(0, 200), body.slice(0, 1000), level, link, JSON.stringify({ all: false, departments: [], roles: [], users: ids }), new Date(Date.now() + 30 * 86_400_000), actor ?? 1, new Date(), new Date()]);
 }
 
 export const json = <T>(v: unknown, fallback: T): T => { try { return v == null ? fallback : (typeof v === 'string' ? JSON.parse(v) : v) as T; } catch { return fallback; } };

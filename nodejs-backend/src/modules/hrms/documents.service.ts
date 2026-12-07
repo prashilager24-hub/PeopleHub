@@ -13,6 +13,12 @@ import { sendMail } from '../../utils/mailer';
 import { logger } from '../../config/logger';
 
 const MOD = 'hub_hrms_documents';
+/** HR in the Document Centre: HR (update access) and the Super Admin. The Admin user type only reads, like any employee. */
+async function docHr(v: Viewer, module = MOD) {
+  const [[t]] = await pool.execute<Row[]>('SELECT r.UserType FROM Users u LEFT JOIN AMRole r ON r.RoleID = u.RoleID WHERE u.UserID = ?', [v.id]);
+  if (t?.['UserType'] === 'ADMIN') return false;
+  return isHr(v, module);
+}
 export const MAX_BYTES = 5 * 1024 * 1024;
 const TYPES: Record<string, string> = {
   pdf: 'application/pdf', doc: 'application/msword', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
@@ -70,7 +76,7 @@ export async function readFile(v: Viewer, id: number) {
     if (e && (Number(e['UserID']) === v.id || Number(e['ApproverID']) === v.id)) ok = true;
     if (e && !ok) ok = await isHr(v, 'hub_hrms_exit');
   }
-  if (!ok) ok = (await isHr(v, MOD)) || (await isHr(v, 'hub_hrms_onboarding'));
+  if (!ok) ok = (await docHr(v)) || (await docHr(v, 'hub_hrms_onboarding'));
   if (!ok) throw AppError.forbidden('You cannot open this file');
   return { name: String(f['FileName']), mime: String(f['MimeType']), content: f['Content'] as Buffer };
 }
@@ -81,7 +87,7 @@ async function map(rows: Row[], ackUser?: number) {
   const [cats] = await pool.query<Row[]>('SELECT Code, Description FROM HrmsDocCategory');
   const catLabel = new Map(cats.map((c) => [String(c['Code']), String(c['Description'])]));
   const owners = [...new Set(rows.map((r) => r['UserID']).filter(Boolean))];
-  const [deps] = owners.length ? await pool.query<Row[]>("SELECT du.UserID, GROUP_CONCAT(d.DepartmentName ORDER BY d.DepartmentName SEPARATOR ', ') AS Dept FROM DepartmentUser du JOIN Department d ON d.DepartmentID = du.DepartmentID WHERE du.UserID IN (?) GROUP BY du.UserID", [owners]) : [[] as Row[]];
+  const [deps] = owners.length ? await pool.query<Row[]>("SELECT du.UserID, GROUP_CONCAT(CONCAT_WS(' · ', pd.PrimaryDepartmentName, d.DepartmentName) ORDER BY d.DepartmentName SEPARATOR ', ') AS Dept FROM DepartmentUser du JOIN Department d ON d.DepartmentID = du.DepartmentID LEFT JOIN PrimaryDepartment pd ON pd.PrimaryDepartmentId = d.PrimaryDepartmentId WHERE du.UserID IN (?) GROUP BY du.UserID", [owners]) : [[] as Row[]];
   const deptOfUser = new Map(deps.map((x) => [Number(x['UserID']), String(x['Dept'] ?? '')]));
   const [replies] = rows.length ? await pool.query<Row[]>('SELECT DocumentID, FileID, Note, RepliedAt FROM HrmsDocumentReply WHERE DocumentID IN (?)', [rows.map((r) => r['DocumentID'])]) : [[] as Row[]];
   const replyOf = new Map(replies.map((x) => [Number(x['DocumentID']), x]));
@@ -123,7 +129,7 @@ export async function ofPerson(userId: number, withDrafts = false) {
 
 /** The Document Centre page */
 export async function page(v: Viewer, userId: number | null) {
-  const hr = await isHr(v, MOD);
+  const hr = await docHr(v);
   const target = userId && userId !== v.id ? userId : v.id;
   if (target !== v.id && !hr) throw AppError.forbidden('You can see only your own documents');
   return {
@@ -134,10 +140,12 @@ export async function page(v: Viewer, userId: number | null) {
 
 export interface AddInput { requestId?: number; scope: 'COMPANY' | 'EMPLOYEE'; userId: number | null; category: string; title: string; description?: string; publish?: boolean; fileId: number; ackRequired?: boolean; instruction?: string; employeeTypes?: string[] }
 export async function add(v: Viewer, input: AddInput) {
-  const hr = await isHr(v, MOD) || await isHr(v, 'hub_hrms_onboarding');
+  const hr = await docHr(v) || await docHr(v, 'hub_hrms_onboarding');
   if (input.scope === 'COMPANY' && !hr) throw AppError.forbidden('Only HR adds company documents');
   const userId = input.scope === 'EMPLOYEE' ? (input.userId ?? v.id) : null;
   if (userId && userId !== v.id && !hr) throw AppError.forbidden('You can add only your own documents');
+  // an employee uploads only what HR asked for: through the request, never on their own
+  if (userId === v.id && !hr && !input.requestId) throw AppError.forbidden('Upload a document when HR asks for it: use Upload on the request in My Documents');
   const [[f]] = await pool.execute<Row[]>('SELECT UploadedBy, FileName FROM HrmsFile WHERE FileID = ?', [input.fileId]);
   if (!f || Number(f['UploadedBy']) !== v.id) throw AppError.badRequest('Upload the file first');
   // answering an HR request: the request decides the category
@@ -156,11 +164,11 @@ export async function add(v: Viewer, input: AddInput) {
     if (input.scope === 'COMPANY' && !DOC_EXTS.includes(ext)) throw AppError.badRequest('The document must be a PDF or Word file (pdf, doc, docx)');
   }
   if (input.scope === 'EMPLOYEE') {
-    const mineOnly = userId === v.id && !request;
-    if (!(await categoryOk(input.category, mineOnly))) throw AppError.badRequest(mineOnly ? 'HR has not opened this category for your uploads. Pick one from the list.' : 'Pick a category from the list');
+    if (!(await categoryOk(input.category))) throw AppError.badRequest('Pick a category from the list');
   }
   if (input.scope === 'COMPANY' && !COMPANY_CATEGORIES.includes(input.category)) throw AppError.badRequest(`Pick a type: ${COMPANY_CATEGORIES.join(', ')}`);
-  const types = [...new Set((input.employeeTypes ?? []).filter((t) => t in EMPLOYEE_TYPES))];
+  // company documents are for everyone (no employee-type choice any more)
+  const types: string[] = [];
   const ack = !!input.ackRequired && (input.scope === 'COMPANY' || userId !== v.id);
   const instruction = (input.instruction ?? '').trim().slice(0, 1000) || null;
   if (ack && !instruction) throw AppError.badRequest('Write the instructions for employees: what they should read and agree to');
@@ -182,14 +190,14 @@ export async function add(v: Viewer, input: AddInput) {
   if (request) {
     await pool.execute("UPDATE HrmsDocRequest SET Status = 'FULFILLED', DocumentID = ?, FulfilledAt = NOW() WHERE RequestID = ?", [r.insertId, request['RequestID']]);
     const [[u]] = await pool.execute<Row[]>('SELECT UserName FROM Users WHERE UserID = ?', [v.id]);
-    await tell([Number(request['RequestedBy'])], `${u?.['UserName'] ?? 'An employee'} uploaded: ${request['Title']}`, `${u?.['UserName'] ?? 'The employee'} uploaded the document you asked for (${request['Title']}). Please verify it.`, v.id, 'success');
+    await tell([Number(request['RequestedBy'])], `${u?.['UserName'] ?? 'An employee'} uploaded: ${request['Title']}`, `${u?.['UserName'] ?? 'The employee'} uploaded the document you asked for (${request['Title']}). Please verify it.`, v.id, 'success', FOR_HR);
   }
   return { id: r.insertId, published: live };
 }
 
 /** HR publishes a document to the employee: it joins their My Documents, and they are told (and must acknowledge it when it asks) */
 export async function publish(v: Viewer, id: number) {
-  if (!(await isHr(v, MOD)) && !(await isHr(v, 'hub_hrms_onboarding'))) throw AppError.forbidden('Only HR publishes documents');
+  if (!(await docHr(v)) && !(await docHr(v, 'hub_hrms_onboarding'))) throw AppError.forbidden('Only HR publishes documents');
   const [[d]] = await pool.execute<Row[]>("SELECT UserID, Title, AckRequired, IsPublished FROM HrmsDocument WHERE DocumentID = ? AND Scope = 'EMPLOYEE' AND IsDeleted = 0", [id]);
   if (!d) throw AppError.notFound('Document not found');
   if (Number(d['IsPublished']) === 1) throw AppError.badRequest('This document is already published');
@@ -205,10 +213,13 @@ async function announce(userIds: number[], title: string, ack: boolean, actor: n
   await tell(userIds, head, body, actor, ack ? 'warning' : 'info');
 }
 /** A bell notification and one email per person */
-async function tell(userIds: number[], head: string, body: string, actor: number, level: 'info' | 'success' | 'warning') {
-  await notify(userIds, head, body, '/hub/hrms/documents', actor, level);
+const FOR_EMPLOYEE = '/hub/hrms/documents?tab=mine';
+const FOR_HR = '/hub/hrms/documents?tab=employee';
+/** bell + email; the link opens the right tab (My Documents for the employee, Employee Documents for HR) */
+async function tell(userIds: number[], head: string, body: string, actor: number, level: 'info' | 'success' | 'warning', link = FOR_EMPLOYEE) {
+  await notify(userIds, head, body, link, actor, level);
   const [people] = await pool.query<Row[]>("SELECT UserEmail FROM Users WHERE UserID IN (?) AND UserID <> ? AND UserEmail IS NOT NULL AND UserEmail <> ''", [userIds, actor]);
-  const html = emailHtml(head, body, '/hub/hrms/documents');
+  const html = emailHtml(head, body, link);
   for (const p of people) {
     try { await sendMail({ to: [String(p['UserEmail'])], subject: head, html }); }
     catch (err) { logger.error({ err, to: p['UserEmail'] }, 'Document email failed'); }
@@ -227,12 +238,12 @@ async function categoryOk(code: string, mineOnly = false) {
 }
 /** HR decides whether employees may upload a category themselves */
 export async function setCategoryUpload(v: Viewer, code: string, on: boolean) {
-  if (!(await isHr(v, MOD))) throw AppError.forbidden('Only HR manages the categories');
+  if (!(await docHr(v))) throw AppError.forbidden('Only HR manages the categories');
   await pool.query('UPDATE HrmsDocCategory SET EmployeeUpload = ? WHERE Code = ?', [on ? 1 : 0, code]);
   return categories();
 }
 export async function addCategory(v: Viewer, description: string, employeeUpload = false) {
-  if (!(await isHr(v, MOD))) throw AppError.forbidden('Only HR manages the categories');
+  if (!(await docHr(v))) throw AppError.forbidden('Only HR manages the categories');
   const label = description.replace(/\s+/g, ' ').trim();
   if (label.length < 2) throw AppError.badRequest('Name the category');
   const code = label.toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 40);
@@ -245,14 +256,14 @@ export async function addCategory(v: Viewer, description: string, employeeUpload
 }
 /** A removed category leaves the list; documents already filed under it keep their name */
 export async function removeCategory(v: Viewer, code: string) {
-  if (!(await isHr(v, MOD))) throw AppError.forbidden('Only HR manages the categories');
+  if (!(await docHr(v))) throw AppError.forbidden('Only HR manages the categories');
   await pool.query('UPDATE HrmsDocCategory SET IsActive = 0 WHERE Code = ? AND Code <> ?', [code, 'OTHER']);
   return categories();
 }
 
 /** HR uploads one document for many people at once (each gets their own copy; unpublished ones stay with HR and the Super Admin) */
 export async function addMany(v: Viewer, input: Omit<AddInput, 'scope' | 'userId'> & { userIds: number[] }) {
-  if (!(await isHr(v, MOD)) && !(await isHr(v, 'hub_hrms_onboarding'))) throw AppError.forbidden('Only HR uploads documents for employees');
+  if (!(await docHr(v)) && !(await docHr(v, 'hub_hrms_onboarding'))) throw AppError.forbidden('Only HR uploads documents for employees');
   const ids = [...new Set(input.userIds)];
   if (!ids.length) throw AppError.badRequest('Choose at least one employee');
   if (ids.length > 2000) throw AppError.badRequest('Choose up to 2000 employees at a time');
@@ -264,7 +275,7 @@ export async function addMany(v: Viewer, input: Omit<AddInput, 'scope' | 'userId
 
 /** Employee Documents (HR): every employee's documents, uploaded by them or by HR */
 export async function allEmployeeDocs(v: Viewer) {
-  if (!(await isHr(v, MOD))) throw AppError.forbidden('Only HR can see every employee\'s documents');
+  if (!(await docHr(v))) throw AppError.forbidden('Only HR can see every employee\'s documents');
   const [rows] = await pool.query<Row[]>("SELECT * FROM HrmsDocument WHERE Scope = 'EMPLOYEE' AND IsDeleted = 0 ORDER BY UploadedAt DESC, DocumentID DESC LIMIT 5000");
   return map(rows);
 }
@@ -276,7 +287,7 @@ async function reqRows(where: string, params: unknown[]) {
   const [cats] = await pool.query<Row[]>('SELECT Code, Description FROM HrmsDocCategory');
   const cl = new Map(cats.map((c) => [String(c['Code']), String(c['Description'])]));
   const users = [...new Set(rows.map((x) => x['UserID']))];
-  const [deps] = users.length ? await pool.query<Row[]>("SELECT du.UserID, GROUP_CONCAT(d.DepartmentName ORDER BY d.DepartmentName SEPARATOR ', ') AS Dept FROM DepartmentUser du JOIN Department d ON d.DepartmentID = du.DepartmentID WHERE du.UserID IN (?) GROUP BY du.UserID", [users]) : [[] as Row[]];
+  const [deps] = users.length ? await pool.query<Row[]>("SELECT du.UserID, GROUP_CONCAT(CONCAT_WS(' · ', pd.PrimaryDepartmentName, d.DepartmentName) ORDER BY d.DepartmentName SEPARATOR ', ') AS Dept FROM DepartmentUser du JOIN Department d ON d.DepartmentID = du.DepartmentID LEFT JOIN PrimaryDepartment pd ON pd.PrimaryDepartmentId = d.PrimaryDepartmentId WHERE du.UserID IN (?) GROUP BY du.UserID", [users]) : [[] as Row[]];
   const dm = new Map(deps.map((x) => [Number(x['UserID']), String(x['Dept'] ?? '')]));
   const today = new Date().toISOString().slice(0, 10);
   return rows.map((x) => {
@@ -291,14 +302,14 @@ async function reqRows(where: string, params: unknown[]) {
   });
 }
 /** My requests (open ones first) */
-export const requestsOf = (userId: number) => reqRows("UserID = ? AND Status <> 'CANCELLED'", [userId]);
+export const requestsOf = (userId: number) => reqRows('UserID = ?', [userId]);
 /** HR: every request, to track who has uploaded */
 export async function allRequests(v: Viewer) {
-  if (!(await isHr(v, MOD))) throw AppError.forbidden('Only HR can see the requests');
+  if (!(await docHr(v))) throw AppError.forbidden('Only HR can see the requests');
   return reqRows('1 = 1', []);
 }
 export async function requestDocs(v: Viewer, input: { userIds: number[]; category: string; title?: string; note?: string; dueDate?: string | null }) {
-  if (!(await isHr(v, MOD)) && !(await isHr(v, 'hub_hrms_onboarding'))) throw AppError.forbidden('Only HR requests documents');
+  if (!(await docHr(v)) && !(await docHr(v, 'hub_hrms_onboarding'))) throw AppError.forbidden('Only HR requests documents');
   const ids = [...new Set(input.userIds)];
   if (!ids.length) throw AppError.badRequest('Choose at least one employee');
   if (ids.length > 2000) throw AppError.badRequest('Choose up to 2000 employees at a time');
@@ -319,8 +330,12 @@ export async function requestDocs(v: Viewer, input: { userIds: number[]; categor
   return { count: ids.length };
 }
 export async function cancelRequest(v: Viewer, id: number) {
-  if (!(await isHr(v, MOD))) throw AppError.forbidden('Only HR cancels a request');
+  if (!(await docHr(v))) throw AppError.forbidden('Only HR cancels a request');
+  const [[r]] = await pool.execute<Row[]>("SELECT UserID, Title FROM HrmsDocRequest WHERE RequestID = ? AND Status = 'OPEN'", [id]);
+  if (!r) throw AppError.notFound('This request is no longer open');
   await pool.query("UPDATE HrmsDocRequest SET Status = 'CANCELLED' WHERE RequestID = ? AND Status = 'OPEN'", [id]);
+  // the employee is told it is not needed any more (bell + email)
+  await tell([Number(r['UserID'])], `No longer needed: ${r['Title']}`, 'HR cancelled this request. You do not need to upload it.', v.id, 'info');
 }
 
 /** An employee replies to a document HR sent them (for example the signed copy); HR is told */
@@ -331,12 +346,12 @@ export async function replyTo(v: Viewer, id: number, fileId: number, note: strin
   if (!f || Number(f['UploadedBy']) !== v.id) throw AppError.badRequest('Upload the file first');
   await pool.execute('REPLACE INTO HrmsDocumentReply (DocumentID, UserID, FileID, Note) VALUES (?, ?, ?, ?)', [id, v.id, fileId, note.trim().slice(0, 500) || null]);
   const [[u]] = await pool.execute<Row[]>('SELECT UserName FROM Users WHERE UserID = ?', [v.id]);
-  await tell([Number(d['UploadedBy'])], `${u?.['UserName'] ?? 'An employee'} replied: ${d['Title']}`, `${u?.['UserName'] ?? 'The employee'} attached a file in reply to ${d['Title']}.`, v.id, 'info');
+  await tell([Number(d['UploadedBy'])], `${u?.['UserName'] ?? 'An employee'} replied: ${d['Title']}`, `${u?.['UserName'] ?? 'The employee'} attached a file in reply to ${d['Title']}.`, v.id, 'info', FOR_HR);
 }
 
 /** Who HR can send to: departments with their sub departments and the people in each */
 export async function audience(v: Viewer) {
-  if (!(await isHr(v, MOD))) throw AppError.forbidden('Only HR can choose employees');
+  if (!(await docHr(v))) throw AppError.forbidden('Only HR can choose employees');
   const [deps] = await pool.query<Row[]>('SELECT PrimaryDepartmentId, PrimaryDepartmentName FROM PrimaryDepartment WHERE IsActive = 1 ORDER BY PrimaryDepartmentName');
   const [subs] = await pool.query<Row[]>('SELECT DepartmentID, DepartmentName, PrimaryDepartmentId FROM Department WHERE IsDepartmentArchived = 0 ORDER BY DepartmentName');
   const [people] = await pool.query<Row[]>(
@@ -371,25 +386,32 @@ export async function acknowledge(v: Viewer, id: number) {
   await pool.execute('INSERT IGNORE INTO HrmsDocumentAck (DocumentID, UserID) VALUES (?, ?)', [id, v.id]);
   const [[u]] = await pool.execute<Row[]>('SELECT UserName FROM Users WHERE UserID = ?', [v.id]);
   // HR is told for a document sent to one person; a company document has its own count in the table
-  if (d['Scope'] === 'EMPLOYEE') await notify([Number(d['UploadedBy'])], `${u?.['UserName'] ?? 'An employee'} acknowledged a document`, `${d['Title']} was acknowledged.`, '/hub/hrms/documents', v.id, 'success');
+  if (d['Scope'] === 'EMPLOYEE') await notify([Number(d['UploadedBy'])], `${u?.['UserName'] ?? 'An employee'} acknowledged a document`, `${d['Title']} was acknowledged.`, FOR_HR, v.id, 'success');
 }
 
 export async function verify(v: Viewer, id: number, ok: boolean, remarks: string) {
-  if (!(await isHr(v, MOD)) && !(await isHr(v, 'hub_hrms_onboarding'))) throw AppError.forbidden('Only HR verifies documents');
+  if (!(await docHr(v)) && !(await docHr(v, 'hub_hrms_onboarding'))) throw AppError.forbidden('Only HR verifies documents');
   if (!ok && !remarks.trim()) throw AppError.badRequest('Say what is wrong so they can upload it again');
   const [[d]] = await pool.execute<Row[]>("SELECT UserID, Title FROM HrmsDocument WHERE DocumentID = ? AND Scope = 'EMPLOYEE'", [id]);
   if (!d) throw AppError.notFound('Document not found');
   await pool.execute('UPDATE HrmsDocument SET Status = ?, Remarks = ?, VerifiedBy = ?, VerifiedAt = NOW() WHERE DocumentID = ?', [ok ? 'VERIFIED' : 'REJECTED', remarks.trim() || null, v.id, id]);
-  if (!ok) await notify([d['UserID']], `Please upload ${d['Title']} again`, remarks.trim().slice(0, 200), '/hub/hrms/documents', v.id, 'warning');
+  if (!ok) {
+    // it came for a request: the request opens again, with HR's reason, so the employee can upload it again
+    await pool.execute("UPDATE HrmsDocRequest SET Status = 'OPEN', DocumentID = NULL, FulfilledAt = NULL, Note = ? WHERE DocumentID = ?", [`Sent back: ${remarks.trim()}`.slice(0, 1000), id]);
+    await tell([Number(d['UserID'])], `Please upload ${d['Title']} again`, `${remarks.trim().slice(0, 300)}
+Upload it again on the request in My Documents.`, v.id, 'warning');
+  }
 }
 
 export async function remove(v: Viewer, id: number) {
   const [[d]] = await pool.execute<Row[]>('SELECT Scope, UserID, UploadedBy, Status FROM HrmsDocument WHERE DocumentID = ? AND IsDeleted = 0', [id]);
   if (!d) throw AppError.notFound('Document not found');
-  const hr = await isHr(v, MOD);
+  const hr = await docHr(v);
   const own = d['Scope'] === 'EMPLOYEE' && Number(d['UserID']) === v.id && Number(d['UploadedBy']) === v.id && d['Status'] !== 'VERIFIED';
   if (!hr && !own) throw AppError.forbidden('You cannot remove this document');
   await pool.execute('UPDATE HrmsDocument SET IsDeleted = 1 WHERE DocumentID = ?', [id]);
+  // an upload made for a request: the request is open again
+  await pool.execute("UPDATE HrmsDocRequest SET Status = 'OPEN', DocumentID = NULL, FulfilledAt = NULL WHERE DocumentID = ?", [id]);
 }
 
 /** Onboarding checklist progress for many people: verified / submitted of the required ones */
