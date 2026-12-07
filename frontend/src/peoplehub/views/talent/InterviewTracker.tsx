@@ -1795,7 +1795,7 @@ function AddApplicantPanel({ onClose, onAdded }: { onClose: () => void; onAdded:
                   <FormInput label="Expected CTC" value={expectedCtc} onChange={setExpectedCtc} required />
                   <FormInput label="Location" value={currentLocation} onChange={setCurrentLocation} />
                   <FormInput label="Preferred Location" value={preferredLocation} onChange={setPreferredLocation} />
-                  <FormInput label="Relevant Experience" value={relevantExperience} onChange={setRelevantExperience} />
+                  <FormInput label="Relevant Experience" value={relevantExperience} onChange={setRelevantExperience} placeholder={isFresher ? "e.g. 6-month internship, college projects" : undefined} />
                 </div>
                 <FormInput label="LinkedIn URL" value={linkedinUrl} onChange={setLinkedinUrl} required />
                 <FormInput label="Other URL" value={githubUrl} onChange={setGithubUrl} />
