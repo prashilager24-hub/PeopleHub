@@ -17,6 +17,7 @@ export function ModulePage({ id }: { id: ModuleId }) {
   const config = MODULES[id];
   const { role, user } = useRole();
   const [added, setAdded] = useState<Row[]>([]);
+  const [liveRows, setLiveRows] = useState<Row[] | null>(null);
   const [decisions, setDecisions] = useState<Record<string, string>>({});
   const [openForm, setOpenForm] = useState<Action | null>(null);
   const [selected, setSelected] = useState<Row | null>(null);
@@ -25,10 +26,20 @@ export function ModulePage({ id }: { id: ModuleId }) {
   const emp = config.employee;
   const selfScope = isEmployee && emp?.scope === "self";
 
+  // Fetch live rows when apiSource is configured
+  useEffect(() => {
+    const src = config.table.apiSource;
+    if (!src) return;
+    axios.get(src).then((r) => {
+      const data: Row[] = r.data?.data ?? [];
+      setLiveRows(data);
+    }).catch(() => {});
+  }, [config.table.apiSource]);
+
   const rows = useMemo(() => {
-    const base = [...added, ...config.table.rows].map((r) => (decisions[r.id] ? { ...r, status: decisions[r.id] } : r));
+    const base = [...added, ...(liveRows ?? config.table.rows)].map((r) => (decisions[r.id] ? { ...r, status: decisions[r.id] } : r));
     return selfScope ? base.filter((r) => Object.values(r).some((v) => isPerson(v) && v.id === user.id)) : base;
-  }, [added, config.table.rows, decisions, selfScope, user.id]);
+  }, [added, liveRows, config.table.rows, decisions, selfScope, user.id]);
 
   const actions = (config.actions ?? []).filter((a) => !a.role || a.role === role);
 
@@ -55,7 +66,13 @@ export function ModulePage({ id }: { id: ModuleId }) {
         }
         const r = await axios.post(endpoint, payload);
         const row: Row = r.data?.data ?? { id: `NH-${Date.now()}`, ...payload, status: action.form?.status ?? "Delivered" };
-        setAdded((a) => [row, ...a]);
+        // If using live rows, refresh from API; otherwise prepend to added
+        const src = config.table.apiSource;
+        if (src) {
+          axios.get(src).then((res) => setLiveRows(res.data?.data ?? [])).catch(() => {});
+        } else {
+          setAdded((a) => [row, ...a]);
+        }
         toast.success(action.form?.success ?? "Saved successfully");
       } catch (err: any) {
         toast.error(err?.response?.data?.message ?? "Failed to send notification. Please try again.");

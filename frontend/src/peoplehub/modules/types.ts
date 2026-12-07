@@ -75,6 +75,8 @@ export type ModuleConfig = {
     description?: string
     columns: Column[]
     rows: Row[]
+    /** when set, ModulePage GETs this URL on mount and uses the response as rows */
+    apiSource?: string
     /** quick-filter tabs on a column, e.g. status */
     tabsOn?: string
     /** dropdown filters on columns */

@@ -405,6 +405,7 @@ export const talent: Record<string, ModuleConfig> = {
     ],
     table: {
       title: "Notifications",
+      apiSource: "/t2.0/authentificationUtilization/new-hire-notifications",
       tabsOn: "status",
       columns: [
         { key: "hire", label: "New hire" },
@@ -413,14 +414,7 @@ export const talent: Record<string, ModuleConfig> = {
         { key: "teams", label: "Notified", minor: true },
         { key: "status", label: "Status", type: "status" },
       ],
-      rows: [
-        ["Ritika Agarwal", "Senior Backend Engineer", "01 Dec 2026", "IT, Admin, Finance, Team", "Delivered"],
-        ["Nandini Rao", "Product Designer", "08 Dec 2026", "IT, Admin, Finance, Team", "Delivered"],
-        ["Swati Mishra", "HR Executive", "01 Dec 2026", "IT, Admin, Finance", "Pending"],
-        ["Akash Yadav", "Account Executive", "15 Dec 2026", "IT, Admin, Finance, Team", "Scheduled"],
-        ["Deepak Nair", "DevOps Engineer", "05 Jan 2027", "—", "Draft"],
-        ["Fatima Sheikh", "Data Analyst", "25 Nov 2026", "IT, Admin, Finance, Team", "Delivered"],
-      ].map(([hire, role, doj, teams, status], i) => ({ id: `NH-${50 + i}`, hire, role, doj, teams, status })),
+      rows: [],
     },
   },
 }
