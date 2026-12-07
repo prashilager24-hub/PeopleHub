@@ -1552,6 +1552,7 @@ function AddApplicantPanel({ onClose, onAdded }: { onClose: () => void; onAdded:
   const [relevantExperience, setRelevantExperience] = useState("");
   const [linkedinUrl, setLinkedinUrl] = useState("");
   const [githubUrl, setGithubUrl] = useState("");
+  const [isFresher, setIsFresher] = useState(false);
   const [source, setSource] = useState("LinkedIn");
   const [referralEmployeeId, setReferralEmployeeId] = useState("");
   const [internalNotes, setInternalNotes] = useState("");
@@ -1619,12 +1620,14 @@ function AddApplicantPanel({ onClose, onAdded }: { onClose: () => void; onAdded:
     if (!fullName.trim()) { toast.error("Full name is required."); return; }
     if (!email.trim()) { toast.error("Email is required."); return; }
     if (!phone.trim()) { toast.error("Phone number is required."); return; }
-    if (!currentCompany.trim()) { toast.error("Current company is required."); return; }
-    if (!currentDesignation.trim()) { toast.error("Designation is required."); return; }
-    if (!totalExperience.trim()) { toast.error("Total experience is required."); return; }
-    if (!currentCtc.trim()) { toast.error("Current CTC is required."); return; }
+    if (!isFresher) {
+      if (!currentCompany.trim()) { toast.error("Current company is required."); return; }
+      if (!currentDesignation.trim()) { toast.error("Designation is required."); return; }
+      if (!totalExperience.trim()) { toast.error("Total experience is required."); return; }
+      if (!currentCtc.trim()) { toast.error("Current CTC is required."); return; }
+      if (!noticePeriod.trim()) { toast.error("Notice period is required."); return; }
+    }
     if (!expectedCtc.trim()) { toast.error("Expected CTC is required."); return; }
-    if (!noticePeriod.trim()) { toast.error("Notice period is required."); return; }
     if (!linkedinUrl.trim()) { toast.error("LinkedIn URL is required."); return; }
     const title = openRoles.find(r => String(r.id) === openRoleId)?.title ?? roleTitle;
     if (!title) { toast.error("Please select an open role."); return; }
@@ -1772,16 +1775,24 @@ function AddApplicantPanel({ onClose, onAdded }: { onClose: () => void; onAdded:
               {/* Candidate */}
               <div className="space-y-3">
                 <p className="text-xs font-bold uppercase tracking-widest text-ink-400 border-b border-ink-100 dark:border-white/[0.06] pb-2">Candidate</p>
+                {/* Fresher toggle */}
+                <label className="flex items-center gap-2 cursor-pointer w-fit">
+                  <input type="checkbox" checked={isFresher} onChange={e => { setIsFresher(e.target.checked); if (e.target.checked) { setCurrentCompany(""); setCurrentDesignation(""); setTotalExperience(""); setCurrentCtc(""); setNoticePeriod(""); } }}
+                    className="size-4 rounded border-ink-300 accent-brand-600" />
+                  <span className="text-sm text-ink-600 dark:text-ink-300">I'm a fresher</span>
+                </label>
                 <div className="grid grid-cols-2 gap-3">
                   <FormInput label="Full Name" value={fullName} onChange={setFullName} required />
                   <FormInput label="Email" value={email} onChange={setEmail} type="email" required />
                   <FormInput label="Phone" value={phone} onChange={setPhone} required />
-                  <FormInput label="Current Company" value={currentCompany} onChange={setCurrentCompany} required />
-                  <FormInput label="Designation" value={currentDesignation} onChange={setCurrentDesignation} required />
-                  <FormInput label="Total Experience" value={totalExperience} onChange={setTotalExperience} required />
-                  <FormInput label="Current CTC" value={currentCtc} onChange={setCurrentCtc} required />
+                  {!isFresher && <>
+                    <FormInput label="Current Company" value={currentCompany} onChange={setCurrentCompany} required />
+                    <FormInput label="Designation" value={currentDesignation} onChange={setCurrentDesignation} required />
+                    <FormInput label="Total Experience" value={totalExperience} onChange={setTotalExperience} required />
+                    <FormInput label="Current CTC" value={currentCtc} onChange={setCurrentCtc} required />
+                    <FormInput label="Notice Period (days)" value={noticePeriod} onChange={setNoticePeriod} required />
+                  </>}
                   <FormInput label="Expected CTC" value={expectedCtc} onChange={setExpectedCtc} required />
-                  <FormInput label="Notice Period (days)" value={noticePeriod} onChange={setNoticePeriod} required />
                   <FormInput label="Location" value={currentLocation} onChange={setCurrentLocation} />
                   <FormInput label="Preferred Location" value={preferredLocation} onChange={setPreferredLocation} />
                   <FormInput label="Relevant Experience" value={relevantExperience} onChange={setRelevantExperience} />
