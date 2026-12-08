@@ -312,7 +312,8 @@ function ResumeViewerFull({ path }: { path?: string | null }) {
         </div>
       )}
       {/* DOCX — always mounted so containerRef is available to renderAsync */}
-      <div ref={containerRef} className="w-full h-full overflow-auto bg-white p-2"
+      <style>{`.docx-preview-wrap * { hyphens: none !important; -webkit-hyphens: none !important; word-break: normal !important; overflow-wrap: normal !important; }`}</style>
+      <div ref={containerRef} className="w-full h-full overflow-auto bg-[#f4f4f4] p-4"
         style={{ display: !isDocx || loading || failed ? "none" : undefined }} />
       {/* DOC */}
       {isDoc && !loading && !failed && html !== null && (
@@ -691,6 +692,8 @@ function AppDetailPage({ app, onBack, onMove, onScheduled, onUpdated }: { app: A
   const [ef, setEf] = useState<Record<string, string>>({});
   const [savingEdit, setSavingEdit] = useState(false);
   const [talentUsers, setTalentUsers] = useState<string[]>([]);
+  // right panel
+  const [rightTab, setRightTab] = useState<"resume" | "offer">("resume");
 
   useEffect(() => {
     const token = (() => { try { return JSON.parse(localStorage.getItem("authUserLD") ?? "{}").token ?? ""; } catch { return ""; } })();
@@ -699,6 +702,10 @@ function AppDetailPage({ app, onBack, onMove, onScheduled, onUpdated }: { app: A
       .then(d => { const list = (d as any)?.response; if (Array.isArray(list)) setTalentUsers(list.map((u: any) => u.Name as string).filter(Boolean).sort()); })
       .catch(() => {});
   }, []);
+
+  useEffect(() => {
+    setRightTab("resume");
+  }, [app?.id]);
 
   useEffect(() => {
     if (app) {
@@ -848,6 +855,7 @@ function AppDetailPage({ app, onBack, onMove, onScheduled, onUpdated }: { app: A
                   )}
                 </Section>
               )}
+
             </div>
           )}
 
@@ -946,11 +954,29 @@ function AppDetailPage({ app, onBack, onMove, onScheduled, onUpdated }: { app: A
         </div>
       </div>{/* end left column */}
 
-      {/* ── RIGHT COLUMN ── resume, full height */}
+      {/* ── RIGHT COLUMN ── resume / offer letter */}
       <div className="flex-1 overflow-hidden flex flex-col bg-white dark:bg-ink-800">
         <div className="shrink-0 flex items-center justify-between px-4 py-1.5 border-b border-ink-200 dark:border-white/[0.08]">
-          <p className="text-[10px] font-bold uppercase tracking-widest text-ink-400">Resume</p>
-          {app.resumePath && (
+          <div className="flex items-center gap-5">
+            <button onClick={() => setRightTab("resume")}
+              className={cn("text-[10px] font-bold uppercase tracking-widest pb-0.5 transition-colors",
+                rightTab === "resume"
+                  ? "text-brand-600 dark:text-brand-400 border-b-2 border-brand-600 dark:border-brand-400"
+                  : "text-ink-400 hover:text-ink-700 dark:hover:text-ink-200")}>
+              Resume
+            </button>
+            {!!(app as any).offerLetterPath && (
+              <button onClick={() => setRightTab("offer")}
+                className={cn("text-[10px] font-bold uppercase tracking-widest pb-0.5 transition-colors",
+                  rightTab === "offer"
+                    ? "text-brand-600 dark:text-brand-400 border-b-2 border-brand-600 dark:border-brand-400"
+                    : "text-ink-400 hover:text-ink-700 dark:hover:text-ink-200")}>
+                Offer Letter
+              </button>
+            )}
+          </div>
+
+          {rightTab === "resume" && app.resumePath && (
             <div className="flex items-center gap-3">
               <a href={app.resumePath.toString().startsWith("http") ? String(app.resumePath) : `${FILES_BASE}${String(app.resumePath)}`} download
                 className="inline-flex items-center gap-1.5 text-sm font-bold text-ink-500 dark:text-ink-300 hover:text-brand-600 dark:hover:text-brand-400 transition-colors">
@@ -962,9 +988,28 @@ function AppDetailPage({ app, onBack, onMove, onScheduled, onUpdated }: { app: A
               </a>
             </div>
           )}
+
+          {rightTab === "offer" && (app as any).offerLetterPath && (
+            <div className="flex items-center gap-3">
+              <a href={((app as any).offerLetterPath as string).startsWith("http") ? String((app as any).offerLetterPath) : `${FILES_BASE}${String((app as any).offerLetterPath)}`} download
+                className="inline-flex items-center gap-1.5 text-sm font-bold text-ink-500 dark:text-ink-300 hover:text-brand-600 dark:hover:text-brand-400 transition-colors">
+                <Download className="size-4" /> Download
+              </a>
+              <a href={`/hub/talent/offer-letter?applicationId=${app.id}&name=${encodeURIComponent(String(app.fullName ?? ""))}&role=${encodeURIComponent(String(app.roleTitle ?? ""))}&location=${encodeURIComponent(String(app.currentLocation ?? ""))}`}
+                className="inline-flex items-center gap-1.5 text-sm font-bold text-brand-600 dark:text-brand-400 hover:underline">
+                <ExternalLink className="size-4" /> Edit
+              </a>
+            </div>
+          )}
         </div>
+
         <div className="flex-1 overflow-hidden">
-          <ResumeViewerFull path={app.resumePath ? String(app.resumePath) : null} />
+          {rightTab === "resume" && (
+            <ResumeViewerFull path={app.resumePath ? String(app.resumePath) : null} />
+          )}
+          {rightTab === "offer" && (
+            <ResumeViewerFull path={(app as any).offerLetterPath ? String((app as any).offerLetterPath) : null} />
+          )}
         </div>
       </div>
 
