@@ -1,12 +1,12 @@
 /**
- * Idea Box → My Ideas: 60 / 40. On the left the TapMind board with the Idea Box and the challenge (what to bring, what to
+ * Idea Box → My Ideas: 60 / 40. On the left the TapMind board with the Idea Box and a "How to share a great idea" button (IdeaGuide: what to bring, what to
  * leave out); on the right the idea form. Press Submit: an envelope flies like a jet into the box's slot, then a green
  * thank-you that goes away by itself after 10 seconds. A person can drop a limited number of ideas a month (Settings).
  * Below: everything they submitted, as a table; a row opens the idea window. Only their own ideas appear here.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { ArrowDown, ArrowRight, Award, Ban, CalendarClock, Lightbulb, Mail, Paperclip, PartyPopper, Rocket, UploadCloud, Users } from "lucide-react";
+import { ArrowDown, ArrowRight, Award, BookOpen, CalendarClock, Lightbulb, Mail, Paperclip, PartyPopper, Rocket, UploadCloud, Users } from "lucide-react";
 import { Button, Spinner, Textarea } from "@/components/ui";
 import { hasModuleAccess } from "@/lib/permissions";
 import { IdeaBoxArt } from "./IdeaBoxArt";
@@ -16,24 +16,10 @@ import { AttachPicker, useFileDrop } from "./files";
 import { ideaHeadline } from "./IdeaText";
 import { EnvelopeFlight, type Flight } from "./EnvelopeFlight";
 import { SubmitButton } from "./SubmitButton";
+import { IdeaGuide } from "./IdeaGuide";
 import { IDEA_MAX, IDEA_MIN, type Idea, type Quota, ago, checkFiles, errText, ideaApi } from "./api";
 import { ALL_IDEAS_PAGE, DARK_BTN, MY_IDEAS_PAGE, canSeeAllIdeas } from "./pages";
 
-/** The challenge: what the box is for, and what it is not for */
-const TODO = [
-  "Save costs and eliminate unnecessary expenses",
-  "Discover new revenue opportunities",
-  "Improve products, processes and productivity",
-  "Automate repetitive work and save time",
-  "Improve customer and partner experiences",
-  "Find smarter ways to grow our business",
-];
-const NOT_TODO = [
-  "Personal complaints or individual concerns",
-  "Routine operational issues and daily tasks",
-  "Individual leave, salary or HR requests",
-  "Issues to raise through your manager or HR",
-];
 
 /** Example shown in the empty idea box */
 const PLACEHOLDER = `Give your idea a title, then tell us how it can make a difference...
@@ -64,6 +50,7 @@ export function MyIdeas() {
   const [newId, setNewId] = useState<number | null>(null);
   const [files, setFiles] = useState<File[]>([]);
   const [openAt, setOpenAt] = useState<number | null>(null);
+  const [guide, setGuide] = useState(false);
   const pending = useRef<Idea | null>(null);
   const slotRef = useRef<SVGPolygonElement>(null);
   const sendRef = useRef<HTMLButtonElement>(null);
@@ -148,37 +135,28 @@ export function MyIdeas() {
             <div className="min-w-0 flex-1">
               <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-brand-400">TapMind ideas that matter</p>
               <h1 className="mt-0.5 text-2xl font-extrabold leading-tight tracking-tight 2xl:text-3xl">Big ideas start with you. <span className="text-brand-400">Make an impact!</span></h1>
-              <p className="mt-1 max-w-2xl text-[13px] leading-relaxed text-white/70 2xl:text-sm">Have an idea that can help TapMind grow, save costs, increase revenue or work smarter? Don't keep it to yourself. Share it with us and turn your thinking into real business impact!</p>
+              <p className="mt-1 text-[13px] text-white/70 lg:truncate 2xl:text-sm">Help TapMind grow, save costs, earn more or work smarter. Share your idea!</p>
               <p className="mt-1 text-[13px] font-bold text-brand-300">Your ideas. Our growth. Shared success.</p>
             </div>
-            {ideas && (
+          </div>
+
+          <div className="relative flex flex-1 items-center justify-center px-5 py-3">
+            <div ref={boxRef} className="w-full max-w-[280px] sm:max-w-[400px] 2xl:max-w-[460px]">
+              <IdeaBoxArt ready={len >= IDEA_MIN && !flight} burst={burst} slotRef={slotRef} />
+            </div>
+          </div>
+
+          {/* how to share a great idea: opens the guide */}
+          <div className="relative flex flex-wrap items-center justify-between gap-3 px-5 pb-5">
+            {ideas ? (
               <span className="inline-flex shrink-0 items-center gap-2 bg-white/10 px-3 py-1.5 text-xs font-semibold ring-1 ring-white/15">
                 <Rocket size={14} className="text-brand-400" />
                 {total === 0 ? "Share your first idea!" : <>You've shared <span key={total} className="ib-pop text-sm font-extrabold text-brand-400">{total}</span> great {total === 1 ? "idea" : "ideas"}!</>}
               </span>
-            )}
-          </div>
-
-          <div className="relative flex flex-1 items-center justify-center px-5 py-2">
-            <div ref={boxRef} className="w-full max-w-[200px] sm:max-w-[240px] 2xl:max-w-[290px]">
-              <IdeaBoxArt ready={len >= IDEA_MIN && !flight} burst={burst} slotRef={slotRef} />
-            </div>
-          </div>
-          {/* the challenge */}
-          <div className="relative mt-auto grid gap-3 px-5 pb-5 pt-1 sm:grid-cols-2">
-            <div className="bg-white/[0.07] p-3.5 ring-1 ring-emerald-400/30">
-              <p className="flex items-center gap-2 text-[11px] font-extrabold uppercase tracking-[0.14em] text-emerald-300"><Rocket size={14} className="shrink-0" />Ideas that make a difference</p>
-              <ul className="mt-2 flex flex-col gap-1 text-[13px] leading-snug text-white/90">
-                {TODO.map((t) => <li key={t} className="flex gap-2"><span aria-hidden className="mt-[7px] h-1.5 w-1.5 shrink-0 bg-emerald-400" />{t}</li>)}
-              </ul>
-            </div>
-            <div className="flex flex-col bg-white/[0.07] p-3.5 ring-1 ring-rose-400/30">
-              <p className="flex items-center gap-2 text-[11px] font-extrabold uppercase tracking-[0.14em] text-rose-300"><Ban size={14} className="shrink-0" />Let's keep ideas business-focused</p>
-              <ul className="mt-2 flex flex-col gap-1 text-[13px] leading-snug text-white/90">
-                {NOT_TODO.map((t) => <li key={t} className="flex gap-2"><span aria-hidden className="mt-[7px] h-1.5 w-1.5 shrink-0 bg-rose-400" />{t}</li>)}
-              </ul>
-              <p className="mt-auto pt-2 text-xs text-white/55">Have a personal concern? Your manager or HR team is the right place to discuss it.</p>
-            </div>
+            ) : <span />}
+            <button type="button" onClick={() => setGuide(true)} className="inline-flex items-center gap-2 bg-white px-4 py-2 text-xs font-extrabold uppercase tracking-wide text-ink-900 transition hover:bg-brand-500 hover:text-white focus-ring">
+              <BookOpen size={15} />How to share a great idea
+            </button>
           </div>
         </div>
 
@@ -296,6 +274,7 @@ export function MyIdeas() {
         )}
       </section>
 
+      {guide && <IdeaGuide onClose={() => setGuide(false)} onStart={canSubmit && !closed ? () => setTimeout(() => inputRef.current?.focus(), 50) : undefined} />}
       {flight && <EnvelopeFlight flight={flight} onLanded={onLanded} />}
       {openAt != null && ideas && ideas[openAt] && (
         <IdeaModal ideas={ideas} index={openAt} onIndex={setOpenAt} onClose={() => setOpenAt(null)} showPerson={false} numberOf={(_, k) => ideas.length - k} />

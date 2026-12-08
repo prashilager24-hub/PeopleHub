@@ -176,6 +176,7 @@ router.post('/documents/:id/publish', requireModule(D, 'update'), wrap(async (re
 router.get('/documents/pending-ack', wrap((req) => docs.pendingAcks(who(req).id)));
 router.post('/documents/:id/acknowledge', wrap(async (req) => { await docs.acknowledge(who(req), id(req.params['id'])); return { ok: true }; }));
 router.post('/documents/:id/verify', requireModule(D), validate(z.object({ ok: z.boolean(), remarks: text(500) })), wrap(async (req) => { await docs.verify(who(req), id(req.params['id']), req.body.ok, req.body.remarks); return { ok: true }; }));
+router.post('/documents/:id/reply/verify', requireModule(D), validate(z.object({ ok: z.boolean(), remarks: text(500) })), wrap(async (req) => { await docs.verifyReply(who(req), id(req.params['id']), req.body.ok, req.body.remarks); return { ok: true }; }));
 router.delete('/documents/:id', requireModule(D), wrap(async (req) => { await docs.remove(who(req), id(req.params['id'])); return { ok: true }; }));
 
 // ── Onboarding (HR) ──

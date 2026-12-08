@@ -73,8 +73,6 @@ export default function MySpace() {
 
   const me = myUserId();
   const canLeave = hasModuleAccess("hub_hrms_leave"), canGoals = hasModuleAccess("hub_taskly_goals");
-  // HR (update on the HR pages): their notifications on the home page too
-  const isHrView = hasModuleAccess("hub_hrms_documents", "update") || hasModuleAccess("hub_hrms_leave", "update");
   const stored = (() => { try { return JSON.parse(localStorage.getItem("authUserLD") || "{}").name ?? ""; } catch { return ""; } })();
   const name = d?.person.name ?? stored;
   const first = String(name).trim().split(/\s+/)[0] ?? "";
@@ -226,7 +224,7 @@ export default function MySpace() {
             <div className="mb-3 flex items-baseline justify-between"><h2 className="text-base font-bold text-ink-900 dark:text-white">HR Activity</h2>{feed.some((f) => f.sample) && <span className="text-[11px] text-ink-400">sample entries</span>}</div>
             {/* a live ticker: the entries move up slowly, pause on hover, and stand still (scrollable) for people who prefer less motion */}
             <style>{`@keyframes hrTicker{from{transform:translateY(0)}to{transform:translateY(-50%)}}.hr-ticker{animation:hrTicker var(--hr-dur,30s) linear infinite}.hr-ticker-wrap:hover .hr-ticker{animation-play-state:paused}@media (prefers-reduced-motion:reduce){.hr-ticker{animation:none}.hr-ticker-wrap{overflow-y:auto!important}}`}</style>
-            <div className={`hr-ticker-wrap relative ${isHrView ? "h-[210px]" : "h-[430px]"} overflow-hidden [mask-image:linear-gradient(to_bottom,transparent,black_6%,black_94%,transparent)]`}>
+            <div className={`hr-ticker-wrap relative h-[210px] overflow-hidden [mask-image:linear-gradient(to_bottom,transparent,black_6%,black_94%,transparent)]`}>
               <ul className="hr-ticker flex flex-col" style={{ ["--hr-dur" as string]: `${Math.max(feed.length, 4) * 4}s` }}>
                 {[0, 1].flatMap((copy) => feed.map((f) => (
                   <li key={`${copy}${f.key}`} aria-hidden={copy === 1} className="flex items-center gap-3 pb-3.5">
@@ -244,7 +242,7 @@ export default function MySpace() {
               </ul>
             </div>
             {/* HR: their notifications in the lower half, moving the same way */}
-            {isHrView && <div className="mt-3 border-t border-ink-100 pt-3 dark:border-white/10"><NotificationsPanel height={170} /></div>}
+            <div className="mt-3 border-t border-ink-100 pt-3 dark:border-white/10"><NotificationsPanel height={170} /></div>
           </div>
         </section>
       )}

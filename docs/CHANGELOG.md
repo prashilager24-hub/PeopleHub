@@ -135,6 +135,155 @@ Restart both. Then, only if needed, restore the backup from step 1. HRMS has an 
 
 ---
 
+## 2026-12-08 — Read-to-acknowledge, clearer document cards, damaged-file check, profile locked until HR opens it  (commits: not yet)
+Summary: a document that needs acknowledging now opens inside the sign-in window, and the tick and "I acknowledge" sit after its last page. They unlock only when the reader gets there. Document cards have one clear View / Download pair, and the signed copy is a separate section. The viewer says when a file is damaged. Employees can only view their profile until HR opens it for editing. The photo can always be changed.
+### Frontend
+- **`components/layout/DocAckGate.tsx`:**
+  - Step 1 is the document card with "View document" and Download.
+  - Step 2 is reading mode, with Back and Download. The document is shown full length, followed by "End of document", the tick and "I acknowledge".
+  - The tick unlocks when the end scrolls into view. A "Scroll to the end to acknowledge" hint shows until then.
+- **`components/files/FileViewer.tsx`:**
+  - `BlobPreview` gained `flow`: no inner scrolling, so the document is shown at full height.
+  - New PDF reader built on pdf.js. Pages are drawn as white sheets on a soft grey background, only when they come near the screen. A dark toolbar has previous/next, a page box with "of N", zoom out/in (50–200%) and Fit width. A PDF pdf.js cannot read shows the "damaged" message. If pdf.js itself cannot load, the browser's own viewer is used. In flow mode the pages are shown with no toolbar.
+  - Word view: the page is white again; the CSS had made the page transparent so the grey background showed through. Pages keep their real width.
+  - `BlobPreview` gained `onReady`: PDF, Word and images report when they are laid out. The acknowledgement tick waits for it, so it cannot unlock while the document is still loading.
+  - Word files that are not real .docx, and broken PDFs, now say "This file is damaged or incomplete… Ask the HR Team to upload it again" and offer Download.
+- **`documents/parts.tsx`:**
+  - `DocTile`: keeps its original footer View / Download. On the employee's own card that has a signed copy, the document's View / Download move to the top right as square icon buttons, next to the title, and the footer has none. The signed copy keeps its own buttons inside its box.
+  - `ReplyBox`: a titled "Your signed copy" / "Signed copy from employee" section with its status, and two square icon buttons (View in solid orange, Download outlined, with tooltips). Send back and Approve sit in its own footer.
+- **`pages/profile.tsx`, `components/profile/api.ts`:**
+  - Employees see no Edit buttons until HR opens editing (no "view only" message). Once it is open they see "The HR Team opened your profile for editing".
+- **`components/profile/ActiveLogs.tsx`:** the close button is now a bordered X in the top-right corner, apart from the filters.
+  - HR viewing `/profile/:id` gets an "Allow editing" / "Lock editing" bar.
+  - `Sheet` gained `editOpen` and `canManageEdit`, and `setEditAccess` was added.
+### Backend
+- **`profile/details.service.ts`:**
+  - `isEditor` covers Onboarding update and Access Management update.
+  - `canEdit`: an editor always; the employee only while `ProfileEditOpen = 1`.
+  - New `access` (`canEdit`, `editOpen`, `canManageEdit`) and `setEditOpen`. HR only; it notifies the employee and links to `/profile`.
+- **`profile.routes.ts`:**
+  - The details GET and PUT return `access`.
+  - PUT while locked returns 403 "Your profile is locked. Ask the HR Team to open it for editing."
+  - New `PUT /profile/:userId/edit-access {open}`.
+### Backend (PDF reader)
+- **`app.ts`:** `GET /t2.0/authentificationUtilization/vendor/pdfjs/:file` serves only `pdf.min.mjs` and `pdf.worker.min.mjs` from the backend's existing `pdfjs-dist`, as JavaScript, cached for a day. No new package.
+### Database
+- **`075_profile_edit_access.sql`:** HrmsEmployee gets `ProfileEditOpen` (default 0), `ProfileEditOpenedBy` and `ProfileEditOpenedAt`. Down script: `down/075_profile_edit_access.down.sql`.
+- **Local data only:** the dev database's Leave Policy, IT Security Policy, Handbook, payslip and similar files were 19-byte placeholders (`%PDF-1.4 test file`), which is why they would not open. They were rewritten as real PDF / DOCX files. The server may hold the same placeholders; upload real files there.
+
+## 2026-12-08 — View for every document, signed copies approved by HR, "HR Team", notifications for everyone  (commits: not yet)
+Summary: every document can be viewed in place (PDF, Word .docx, images, Excel, text) as well as downloaded. Document Centre never names the HR person. What an employee sends cannot be replaced. A signed copy is final only after HR approves it, and only final documents show in the profile. Everyone sees notifications on My Space, each with a View button.
+### Frontend
+- **New `components/files/FileViewer.tsx`:** one viewer for the whole app. `viewFile({ name, load })` opens it, and `FileViewerHost` is mounted in `Layout.tsx`. Idea Box now uses it too, so its own copy of the preview code was removed.
+- **View option added:**
+  - `hrms/common.tsx`: new `viewHrFile`. `FileLink` opens View on click and has a Download icon, which covers Onboarding and Exit.
+  - Document Centre cards and rows.
+  - Profile documents. Approved signed copies are shown there, and the heading is now "Other approved documents".
+  - The sign-in acknowledgement window: View marks the document as opened.
+  - PMS entry documents.
+  - Talent offer letter: View before download.
+- **Document Centre:**
+  - Upload forms say Upload or Send, never Save.
+  - Employees cannot remove their uploads.
+  - "Send the signed copy" appears only when there is no reply yet, or HR sent the last one back. A warning says the file cannot be replaced.
+  - HR sees the signed copy under the document with Approve and Send back. Waiting for verification includes signed copies.
+  - `?folder=` opens a folder directly.
+- **Notifications:**
+  - My Space shows the moving notifications list under HR Activity for every employee, not only HR.
+  - Each notification has a View button that opens the page where to act.
+  - The bell's "Open" is renamed to "View".
+### Backend
+- **`hrms/documents.service.ts`:**
+  - The uploader, verifier and requester are shown as "HR Team" (the employee's own name only on their own uploads).
+  - A reply cannot be replaced unless HR sent it back.
+  - New `verifyReply` and route `POST /hrms/documents/:id/reply/verify`.
+  - Employees cannot remove documents.
+  - "Please verify" notifications link to `?tab=employee&folder=s:verify`.
+- **`profile/details.service.ts`:** a document with a signed copy shows in the profile only after HR approved the copy, and the approved copy is returned as `signed`.
+### Database
+- Migration `074_reply_verification.sql` adds Status, Remarks, VerifiedBy and VerifiedAt to `HrmsDocumentReply`.
+- Run `npm run db:migrate`.
+- Existing replies start as SUBMITTED, so HR must approve them.
+### Env / config
+none
+### Notes
+- Old binary Word files (.doc) and slides cannot be shown in the browser. The viewer says so and offers Download.
+
+## 2026-12-08 — Document Centre redesigned as a folder explorer  (commits: not yet)
+Summary: the three modules (Company, Employee, My Documents) were hard to read. They are now a file explorer with folders, a path, search and document cards. Same data and the same actions.
+### Frontend
+- `peoplehub/views/hrms/Documents.tsx` rewritten:
+  - Module tiles on top. My Documents shows how many requests are waiting.
+  - Each module has a path, search and actions.
+  - **Company:** a folder per document type, plus Recently added.
+  - **Employee Documents (HR):** Needs attention folders (Waiting for verification, Not published, Waiting for acknowledgement, Requests), then folders by category and by employee. Lists are clean rows with Publish / Verify / Send back / Download / Remove.
+  - **My Documents:** Requested from you (with Upload) at the top, then folders (each category from HR, My uploads, Requests) and Recently from HR.
+- Files are split into `hrms/documents/`:
+  - `types.ts`: types and actions.
+  - `parts.tsx`: file badge coloured by type, folder tile, document card and row, request row, path.
+  - `forms.tsx`: the existing forms moved unchanged, plus a new Send back window that replaces the browser prompt.
+- The `?tab=company|employee|mine` deep links still work.
+### Backend
+none
+### Database
+none
+### Env / config
+none
+### Notes
+- Document Centre has no API changes.
+
+## 2026-12-08 — My Profile rebuilt as the Employee Master sheet  (commits: not yet)
+Summary: /profile is now the employee's full master record (as in EmpProfileKit). Company details come from the system; the employee fills in the rest; finalised documents come from Document Centre.
+### Frontend
+- `pages/profile.tsx` rewritten. It has:
+  - a header with photo, status and completeness ring
+  - a left section nav with scroll-spy and filled counts
+  - an "Active logs" button that opens the old activity view in a modal (`components/profile/ActiveLogs.tsx`)
+- New `components/profile/` holds `api.ts`, `ui.tsx` (SectionCard, masked values with an eye toggle), `Sections.tsx` and `DocumentsCard.tsx`.
+- The page has these sections:
+  - Employment & job (read-only, managed by HR)
+  - Employee info
+  - Personal
+  - Present and permanent address (with Same as present)
+  - Emergency contact
+  - Nominees (shares must total 100%)
+  - Aadhaar & PAN
+  - Bank
+  - PF & UAN
+  - Education (UG/PG)
+  - Previous companies
+  - Documents: a checklist of the 8 mandatory documents, plus other verified documents
+- `/profile/:userId` lets HR or Admin view and edit an employee's sheet, with a Back button.
+- The breadcrumb shows People Hub / My Profile (`Sidebar.tsx`).
+### Backend
+- New `modules/profile/details.service.ts`: section-wise read and save, with validation (Aadhaar, PAN, IFSC, account, UAN, mobile, pincode, dates, nominee total), and a documents summary from HrmsDocument and HrmsDocRequest.
+- Routes added in `profile.routes.ts`:
+  - `GET /profile[/:userId]/details`
+  - `PUT /profile[/:userId]/details/:section`
+  - `GET /profile[/:userId]/documents`
+- Who can use them:
+  - View: yourself, accessmgmt read, userLocations read, or hub_hrms_onboarding read (`profile.service.ts`).
+  - Edit: yourself, hub_hrms_onboarding update, or accessmgmt update.
+### Database
+- Migration `073_employee_profile.sql`:
+  - adds the master-sheet columns to `HrmsEmployee`, with JSON for education, addresses, previous companies and nominees
+  - adds the document categories MARKS_10, MARKS_12, MARKS_UG, MARKS_PG and PREV_OFFER
+- Run `npm run db:migrate`. The down script is in `migrations/down/`.
+### Env / config
+none
+### Notes
+- Document Centre changes for profile documents come next.
+
+## 2026-12-07 — Idea Box: bigger box, one-line intro, "How to share a great idea" window  (commits: not yet)
+Summary: the Idea Box board gives the box most of the space; the guidance moved into a window.
+### Frontend
+- `views/ideabox/MyIdeas.tsx`: the intro is one line ("Help TapMind grow, save costs, earn more or work smarter. Share your idea!"), the box is larger, and the bottom of the board has the "You've shared N great ideas!" counter and a "How to share a great idea" button. The two lists left the board.
+- `views/ideabox/IdeaGuide.tsx` (new): the window opened by that button: Ideas that make a difference, Let's keep ideas business-focused (+ personal concern note), "Write it in five parts" (title, problem today, your idea, impact, what it needs), a worked example, and tips (one idea per submission, small ideas count, attach examples, write for someone outside your team). "Write my idea" closes it and puts the cursor in the idea box.
+### Backend
+none
+### Database
+none
+
 ## 2026-12-07 — Idea Box: new motivating content on My Ideas  (commits: not yet)
 Summary: My Ideas reads like an innovation and recognition programme rather than a feedback form.
 ### Frontend

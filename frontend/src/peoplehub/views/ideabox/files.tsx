@@ -2,39 +2,14 @@
  * Idea Box supporting files: the picker in the submit form (drop or browse), the type badge, and the viewer in the idea
  * window (images as a gallery, PDF / video / Word / Excel / CSV / text read in place, anything else to download).
  */
-import { useEffect, useMemo, useRef, useState } from "react";
-import { renderAsync } from "docx-preview";
-import * as XLSX from "xlsx";
-import { Download, Eye, File as FileIcon, FileImage, FileSpreadsheet, FileText, FileVideo, Paperclip, Presentation, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { BlobPreview, KIND_LOOK, kindOf } from "@/components/files/FileViewer";
+import { Download, Eye, Paperclip, X } from "lucide-react";
 import { Spinner } from "@/components/ui";
 import { FILE_ACCEPT, FILE_MAX, FILE_MAX_MB, type IdeaFile, checkFiles, extOf, ideaApi, sizeText } from "./api";
 
-export type Kind = "image" | "pdf" | "video" | "word" | "excel" | "csv" | "text" | "slides" | "other";
-
-export function kindOf(name: string): Kind {
-  const e = extOf(name);
-  if ([".png", ".jpg", ".jpeg", ".gif", ".webp"].includes(e)) return "image";
-  if (e === ".pdf") return "pdf";
-  if ([".mp4", ".mov", ".webm"].includes(e)) return "video";
-  if ([".doc", ".docx"].includes(e)) return "word";
-  if ([".xls", ".xlsx"].includes(e)) return "excel";
-  if (e === ".csv") return "csv";
-  if (e === ".txt") return "text";
-  if ([".ppt", ".pptx"].includes(e)) return "slides";
-  return "other";
-}
-
-const LOOK: Record<Kind, { icon: typeof FileIcon; bg: string; label: string }> = {
-  image: { icon: FileImage, bg: "bg-violet-500", label: "Image" },
-  pdf: { icon: FileText, bg: "bg-rose-600", label: "PDF" },
-  video: { icon: FileVideo, bg: "bg-sky-600", label: "Video" },
-  word: { icon: FileText, bg: "bg-blue-600", label: "Word" },
-  excel: { icon: FileSpreadsheet, bg: "bg-emerald-600", label: "Excel" },
-  csv: { icon: FileSpreadsheet, bg: "bg-emerald-600", label: "CSV" },
-  text: { icon: FileText, bg: "bg-ink-600", label: "Text" },
-  slides: { icon: Presentation, bg: "bg-orange-600", label: "Slides" },
-  other: { icon: FileIcon, bg: "bg-ink-500", label: "File" },
-};
+export { kindOf, type Kind } from "@/components/files/FileViewer";
+const LOOK = KIND_LOOK;
 
 /** Square coloured badge with the file type's icon */
 export function FileBadge({ name, size = 36 }: { name: string; size?: number }) {
@@ -158,111 +133,12 @@ function Thumb({ f }: { f: IdeaFile }) {
   return url ? <img src={url} alt={f.name} className="h-full w-full object-cover transition duration-300 group-hover:scale-105" /> : <Spinner size="sm" />;
 }
 
-/** A sheet of a workbook or a CSV as a table (first 200 rows) */
-function SheetView({ blob, name }: { blob: Blob; name: string }) {
-  const [book, setBook] = useState<XLSX.WorkBook | null>(null);
-  const [sheet, setSheet] = useState(0);
-  const [err, setErr] = useState(false);
-  useEffect(() => {
-    let live = true;
-    (kindOf(name) === "csv" ? blob.text().then((t) => XLSX.read(t, { type: "string" })) : blob.arrayBuffer().then((b) => XLSX.read(b, { type: "array" })))
-      .then((wb) => live && setBook(wb)).catch(() => live && setErr(true));
-    return () => { live = false; };
-  }, [blob, name]);
-  const rows = useMemo(() => {
-    if (!book) return [];
-    const ws = book.Sheets[book.SheetNames[sheet]!];
-    return ws ? (XLSX.utils.sheet_to_json<unknown[]>(ws, { header: 1, blankrows: false, defval: "" }) as unknown[][]) : [];
-  }, [book, sheet]);
-  if (err) return <NoPreview />;
-  if (!book) return <Loading />;
-  const [head = [], ...body] = rows;
-  const cols = Math.max(head.length, ...body.slice(0, 200).map((r) => r.length));
-  return (
-    <div className="flex flex-col gap-2">
-      {book.SheetNames.length > 1 && (
-        <div className="flex flex-wrap gap-1">
-          {book.SheetNames.map((s, i) => (
-            <button key={s} type="button" onClick={() => setSheet(i)} className={`px-2.5 py-1 text-xs font-semibold ${i === sheet ? "bg-ink-900 text-white" : "bg-ink-100 text-ink-700 hover:bg-ink-200"}`}>{s}</button>
-          ))}
-        </div>
-      )}
-      {rows.length === 0 ? <p className="p-4 text-sm text-ink-500">This sheet is empty.</p> : (
-        <div className="max-h-[420px] overflow-auto border border-ink-200">
-          <table className="w-full text-xs">
-            <thead className="sticky top-0 bg-emerald-50 text-left text-emerald-900">
-              <tr>{Array.from({ length: cols }, (_, c) => <th key={c} className="whitespace-nowrap border-b border-emerald-200 px-2.5 py-1.5 font-bold">{String(head[c] ?? "")}</th>)}</tr>
-            </thead>
-            <tbody>
-              {body.slice(0, 200).map((r, i) => (
-                <tr key={i} className="odd:bg-white even:bg-ink-50/60">
-                  {Array.from({ length: cols }, (_, c) => <td key={c} className="whitespace-nowrap border-b border-ink-100 px-2.5 py-1.5 text-ink-800">{String(r[c] ?? "")}</td>)}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-      {body.length > 200 && <p className="text-xs text-ink-500">Showing the first 200 of {body.length} rows. Download for the full file.</p>}
-    </div>
-  );
-}
-
-function DocxView({ blob }: { blob: Blob }) {
-  const el = useRef<HTMLDivElement>(null);
-  const [state, setState] = useState<"loading" | "ok" | "err">("loading");
-  useEffect(() => {
-    let live = true;
-    blob.arrayBuffer().then(async (buf) => {
-      if (!el.current) return;
-      el.current.innerHTML = "";
-      await renderAsync(buf, el.current, undefined, { className: "docx-preview-wrap", inWrapper: true, ignoreWidth: true });
-      if (live) setState("ok");
-    }).catch(() => live && setState("err"));
-    return () => { live = false; };
-  }, [blob]);
-  return (
-    <div className="relative">
-      {state === "loading" && <Loading />}
-      {state === "err" && <NoPreview />}
-      <div ref={el} className="max-h-[520px] overflow-auto bg-ink-100 [&_.docx-preview-wrap]:!bg-transparent [&_.docx-preview-wrap]:!p-3 [&_section.docx-preview-wrap>section]:!mb-3 [&_section.docx-preview-wrap>section]:!w-full [&_section.docx-preview-wrap>section]:!max-w-full [&_section.docx-preview-wrap>section]:!min-h-0 [&_section.docx-preview-wrap>section]:!p-6" />
-    </div>
-  );
-}
-
-function TextView({ blob }: { blob: Blob }) {
-  const [t, setT] = useState<string | null>(null);
-  useEffect(() => { blob.text().then((x) => setT(x.slice(0, 100_000))); }, [blob]);
-  return t == null ? <Loading /> : <pre className="max-h-[420px] overflow-auto whitespace-pre-wrap break-words border border-ink-200 bg-ink-50 p-4 font-mono text-xs leading-relaxed text-ink-800">{t}</pre>;
-}
-
-const Loading = () => <div className="flex items-center justify-center gap-2 p-10 text-sm text-ink-500"><Spinner size="sm" />Opening the file…</div>;
-const NoPreview = ({ f }: { f?: IdeaFile }) => (
-  <div className="flex flex-col items-center gap-3 border border-dashed border-ink-300 p-8 text-center">
-    {f && <FileBadge name={f.name} size={52} />}
-    <p className="text-sm text-ink-600">{f && kindOf(f.name) === "slides" ? "Slides cannot be shown here." : "This file cannot be shown here."} Download it to open it.</p>
-    {f && <button type="button" onClick={() => downloadFile(f)} className="inline-flex items-center gap-1.5 bg-ink-900 px-3 py-1.5 text-xs font-bold text-white hover:bg-brand-500"><Download size={14} />Download</button>}
-  </div>
-);
-
 /** The open file, read in place */
 function Preview({ f }: { f: IdeaFile }) {
   const { blob, err } = useBlob(f.id);
-  const kind = kindOf(f.name);
-  // PDFs and videos play from an object URL with the right type (the server may send octet-stream)
-  const typed = useMemo(() => (blob && (kind === "pdf" || kind === "video" || kind === "image") ? new Blob([blob], { type: kind === "pdf" ? "application/pdf" : f.mime || blob.type }) : null), [blob, kind, f.mime]);
-  const url = useObjectUrl(typed);
   if (err) return <div className="p-6 text-center text-sm text-rose-600">Could not open this file.</div>;
-  if (kind === "slides" || kind === "other") return <NoPreview f={f} />;
-  if (!blob) return <Loading />;
-  switch (kind) {
-    case "image": return url ? <div className="flex justify-center bg-[repeating-conic-gradient(#f1f1f1_0%_25%,#fff_0%_50%)] bg-[length:20px_20px] p-3"><img src={url} alt={f.name} className="max-h-[480px] max-w-full object-contain shadow-md" /></div> : <Loading />;
-    case "pdf": return url ? <iframe title={f.name} src={url} className="h-[520px] w-full border border-ink-200 bg-white" /> : <Loading />;
-    case "video": return url ? <video src={url} controls className="max-h-[480px] w-full bg-black" /> : <Loading />;
-    case "word": return extOf(f.name) === ".docx" ? <DocxView blob={blob} /> : <NoPreview f={f} />;
-    case "excel": case "csv": return <SheetView blob={blob} name={f.name} />;
-    case "text": return <TextView blob={blob} />;
-  }
+  if (!blob) return <div className="flex items-center justify-center gap-2 p-10 text-sm text-ink-500"><Spinner size="sm" />Opening the file…</div>;
+  return <BlobPreview name={f.name} blob={blob} mime={f.mime ?? undefined} onDownload={() => downloadFile(f)} />;
 }
 
 /** Every file of an idea: images as a gallery, the rest as tiles; the chosen one opens below */

@@ -172,11 +172,13 @@ const EXTRA_PAGES: Record<string, { section: string; label: string }> = {
   "activity-log": { section: "Workspace", label: "Activity Log" },
   "hr-feedback": { section: "Support", label: "HR Feedback" },
   support: { section: "Support", label: "Support" },
+  profile: { section: "People Hub", label: "My Profile" },
 };
 
 // Pages that open from another page and have their own address
 const PREFIX_PAGES: Record<string, { section: string; label: string }> = {
   "appraisal/person": { section: "Appraisal", label: "Employee appraisal" },
+  profile: { section: "People Hub", label: "Employee profile" },
 };
 
 /** Section + title for the page at `pathname`, for the top bar */

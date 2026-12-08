@@ -94,6 +94,16 @@ app.use('/uploads/resumes', express.static(path.join(UPLOADS, 'resumes'), { inde
 app.use('/uploads/jd', express.static(path.join(UPLOADS, 'jd'), { index: false, dotfiles: 'deny' }));
 app.use('/uploads/avatars', express.static(path.join(UPLOADS, 'avatars'), { index: false, dotfiles: 'deny' }));
 
+// ── The PDF reader the app's file viewer uses (pdfjs-dist is already a backend dependency, for résumé OCR) ──
+// Only the two minified browser files; served as JavaScript modules, cached for a day.
+const PDFJS = path.join(__dirname, '..', 'node_modules', 'pdfjs-dist', 'build');
+app.get('/t2.0/authentificationUtilization/vendor/pdfjs/:file', (req, res) => {
+  const f = req.params['file'];
+  if (f !== 'pdf.min.mjs' && f !== 'pdf.worker.min.mjs') { res.status(404).end(); return; }
+  res.type('text/javascript').setHeader('Cache-Control', 'public, max-age=86400');
+  res.sendFile(path.join(PDFJS, f));
+});
+
 // ── Health check ──────────────────────────────────────────────────────────────
 app.get('/health', (_req, res) => {
   res.json({ status: 'ok', uptime: process.uptime(), env: env.NODE_ENV });

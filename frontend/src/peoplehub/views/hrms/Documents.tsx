@@ -1,139 +1,35 @@
 /**
- * People Hub → HRMS → Document Centre. Three tabs:
- *   Company Documents  HR (and the Super Admin) add one or several at a time (Name, Type, File, Acknowledgement + instructions);
- *                      everyone reads them. One that needs acknowledgement stops each
+ * People Hub → HRMS → Document Centre, laid out like a file explorer: three modules on top, then folders you open,
+ * a path to go back up, search, and the files as cards (or rows for HR's long lists).
+ *   Company Documents  folders by type (policies, handbook…). HR adds them; one that needs acknowledgement stops each
  *                      employee at sign-in (DocAckGate) until they acknowledge it.
- *   Employee Documents HR only: a table of every employee's documents (uploaded by them or by HR) with filters, and the upload
- *                      form: choose employees (all, by department, by sub department, or by name), Name, Category (HR keeps
- *                      the list), Description, File, Acknowledgement, and "Publish to Employee Portal". Unpublished ones stay with
- *                      HR and the Super Admin; published ones land in each person's My Documents and they are told (bell + email).
- *   My Documents       what HR asked me for (I upload it there, and only there), what HR sent me (reply with a file),
- *                      and what I uploaded with its status.
+ *   Employee Documents HR only. "Needs attention" folders (to verify, not published, waiting for acknowledgement,
+ *                      open requests), then a folder per category and a folder per employee. Upload / request from here.
+ *   My Documents       what HR asked me for (upload it there), then folders of what HR sent me and what I uploaded.
+ * Forms are in documents/forms.tsx, the pieces in documents/parts.tsx.
  */
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import axios from "axios";
 import { useLocation, useSearchParams } from "react-router-dom";
-import { BadgeCheck, ChevronDown, Building2, CheckCircle2, Clock, FileText, FolderOpen, Inbox, MessageSquareReply, Pencil, Plus, Search, Send, ShieldCheck, Trash2, Undo2, Upload, Users, X } from "lucide-react";
-import { Button, Card, Input, Modal, ModalBody, ModalContent, ModalFooter, ModalHeader, Pagination, Select, SelectItem, Spinner, Tab, Tabs, Textarea } from "@/components/ui";
-import { BASE, Empty, FileLink, FilePicker, Header, day, fail, ok, sizeText, useLoad } from "./common";
+import { Building2, CheckCircle2, Clock, FileStack, FolderOpen, Inbox, Plus, Search, Send, ShieldCheck, Upload, UserRound, Users, type LucideIcon } from "lucide-react";
+import { Button, Card, Input, Pagination, Select, SelectItem, Spinner } from "@/components/ui";
+import { BASE, Empty, Header, day, fail, ok, useLoad } from "./common";
+import { ALL, PAGE, publish, remove, verify, verifyReply, waitsForHr, type Audience, type Cat, type Doc, type Page, type Req } from "./documents/types";
+import { AddCompanyDocs, EmployeeDocForm, ReplyForm, RequestForm, SendBackForm } from "./documents/forms";
+import { Crumbs, DocRow, DocTile, FolderGrid, FolderTile, ListBox, Pill, ReqRow, SectionTitle, TileGrid } from "./documents/parts";
 
-interface Doc {
-  id: number; scope: string; userId: number | null; owner: string | null; department: string; category: string; categoryLabel: string; title: string; description: string;
-  file: { id: number; name: string; size: number }; status: string; remarks: string; uploadedBy: string; uploadedAt: string; verifiedBy: string | null;
-  published: boolean; publishedAt: string | null; ackRequired: boolean; instruction: string; acknowledgedAt: string | null; ackCount: number | null; employeeTypes: string[];
-  uploadedById: number; reply: { file: { id: number; name: string; size: number }; note: string; at: string } | null;
-}
-interface Cat { key: string; label: string; employeeUpload?: boolean }
-interface Req {
-  id: number; userId: number; employee: string; department: string; category: string; categoryLabel: string; title: string; note: string; dueDate: string | null; overdue: boolean;
-  requestedBy: string; requestedAt: string; status: string; documentId: number | null; fulfilledAt: string | null;
-}
-interface Page {
-  hr: boolean; company: Doc[]; person: { userId: number; name: string; department: string }; documents: Doc[];
-  companyCategories: string[]; categories: Cat[]; requests: Req[];
-  employeeTypes: Cat[];
-}
-interface Audience {
-  departments: { id: number; name: string }[]; subDepartments: { id: number; name: string; departmentId: number | null }[];
-  people: { userId: number; name: string; employeeId: string | null; subDepartmentId: number | null }[];
-}
-
-const COMPANY_FILES = ".pdf,.doc,.docx";
-const COMPANY_HINT = "PDF or Word (pdf, doc, docx) · up to 5 MB";
-const ANY_FILES = ".pdf,.xls,.xlsx,.doc,.docx,.txt,.ppt,.pptx,.gif,.jpg,.jpeg,.png";
-const ANY_HINT = "Only PDF, XLS, XLSX, DOC, DOCX, TXT, PPT, PPTX, GIF, JPG, PNG files are accepted · up to 5 MB";
-const isDocFile = (name: string) => /\.(pdf|docx?)$/i.test(name);
-const PAGE = 15;
-const ALL = "ALL";
-
-const typeText = (d: Doc, all: Cat[]) => (d.employeeTypes.length ? d.employeeTypes.map((k) => all.find((t) => t.key === k)?.label ?? k).join(", ") : "Everyone");
-const HEAD = "font-secondary text-[10.5px] font-medium uppercase tracking-label text-ink-500 dark:text-ink-400";
-
-function AckCell({ x, hr }: { x: Doc; hr?: boolean }) {
-  if (!x.ackRequired) return <span className="text-xs text-ink-400">Not required</span>;
-  // a company document: HR sees how many people have acknowledged it
-  if (hr && x.userId == null) return <span className="inline-flex items-center gap-1 text-xs font-semibold text-ink-700 dark:text-ink-200"><BadgeCheck size={14} className="text-emerald-600" />{x.ackCount ?? 0} acknowledged</span>;
-  if (!x.published) return <span className="text-xs text-ink-500">Needed once published</span>;
-  return x.acknowledgedAt
-    ? <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700"><BadgeCheck size={14} />Acknowledged {day(x.acknowledgedAt.slice(0, 10))}</span>
-    : <span className="inline-flex items-center gap-1 text-xs font-semibold text-amber-700"><Clock size={14} />Pending</span>;
-}
-
-const StatusPill = ({ x }: { x: Doc }) => {
-  if (!x.published) return <span className="bg-amber-50 px-2 py-0.5 text-[11px] font-bold text-amber-800 ring-1 ring-amber-300">Not published</span>;
-  if (x.status === "VERIFIED") return <span className="bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-700 ring-1 ring-emerald-300">{x.verifiedBy ? "Verified" : "Published"}</span>;
-  if (x.status === "REJECTED") return <span className="bg-rose-50 px-2 py-0.5 text-[11px] font-bold text-rose-700 ring-1 ring-rose-300" title={x.remarks}>Sent back</span>;
-  return <span className="bg-sky-50 px-2 py-0.5 text-[11px] font-bold text-sky-700 ring-1 ring-sky-300">Submitted</span>;
-};
-
-interface TableProps {
-  rows: Doc[]; canDelete: (d: Doc) => boolean; onDelete: (d: Doc) => void;
-  forWho?: Cat[]; showOwner?: boolean; showStatus?: boolean; ack?: boolean; hrAck?: boolean; showReply?: boolean; onPublish?: (d: Doc) => void; onVerify?: (d: Doc, ok: boolean) => void; onReply?: (d: Doc) => void;
-}
-function DocTable({ rows, canDelete, onDelete, forWho, showOwner, showStatus, ack, hrAck, showReply, onPublish, onVerify, onReply }: TableProps) {
-  const heads = [...(showOwner ? ["Employee", "Department"] : []), "Document", "Category", "File", ...(forWho ? ["For"] : []), ...(showStatus ? ["Status"] : []), ...(ack ? ["Acknowledgement"] : []), ...(showReply ? ["Employee reply"] : []), "Added", ""];
-  return (
-    <div className="overflow-x-auto">
-      <table className="w-full min-w-[900px] text-sm">
-        <thead className="bg-ink-50 text-left text-xs text-ink-500 dark:bg-ink-800"><tr>{heads.map((h, i) => <th key={i} className="px-3 py-2 font-semibold">{h}</th>)}</tr></thead>
-        <tbody>
-          {rows.map((x) => (
-            <tr key={x.id} className="border-t border-ink-100 align-top dark:border-white/5">
-              {showOwner && <td className="px-3 py-2.5 font-semibold">{x.owner}</td>}
-              {showOwner && <td className="min-w-[190px] max-w-[240px] whitespace-normal px-3 py-2.5 text-xs leading-snug text-ink-600 dark:text-ink-300">{x.department || "—"}</td>}
-              <td className="px-3 py-2.5">
-                <span className="flex items-center gap-2 font-semibold"><FileText size={15} className="shrink-0 text-ink-400" />{x.title}</span>
-                {x.description && <span className="mt-0.5 block min-w-[180px] max-w-[260px] whitespace-normal break-words text-xs leading-snug text-ink-500">{x.description}</span>}
-              </td>
-              <td className="px-3 py-2.5 text-ink-600 dark:text-ink-300">{x.categoryLabel}</td>
-              <td className="px-3 py-2.5"><FileLink file={x.file} /><span className="text-[11px] text-ink-400">{sizeText(x.file.size)}</span></td>
-              {forWho && <td className="px-3 py-2.5 text-xs text-ink-600 dark:text-ink-300">{typeText(x, forWho)}</td>}
-              {showStatus && <td className="px-3 py-2.5"><StatusPill x={x} /></td>}
-              {ack && <td className="px-3 py-2.5"><AckCell x={x} hr={hrAck} /></td>}
-              {showReply && (
-                <td className="px-3 py-2.5 text-xs">
-                  {x.reply ? <><FileLink file={x.reply.file} />{x.reply.note && <span className="block min-w-[140px] max-w-[200px] whitespace-normal break-words leading-snug text-ink-500">{x.reply.note}</span>}<span className="text-[11px] text-ink-400">{day(x.reply.at.slice(0, 10))}</span></>
-                    : x.uploadedById !== x.userId ? <span className="text-ink-400">No reply yet</span> : <span className="text-ink-300">—</span>}
-                </td>
-              )}
-              <td className="px-3 py-2.5 text-xs text-ink-500">{x.uploadedBy} · {day(x.uploadedAt.slice(0, 10))}</td>
-              <td className="whitespace-nowrap px-3 py-2.5 text-right">
-                {onReply && <Button size="sm" variant="bordered" startContent={<MessageSquareReply size={13} />} className="mr-1" onPress={() => onReply(x)}>{x.reply ? "Replace reply" : "Reply with file"}</Button>}
-                {onPublish && !x.published && <Button size="sm" color="primary" startContent={<Send size={13} />} className="mr-1" onPress={() => onPublish(x)}>Publish to employee</Button>}
-                {onVerify && x.published && x.status === "SUBMITTED" && (
-                  <>
-                    <Button size="sm" variant="bordered" startContent={<CheckCircle2 size={13} />} className="mr-1" onPress={() => onVerify(x, true)}>Verify</Button>
-                    <Button size="sm" variant="light" startContent={<Undo2 size={13} />} className="mr-1" onPress={() => onVerify(x, false)}>Send back</Button>
-                  </>
-                )}
-                {canDelete(x) && <Button isIconOnly size="sm" variant="light" aria-label={`Remove ${x.title}`} onPress={() => onDelete(x)}><Trash2 size={14} /></Button>}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
-const remove = (x: Doc, done: () => void) => { if (window.confirm(`Remove ${x.title}?`)) axios.delete(`${BASE}/documents/${x.id}`).then(() => { ok("Removed"); done(); }).catch(fail("Could not remove")); };
-const publish = (x: Doc, done: () => void) => axios.post(`${BASE}/documents/${x.id}/publish`).then(() => { ok(`${x.title} is now in ${x.owner ? `${x.owner}'s` : "their"} My Documents`, "They were told in the application and by email."); done(); }).catch(fail("Could not publish"));
-const verify = (x: Doc, good: boolean, done: () => void) => {
-  let remarks = "";
-  if (!good) { remarks = (window.prompt(`Why is ${x.title} being sent back? The employee will see this.`) ?? "").trim(); if (remarks.length < 2) return; }
-  axios.post(`${BASE}/documents/${x.id}/verify`, { ok: good, remarks }).then(() => { ok(good ? "Verified" : "Sent back"); done(); }).catch(fail("Could not save"));
-};
+type Module = "company" | "employee" | "mine";
 
 export default function DocumentsPage() {
   const mine = useLoad<Page>(`${BASE}/documents`);
-  // ?tab=company|employee|mine (the bell's Open links here): opens that tab, and reloads even when the page is already open
+  // ?tab=company|employee|mine (the bell's Open links here): opens that module, and reloads even when the page is already open
   const [params] = useSearchParams();
   const loc = useLocation();
-  const [tab, setTab] = useState(params.get("tab") ?? "company");
+  const [tab, setTab] = useState<Module>((params.get("tab") as Module) ?? "company");
   const reload = mine.load;
   const first = useRef(true);
   useEffect(() => {
-    const want = params.get("tab");
+    const want = params.get("tab") as Module | null;
     if (want) setTab(want);
     if (first.current) { first.current = false; return; }
     reload();
@@ -144,550 +40,310 @@ export default function DocumentsPage() {
   if (mine.loading && !d) return <div className="flex justify-center py-20"><Spinner /></div>;
   if (!d) return <Card className="p-10 text-center text-sm text-rose-600">{mine.error}</Card>;
   const setCats = (categories: Cat[]) => mine.setD({ ...d, categories });
+  const active: Module = tab === "employee" && !d.hr ? "mine" : tab;
+  // ?folder=… (from a notification) opens that folder, e.g. s:verify for HR
+  const start = params.get("folder") ?? "";
+
+  const me = d.person.userId;
+  const openReqs = d.requests.filter((x) => x.status === "OPEN").length;
+  const modules: { key: Module; icon: LucideIcon; label: string; sub: string; alert?: number }[] = [
+    { key: "company", icon: Building2, label: "Company Documents", sub: `Policies, handbook and forms · ${d.company.length} ${d.company.length === 1 ? "file" : "files"}` },
+    ...(d.hr ? [{ key: "employee" as Module, icon: Users, label: "Employee Documents", sub: "Everyone's files, uploads to verify and requests" }] : []),
+    { key: "mine", icon: FolderOpen, label: "My Documents", sub: openReqs ? `${openReqs} ${openReqs === 1 ? "document" : "documents"} requested from you` : `${d.documents.filter((x) => x.uploadedById !== me).length} from HR · ${d.documents.filter((x) => x.uploadedById === me).length} uploaded`, alert: openReqs },
+  ];
+
   return (
-    <section className="flex flex-col gap-6">
-      <Header title="Document Centre" sub="Company policies and forms, the documents HR shares with each employee, and your own documents." />
-      <Card className="p-0">
-        <div className="px-5 pt-3">
-          <Tabs aria-label="Documents" selectedKey={tab === "employee" && !d.hr ? "mine" : tab} onSelectionChange={(k) => setTab(String(k))}>
-            <Tab key="company" title={<span className="flex items-center gap-2"><Building2 size={15} />Company Documents</span>}>
-              <div className="pb-6 pt-3"><Company d={d} onChanged={mine.load} /></div>
-            </Tab>
-            {d.hr ? (
-              <Tab key="employee" title={<span className="flex items-center gap-2"><Users size={15} />Employee Documents</span>}>
-                <div className="pb-6 pt-3"><EmployeeDocs d={d} onCats={setCats} /></div>
-              </Tab>
-            ) : null}
-            <Tab key="mine" title={<span className="flex items-center gap-2"><FolderOpen size={15} />My Documents</span>}>
-              <div className="flex flex-col gap-5 pb-6 pt-3"><Mine d={d} onChanged={mine.load} onCats={setCats} /></div>
-            </Tab>
-          </Tabs>
-        </div>
-      </Card>
+    <section className="flex flex-col gap-5">
+      <Header title="Document Centre" sub="Company policies, the documents HR shares with each employee, and your own documents, in folders." />
+      <div role="tablist" aria-label="Document Centre" className={`grid gap-3 ${modules.length === 3 ? "md:grid-cols-3" : "sm:grid-cols-2"}`}>
+        {modules.map((m) => {
+          const on = active === m.key;
+          return (
+            <button key={m.key} role="tab" aria-selected={on} type="button" onClick={() => setTab(m.key)} data-module={m.key}
+              className={`relative flex items-center gap-3 border p-4 text-left transition focus-ring ${on ? "border-brand-500 bg-brand-50/70 shadow-[inset_0_-3px_0_#ff6a1f] dark:bg-brand-500/10" : "border-ink-200 bg-white hover:border-ink-300 dark:border-white/10 dark:bg-ink-900"}`}>
+              <span className={`flex h-11 w-11 shrink-0 items-center justify-center ${on ? "bg-brand-500 text-white" : "bg-ink-100 text-ink-500 dark:bg-white/5 dark:text-ink-300"}`}><m.icon size={20} /></span>
+              <span className="min-w-0 flex-1">
+                <span className={`block text-[15px] font-bold ${on ? "text-brand-700 dark:text-brand-300" : "text-ink-900 dark:text-white"}`}>{m.label}</span>
+                <span className="block truncate text-xs text-ink-500">{m.sub}</span>
+              </span>
+              {!!m.alert && <span className="flex h-6 min-w-6 items-center justify-center bg-brand-500 px-1.5 text-xs font-bold text-white">{m.alert}</span>}
+            </button>
+          );
+        })}
+      </div>
+      {active === "company" && <Company key="company" d={d} onChanged={reload} />}
+      {active === "employee" && d.hr && <EmployeeDocs key={`employee:${start}`} start={start} d={d} onCats={setCats} />}
+      {active === "mine" && <Mine key={`mine:${start}`} start={start} d={d} onChanged={reload} onCats={setCats} />}
     </section>
   );
 }
 
+// ── the explorer frame ──────────────────────────────────────────────────────────────────────────
+
+function Explorer({ crumbs, q, onQ, placeholder, actions, children }: {
+  crumbs: { label: string; onClick?: () => void }[]; q: string; onQ: (v: string) => void; placeholder: string; actions?: ReactNode; children: ReactNode;
+}) {
+  return (
+    <Card className="p-0">
+      <div className="flex flex-wrap items-center gap-3 border-b border-ink-100 px-5 py-3.5 dark:border-white/5">
+        <div className="min-w-0 flex-1"><Crumbs parts={crumbs} /></div>
+        <Input aria-label="Search" size="sm" className="w-full sm:w-72" placeholder={placeholder} value={q} onValueChange={onQ} isClearable onClear={() => onQ("")} startContent={<Search size={14} className="text-ink-400" />} />
+        {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
+      </div>
+      <div className="flex flex-col gap-6 p-5">{children}</div>
+    </Card>
+  );
+}
+
+const latest = (rows: Doc[]) => rows.reduce((a, x) => (x.uploadedAt > a ? x.uploadedAt : a), "");
+const hit = (x: Doc, q: string) => `${x.title} ${x.categoryLabel} ${x.file.name} ${x.owner ?? ""} ${x.description}`.toLowerCase().includes(q.trim().toLowerCase());
+const files = (n: number) => `${n} ${n === 1 ? "file" : "files"}`;
+const sub = (rows: Doc[]) => (rows.length ? `${files(rows.length)} · updated ${day(latest(rows).slice(0, 10))}` : "Empty");
+
 // ── Company Documents ───────────────────────────────────────────────────────────────────────────
 
 function Company({ d, onChanged }: { d: Page; onChanged: () => void }) {
-  const [cat, setCat] = useState("ALL");
-  const [add, setAdd] = useState(false);
-  const rows = useMemo(() => d.company.filter((x) => cat === "ALL" || x.category === cat), [d, cat]);
-  return (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap gap-1.5">
-          {["ALL", ...d.companyCategories].map((c) => (
-            <button key={c} type="button" onClick={() => setCat(c)} className={`border px-3 py-1 text-xs font-semibold ${cat === c ? "border-brand-600 bg-brand-600 text-white" : "border-ink-200 text-ink-600 hover:border-ink-400 dark:border-white/10 dark:text-ink-300"}`}>
-              {c === "ALL" ? "All" : c} <span className="opacity-70">{c === "ALL" ? d.company.length : d.company.filter((x) => x.category === c).length}</span>
-            </button>
-          ))}
-        </div>
-        {d.hr && <Button color="primary" startContent={<Plus size={15} />} onPress={() => setAdd(true)}>Add company documents</Button>}
-      </div>
-      {rows.length ? <DocTable ack hrAck={d.hr} rows={rows} canDelete={() => d.hr} onDelete={(x) => remove(x, onChanged)} />
-        : <Empty icon={Building2} title="No company documents yet" text={d.hr ? "Add the policies, handbook and holiday calendar." : "HR adds policies and the handbook here."} />}
-      {add && <AddCompanyDocs onClose={() => setAdd(false)} types={d.companyCategories} onDone={() => { setAdd(false); onChanged(); }} />}
-    </div>
-  );
-}
-
-interface CompanyRow { key: number; title: string; category: string; file: { id: number; name: string } | null; ack: boolean; instruction: string; types: string[] }
-let rowKey = 1;
-const blankRow = (category: string): CompanyRow => ({ key: rowKey++, title: "", category, file: null, ack: false, instruction: "", types: [] });
-
-/** One or several company documents in one go: Name, Type, File, Acknowledgement + instructions, who sees it */
-function AddCompanyDocs({ onClose, types, onDone }: { onClose: () => void; types: string[]; onDone: () => void }) {
-  const [rows, setRows] = useState<CompanyRow[]>([blankRow(types[0] ?? "")]);
-  const [err, setErr] = useState("");
-  const [busy, setBusy] = useState(false);
-  const set = (key: number, patch: Partial<CompanyRow>) => { setRows((r) => r.map((x) => (x.key === key ? { ...x, ...patch } : x))); setErr(""); };
-  const save = async () => {
-    for (const [i, x] of rows.entries()) {
-      const at = `Document ${i + 1}: `;
-      if (x.title.trim().length < 2) return setErr(`${at}name the document.`);
-      if (!x.file) return setErr(`${at}choose the file.`);
-      if (!isDocFile(x.file.name)) return setErr(`${at}the file must be a PDF or Word file.`);
-      if (x.ack && x.instruction.trim().length < 5) return setErr(`${at}write the instructions for employees.`);
-    }
-    setBusy(true); setErr("");
-    let done = 0;
-    try {
-      for (const x of rows) {
-        await axios.post(`${BASE}/documents`, {
-          scope: "COMPANY", userId: null, category: x.category, title: x.title.trim(), fileId: x.file!.id,
-          ackRequired: x.ack, instruction: x.ack ? x.instruction.trim() : "",
-        });
-        done++;
-      }
-      ok(done === 1 ? "Document added" : `${done} documents added`);
-      onDone();
-    } catch (e) {
-      const msg = (e as { response?: { data?: { message?: string } } })?.response?.data?.message ?? "Could not add the documents.";
-      setErr(done ? `${done} added. Document ${done + 1}: ${msg}` : `Document 1: ${msg}`);
-      setRows((r) => r.slice(done)); // the ones already saved are not sent twice
-      if (done) onDone();
-    } finally { setBusy(false); }
-  };
-  return (
-    <Modal isOpen isDismissable={false} onOpenChange={(o) => { if (!o) onClose(); }} size="3xl" scrollBehavior="inside">
-      <ModalContent>
-        <ModalHeader>Add company documents</ModalHeader>
-        <ModalBody>
-          {rows.map((x, i) => (
-            <div key={x.key} className="flex flex-col gap-3 border border-ink-200 p-4 dark:border-white/10">
-              <div className="flex items-center justify-between">
-                <p className="text-sm font-bold text-ink-900 dark:text-white">Company document {i + 1}</p>
-                {rows.length > 1 && <button type="button" aria-label={`Remove document ${i + 1}`} className="text-ink-400 hover:text-rose-600" onClick={() => setRows((r) => r.filter((y) => y.key !== x.key))}><X size={16} /></button>}
-              </div>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <Input label="Name of document *" size="sm" value={x.title} onValueChange={(v) => set(x.key, { title: v })} placeholder="e.g. Asset Policy" />
-                <Select label="Type of document *" size="sm" selectedKeys={x.category ? [x.category] : []} onChange={(e) => e.target.value && set(x.key, { category: e.target.value })}>
-                  {types.map((c) => <SelectItem key={c}>{c}</SelectItem>)}
-                </Select>
-              </div>
-              <FilePicker value={x.file} onChange={(v) => set(x.key, { file: v })} label="Choose file *" accept={COMPANY_FILES} hint={COMPANY_HINT} />
-              <label className="flex cursor-pointer items-center gap-2 text-sm font-semibold text-ink-900 dark:text-white">
-                <input type="checkbox" className="h-4 w-4 accent-[#ff6a1f]" checked={x.ack} onChange={(e) => set(x.key, { ack: e.target.checked })} />Acknowledgement required
-              </label>
-              {x.ack && <Textarea label="Instructions for Employees *" size="sm" minRows={3} maxLength={1000} value={x.instruction} onValueChange={(v) => set(x.key, { instruction: v })}
-                placeholder="Write instructions: what they must read and agree to. Employees see this and cannot use the application until they acknowledge." />}
-            </div>
-          ))}
-          <button type="button" onClick={() => setRows((r) => [...r, blankRow(types[0] ?? "")])} className="self-end text-sm font-semibold text-brand-600 hover:underline">+ Add another company document</button>
-          {err && <p role="alert" className="text-sm font-medium text-rose-600">{err}</p>}
-        </ModalBody>
-        <ModalFooter><Button variant="bordered" onPress={onClose}>Cancel</Button><Button color="primary" isLoading={busy} onPress={() => void save()}>Save</Button></ModalFooter>
-      </ModalContent>
-    </Modal>
-  );
-}
-
-// ── Choosing employees: all, by department, by sub department, or by name ──────────────────────
-
-interface Pick { everyone: boolean; deps: string[]; subs: string[]; users: string[] }
-const NO_PICK: Pick = { everyone: false, deps: [], subs: [], users: [] };
-
-function chosenOf(a: Audience | null, p: Pick): number[] {
-  if (!a) return [];
-  if (p.everyone) return a.people.map((x) => x.userId);
-  const subsOfDeps = new Set(a.subDepartments.filter((s) => s.departmentId != null && p.deps.includes(String(s.departmentId))).map((s) => s.id));
-  const ids = new Set(p.users.map(Number));
-  for (const x of a.people) if (x.subDepartmentId != null && (subsOfDeps.has(x.subDepartmentId) || p.subs.includes(String(x.subDepartmentId)))) ids.add(x.userId);
-  return [...ids];
-}
-
-/** Employees by name: a field like the two selects beside it; it opens a searchable check list underneath */
-function PeopleList({ people, value, onChange }: { people: Audience["people"]; value: string[]; onChange: (v: string[]) => void }) {
+  const [folder, setFolder] = useState<string | null>(null);
   const [q, setQ] = useState("");
-  const [open, setOpen] = useState(false);
-  const shown = people.filter((p) => `${p.name} ${p.employeeId ?? ""}`.toLowerCase().includes(q.trim().toLowerCase()));
-  const set = new Set(value);
-  const names = people.filter((p) => set.has(String(p.userId))).map((p) => p.name);
+  const [add, setAdd] = useState(false);
+  const cats = useMemo(() => [...new Set([...d.companyCategories, ...d.company.map((x) => x.category)])], [d]);
+  const pending = d.hr ? [] : d.company.filter((x) => x.ackRequired && !x.acknowledgedAt);
+  const tile = (x: Doc) => <DocTile key={x.id} x={x} hr={d.hr} onDelete={d.hr ? () => remove(x, onChanged) : undefined} />;
+  const inFolder = folder ? d.company.filter((x) => x.category === folder) : [];
+  const found = q.trim() ? (folder ? inFolder : d.company).filter((x) => hit(x, q)) : null;
+  const root = () => { setFolder(null); setQ(""); };
   return (
-    <div className="flex flex-col gap-2" data-testid="people-list">
-      <button type="button" aria-expanded={open} aria-label="Employees by name" onClick={() => setOpen((o) => !o)}
-        className="flex h-12 w-full items-center justify-between border border-ink-200 bg-white px-3 text-left transition-colors hover:border-ink-400 dark:border-white/10 dark:bg-transparent dark:hover:border-white/30">
-        <span className="flex min-w-0 flex-col">
-          <span className="text-[10px] font-semibold uppercase tracking-widest text-ink-600 dark:text-ink-300">Employees</span>
-          <span className="truncate text-sm">{names.length ? names.join(", ") : "Any"}</span>
-        </span>
-        <ChevronDown size={16} className={`shrink-0 text-ink-500 transition-transform ${open ? "rotate-180" : ""}`} />
-      </button>
-      {open && (
-        <div className="flex flex-col gap-1.5 border border-ink-200 p-2 dark:border-white/10">
-          <Input aria-label="Search employees" size="sm" placeholder={`Search ${people.length} people`} value={q} onValueChange={setQ} startContent={<Search size={14} className="text-ink-400" />} isClearable onClear={() => setQ("")} />
-          <ul className="max-h-48 overflow-y-auto">
-            {shown.length === 0 && <li className="px-3 py-2 text-xs text-ink-500">No one matches.</li>}
-            {shown.map((p) => (
-              <li key={p.userId}>
-                <label className="flex cursor-pointer items-center gap-2 px-3 py-1.5 text-sm hover:bg-ink-50 dark:hover:bg-white/5">
-                  <input type="checkbox" className="h-4 w-4 accent-[#ff6a1f]" checked={set.has(String(p.userId))}
-                    onChange={(e) => onChange(e.target.checked ? [...value, String(p.userId)] : value.filter((x) => x !== String(p.userId)))} />
-                  <span className="truncate">{p.name}{p.employeeId ? <span className="text-ink-400"> [{p.employeeId}]</span> : null}</span>
-                </label>
-              </li>
-            ))}
-          </ul>
-        </div>
+    <Explorer crumbs={[{ label: "Company Documents", onClick: root }, ...(folder ? [{ label: folder }] : [])]} q={q} onQ={setQ}
+      placeholder={folder ? `Search in ${folder}` : "Search company documents"}
+      actions={d.hr && <Button color="primary" startContent={<Plus size={15} />} onPress={() => setAdd(true)}>Add documents</Button>}>
+      {pending.length > 0 && (
+        <p role="status" className="flex items-center gap-2 border-l-4 border-amber-400 bg-amber-50 px-4 py-2.5 text-sm text-amber-900 dark:bg-amber-500/10 dark:text-amber-200">
+          <ShieldCheck size={16} className="shrink-0" />{pending.length} {pending.length === 1 ? "document needs" : "documents need"} your acknowledgement. You are asked when you sign in.
+        </p>
       )}
-    </div>
-  );
-}
-
-function AudiencePicker({ aud, loading, pick, onChange, count }: { aud: Audience | null; loading: boolean; pick: Pick; onChange: (p: Pick) => void; count: number }) {
-  const subOptions = aud ? aud.subDepartments.filter((s) => !pick.deps.length || (s.departmentId != null && pick.deps.includes(String(s.departmentId)))) : [];
-  return (
-    <div className="flex flex-col gap-3 border border-ink-200 p-3 dark:border-white/10">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className={HEAD}>Employees *</p>
-        <span data-testid="chosen-count" className="bg-ink-100 px-2 py-0.5 text-xs font-bold text-ink-700 dark:bg-white/10 dark:text-white">{count} selected</span>
-      </div>
-      {loading && !aud ? <Spinner size="sm" /> : (
+      {found ? (
+        found.length ? <><SectionTitle>{files(found.length)} found</SectionTitle><TileGrid>{found.map(tile)}</TileGrid></> : <Empty icon={Search} title="Nothing found" text="Try another word." />
+      ) : folder ? (
+        inFolder.length ? <TileGrid>{inFolder.map(tile)}</TileGrid> : <Empty icon={FolderOpen} title="This folder is empty" text={d.hr ? "Add a document and choose this type." : "HR has not added anything here yet."} />
+      ) : d.company.length || d.hr ? (
         <>
-          <label className="flex cursor-pointer items-center gap-2 text-sm font-semibold text-ink-900 dark:text-white">
-            <input type="checkbox" className="h-4 w-4 accent-[#ff6a1f]" checked={pick.everyone} onChange={(e) => onChange({ ...pick, everyone: e.target.checked })} />All employees
-          </label>
-          <div className={`grid items-start gap-3 sm:grid-cols-2 ${pick.everyone ? "pointer-events-none opacity-40" : ""}`}>
-            <Select label="Department" size="sm" selectionMode="multiple" placeholder="Any" selectedKeys={new Set(pick.deps)} onSelectionChange={(k) => onChange({ ...pick, deps: [...k].map(String), subs: [] })}>
-              {(aud?.departments ?? []).map((x) => <SelectItem key={String(x.id)}>{x.name}</SelectItem>)}
-            </Select>
-            <Select label="Sub department" size="sm" selectionMode="multiple" placeholder="Any" selectedKeys={new Set(pick.subs)} onSelectionChange={(k) => onChange({ ...pick, subs: [...k].map(String) })}>
-              {subOptions.map((x) => <SelectItem key={String(x.id)}>{x.name}</SelectItem>)}
-            </Select>
-            <div className="sm:col-span-2"><PeopleList people={aud?.people ?? []} value={pick.users} onChange={(users) => onChange({ ...pick, users })} /></div>
+          <div>
+            <SectionTitle>Folders</SectionTitle>
+            <FolderGrid>{cats.map((c) => { const rows = d.company.filter((x) => x.category === c); return <FolderTile key={c} f={{ key: c, label: c, count: rows.length, sub: sub(rows), tone: rows.length ? "brand" : "ink", alert: pending.filter((x) => x.category === c).length }} onOpen={() => setFolder(c)} />; })}</FolderGrid>
           </div>
+          {d.company.length > 0 && (
+            <div>
+              <SectionTitle>Recently added</SectionTitle>
+              <TileGrid>{[...d.company].sort((a, b) => b.uploadedAt.localeCompare(a.uploadedAt)).slice(0, 3).map(tile)}</TileGrid>
+            </div>
+          )}
         </>
-      )}
-    </div>
+      ) : <Empty icon={Building2} title="No company documents yet" text="HR adds policies and the handbook here." />}
+      {add && <AddCompanyDocs onClose={() => setAdd(false)} types={d.companyCategories} onDone={() => { setAdd(false); onChanged(); }} />}
+    </Explorer>
   );
 }
 
-// ── Employee Documents (HR): every employee's documents, and the requests HR made ──────────────
+// ── Employee Documents (HR) ─────────────────────────────────────────────────────────────────────
 
-function EmployeeDocs({ d, onCats }: { d: Page; onCats: (c: Cat[]) => void }) {
+const SMART: { key: string; label: string; icon: LucideIcon; tone: "sky" | "amber" | "rose"; test: (x: Doc) => boolean; empty: string }[] = [
+  { key: "s:verify", label: "Waiting for verification", icon: CheckCircle2, tone: "sky", test: waitsForHr, empty: "Nothing to verify. Uploads and signed copies from employees land here." },
+  { key: "s:draft", label: "Not published", icon: Send, tone: "amber", test: (x) => !x.published, empty: "Everything you uploaded is published." },
+  { key: "s:ack", label: "Waiting for acknowledgement", icon: Clock, tone: "amber", test: (x) => x.ackRequired && x.published && !x.acknowledgedAt, empty: "Everyone has acknowledged what they had to." },
+];
+
+function EmployeeDocs({ d, onCats, start }: { d: Page; onCats: (c: Cat[]) => void; start?: string }) {
   const all = useLoad<Doc[]>(`${BASE}/documents/employees`);
   const reqs = useLoad<Req[]>(`${BASE}/documents/requests`);
-  const [view, setView] = useState<"docs" | "requests">("docs");
+  const aud = useLoad<Audience>(`${BASE}/documents/audience`);
+  const [folder, setFolder] = useState<string | null>(start || null);
+  const [q, setQ] = useState("");
+  const [who, setWho] = useState("");
+  const [allPeople, setAllPeople] = useState(false);
+  const [dept, setDept] = useState(ALL);
+  const [page, setPage] = useState(1);
+  const [reqView, setReqView] = useState<"OPEN" | "ALL">("OPEN");
   const [form, setForm] = useState(false);
   const [ask, setAsk] = useState(false);
-  const [q, setQ] = useState("");
-  const [cat, setCat] = useState(ALL);
-  const [dept, setDept] = useState(ALL);
-  const [status, setStatus] = useState(ALL);
-  const aud = useLoad<Audience>(`${BASE}/documents/audience`);
-  const [page, setPage] = useState(1);
+  const [back, setBack] = useState<{ doc: Doc; reply: boolean } | null>(null);
   const rows = all.d ?? [];
-  const open = (reqs.d ?? []).filter((x) => x.status === "OPEN").length;
-  // every department (not only those with documents); a document belongs to its employee's department
-  const depts = useMemo(() => [...(aud.d?.departments ?? [])].sort((a, b) => a.name.localeCompare(b.name)), [aud.d]);
+  const requests = reqs.d ?? [];
+  const reload = () => { all.load(); reqs.load(); };
+  const open = (k: string | null) => { setFolder(k); setQ(""); setDept(ALL); setPage(1); };
+
   const deptOf = useMemo(() => {
     const subToDep = new Map((aud.d?.subDepartments ?? []).map((s) => [s.id, s.departmentId]));
     return new Map((aud.d?.people ?? []).map((p) => [p.userId, p.subDepartmentId == null ? null : subToDep.get(p.subDepartmentId) ?? null]));
   }, [aud.d]);
-  const shown = useMemo(() => rows.filter((x) => {
-    if (q.trim() && !`${x.owner} ${x.title} ${x.file.name}`.toLowerCase().includes(q.trim().toLowerCase())) return false;
-    if (cat !== ALL && x.category !== cat) return false;
-    if (dept !== ALL && (x.userId == null || String(deptOf.get(x.userId) ?? "") !== dept)) return false;
-    if (status === "DRAFT" && x.published) return false;
-    if (status === "PUBLISHED" && !x.published) return false;
-    if (status === "SUBMITTED" && !(x.published && x.status === "SUBMITTED")) return false;
-    if (status === "ACK" && !(x.ackRequired && x.published && !x.acknowledgedAt)) return false;
-    return true;
-  }), [rows, q, cat, dept, status, deptOf]);
+  const depts = useMemo(() => [...(aud.d?.departments ?? [])].sort((a, b) => a.name.localeCompare(b.name)), [aud.d]);
+  const cats = useMemo(() => [...new Map(rows.map((x) => [x.category, x.categoryLabel])).entries()].sort((a, b) => a[1].localeCompare(b[1])), [rows]);
+  const people = useMemo(() => {
+    const m = new Map<number, { id: number; name: string; dept: string; docs: Doc[] }>();
+    for (const x of rows) if (x.userId != null) { const p = m.get(x.userId) ?? { id: x.userId, name: x.owner ?? "?", dept: x.department, docs: [] }; p.docs.push(x); m.set(x.userId, p); }
+    return [...m.values()].sort((a, b) => a.name.localeCompare(b.name));
+  }, [rows]);
+
+  const smart = SMART.find((s) => s.key === folder);
+  const person = folder?.startsWith("p:") ? people.find((p) => String(p.id) === folder.slice(2)) : undefined;
+  const catKey = folder?.startsWith("c:") ? folder.slice(2) : null;
+  const label = smart?.label ?? person?.name ?? (catKey ? cats.find((c) => c[0] === catKey)?.[1] ?? catKey : folder === "requests" ? "Requests" : folder === "all" ? "All documents" : "");
+  const base = smart ? rows.filter(smart.test) : person ? person.docs : catKey ? rows.filter((x) => x.category === catKey) : rows;
+  const shown = base.filter((x) => (!q.trim() || hit(x, q)) && (dept === ALL || (x.userId != null && String(deptOf.get(x.userId) ?? "") === dept)));
   const pages = Math.max(1, Math.ceil(shown.length / PAGE));
   const cur = Math.min(page, pages);
-  const cats = useMemo(() => [...new Map([...d.categories, ...rows.map((x) => ({ key: x.category, label: x.categoryLabel }))].map((c) => [c.key, c])).values()], [d.categories, rows]);
-  const reload = () => { all.load(); reqs.load(); };
-  return (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex gap-1.5">
-          {([["docs", `Documents${all.d ? ` (${rows.length})` : ""}`], ["requests", `Requests${reqs.d ? ` (${open} open)` : ""}`]] as const).map(([k, label]) => (
-            <button key={k} type="button" onClick={() => setView(k)} className={`border px-3 py-1.5 text-xs font-semibold ${view === k ? "border-brand-600 bg-brand-600 text-white" : "border-ink-200 text-ink-600 hover:border-ink-400 dark:border-white/10 dark:text-ink-300"}`}>{label}</button>
-          ))}
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <Button variant="bordered" startContent={<Inbox size={15} />} onPress={() => setAsk(true)}>Request a document</Button>
-          <Button color="primary" startContent={<Upload size={15} />} onPress={() => setForm(true)}>Upload documents</Button>
-        </div>
-      </div>
-      {view === "docs" ? (
-        <>
-          <p className="text-sm text-ink-500">Every employee's documents, whether they uploaded them or HR did. {all.d ? `${shown.length} of ${rows.length} shown.` : ""}</p>
-          <div className="grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <Input label="Search" labelPlacement="outside" placeholder="Employee, document or file" size="sm" value={q} onValueChange={(v) => { setQ(v); setPage(1); }} startContent={<Search size={14} className="text-ink-400" />} isClearable onClear={() => setQ("")} />
-            <Select aria-label="Category" label="Category" labelPlacement="outside" size="sm" selectedKeys={[cat]} onSelectionChange={(k) => { setCat(String([...k][0] ?? ALL)); setPage(1); }}>
-              {[<SelectItem key={ALL}>All categories</SelectItem>, ...cats.map((c) => <SelectItem key={c.key}>{c.label}</SelectItem>)]}
-            </Select>
-            <Select aria-label="Department" label="Department" labelPlacement="outside" size="sm" selectedKeys={[dept]} onSelectionChange={(k) => { setDept(String([...k][0] ?? ALL)); setPage(1); }}>
-              {[<SelectItem key={ALL}>All departments</SelectItem>, ...depts.map((x) => <SelectItem key={String(x.id)}>{x.name}</SelectItem>)]}
-            </Select>
-            <Select aria-label="Status" label="Status" labelPlacement="outside" size="sm" selectedKeys={[status]} onSelectionChange={(k) => { setStatus(String([...k][0] ?? ALL)); setPage(1); }}>
-              <SelectItem key={ALL}>All statuses</SelectItem><SelectItem key="PUBLISHED">Published</SelectItem><SelectItem key="DRAFT">Not published</SelectItem>
-              <SelectItem key="SUBMITTED">Waiting for verification</SelectItem><SelectItem key="ACK">Waiting for acknowledgement</SelectItem>
-            </Select>
-          </div>
-          {all.loading && !all.d ? <div className="flex justify-center py-10"><Spinner /></div>
-            : all.error ? <p className="text-sm text-rose-600">{all.error}</p>
-            : shown.length ? (
-              <>
-                <DocTable showOwner showStatus ack showReply rows={shown.slice((cur - 1) * PAGE, cur * PAGE)} canDelete={() => true} onDelete={(x) => remove(x, reload)} onPublish={(x) => void publish(x, reload)} onVerify={(x, good) => verify(x, good, reload)} />
-                {pages > 1 && <div className="flex justify-center"><Pagination showControls page={cur} total={pages} onChange={setPage} variant="light" /></div>}
-              </>
-            ) : <Empty icon={Users} title={rows.length ? "No documents match" : "No employee documents yet"} text={rows.length ? "Change the filters." : "Upload pay slips, letters and other documents for your employees."} />}
-        </>
-      ) : (
-        reqs.loading && !reqs.d ? <div className="flex justify-center py-10"><Spinner /></div>
-          : reqs.error ? <p className="text-sm text-rose-600">{reqs.error}</p>
-          : (reqs.d ?? []).length ? <RequestTable rows={reqs.d ?? []} onCancel={(x) => { if (window.confirm(`Cancel the request for ${x.title} from ${x.employee}?`)) axios.delete(`${BASE}/documents/requests/${x.id}`).then(() => { ok("Request cancelled"); reload(); }).catch(fail("Could not cancel")); }} />
-          : <Empty icon={Inbox} title="No requests yet" text="Ask an employee for a document: they are told, upload it, and you see it here." />
-      )}
-      {form && <EmployeeDocForm hr categories={d.categories} onCats={onCats} onClose={() => setForm(false)} onSaved={reload} />}
-      {ask && <RequestForm categories={d.categories} onClose={() => setAsk(false)} onSaved={() => { reload(); setView("requests"); }} />}
-    </div>
-  );
-}
+  const openReqs = requests.filter((x) => x.status === "OPEN");
 
-const ReqPill = ({ x }: { x: Req }) =>
-  x.status === "FULFILLED" ? <span className="bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-700 ring-1 ring-emerald-300">Uploaded {day((x.fulfilledAt ?? "").slice(0, 10))}</span>
-    : x.status === "CANCELLED" ? <span className="bg-ink-100 px-2 py-0.5 text-[11px] font-bold text-ink-600 ring-1 ring-ink-300">Cancelled</span>
-    : x.overdue ? <span className="bg-rose-50 px-2 py-0.5 text-[11px] font-bold text-rose-700 ring-1 ring-rose-300">Overdue</span>
-    : <span className="bg-amber-50 px-2 py-0.5 text-[11px] font-bold text-amber-800 ring-1 ring-amber-300">Waiting for upload</span>;
-
-function RequestTable({ rows, onCancel, onUpload }: { rows: Req[]; onCancel?: (x: Req) => void; onUpload?: (x: Req) => void }) {
-  const hrView = !!onCancel;
-  const heads = [...(hrView ? ["Employee", "Department"] : []), "Document asked for", "Category", "Note", "Requested", "Due", "Status", ""];
-  return (
-    <div className="overflow-x-auto">
-      <table className="w-full min-w-[820px] text-sm">
-        <thead className="bg-ink-50 text-left text-xs text-ink-500 dark:bg-ink-800"><tr>{heads.map((h, i) => <th key={i} className="px-3 py-2 font-semibold">{h}</th>)}</tr></thead>
-        <tbody>
-          {rows.map((x) => (
-            <tr key={x.id} className="border-t border-ink-100 align-top dark:border-white/5">
-              {hrView && <td className="px-3 py-2.5 font-semibold">{x.employee}</td>}
-              {hrView && <td className="min-w-[190px] max-w-[240px] whitespace-normal px-3 py-2.5 text-xs leading-snug text-ink-600 dark:text-ink-300">{x.department || "—"}</td>}
-              <td className="px-3 py-2.5 font-semibold">{x.title}</td>
-              <td className="px-3 py-2.5 text-ink-600 dark:text-ink-300">{x.categoryLabel}</td>
-              <td className="min-w-[200px] max-w-[280px] whitespace-normal break-words px-3 py-2.5 text-xs leading-snug text-ink-500">{x.note || "—"}</td>
-              <td className="px-3 py-2.5 text-xs text-ink-500">{x.requestedBy} · {day(x.requestedAt.slice(0, 10))}</td>
-              <td className="px-3 py-2.5 text-xs">{x.dueDate ? day(x.dueDate) : "—"}</td>
-              <td className="px-3 py-2.5"><ReqPill x={x} /></td>
-              <td className="whitespace-nowrap px-3 py-2.5 text-right">
-                {onUpload && x.status === "OPEN" && <Button size="sm" color="primary" startContent={<Upload size={13} />} onPress={() => onUpload(x)}>Upload</Button>}
-                {onCancel && x.status === "OPEN" && <Button size="sm" variant="light" onPress={() => onCancel(x)}>Cancel request</Button>}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
-/** HR asks employees for a document */
-function RequestForm({ categories, onClose, onSaved }: { categories: Cat[]; onClose: () => void; onSaved: () => void }) {
-  const aud = useLoad<Audience>(`${BASE}/documents/audience`);
-  const [pick, setPick] = useState<Pick>(NO_PICK);
-  const [f, setF] = useState({ category: categories[0]?.key ?? "", title: "", note: "", dueDate: "" });
-  const [err, setErr] = useState("");
-  const [busy, setBusy] = useState(false);
-  const chosen = useMemo(() => chosenOf(aud.d, pick), [aud.d, pick]);
-  const save = () => {
-    if (!chosen.length) return setErr("Choose the employees.");
-    if (!f.category) return setErr("Pick the category of document you need.");
-    if (chosen.length > 1 && !window.confirm(`Ask ${chosen.length} employees for this document and tell them all?`)) return;
-    setBusy(true); setErr("");
-    axios.post(`${BASE}/documents/requests`, { userIds: chosen, category: f.category, title: f.title.trim(), note: f.note.trim(), dueDate: f.dueDate || null })
-      .then(() => { ok(`Requested from ${chosen.length} ${chosen.length === 1 ? "employee" : "employees"}`, "They were told in the application and by email."); onSaved(); onClose(); })
-      .catch((e) => setErr(e?.response?.data?.message ?? "Could not send the request.")).finally(() => setBusy(false));
-  };
-  return (
-    <Modal isOpen isDismissable={false} onOpenChange={(o) => { if (!o) onClose(); }} size="3xl" scrollBehavior="inside">
-      <ModalContent>
-        <ModalHeader>Request a document from employees</ModalHeader>
-        <ModalBody>
-          <AudiencePicker aud={aud.d} loading={aud.loading} pick={pick} onChange={(p) => { setPick(p); setErr(""); }} count={chosen.length} />
-          <Select label="Category *" size="sm" placeholder="Select a category" selectedKeys={f.category ? [f.category] : []} onChange={(e) => e.target.value && setF({ ...f, category: e.target.value })}>
-            {categories.map((c) => <SelectItem key={c.key}>{c.label}</SelectItem>)}
-          </Select>
-          <Input label="What you need (optional)" size="sm" value={f.title} onValueChange={(v) => setF({ ...f, title: v })} placeholder="e.g. Latest salary slip" />
-          <Textarea label="Note for the employee" size="sm" minRows={3} maxLength={1000} value={f.note} onValueChange={(v) => setF({ ...f, note: v })} placeholder="Anything they should know, e.g. a clear scan, both sides" />
-          <Input type="date" label="Needed by" size="sm" value={f.dueDate} onValueChange={(v) => setF({ ...f, dueDate: v })} />
-          {err && <p role="alert" className="text-sm font-medium text-rose-600">{err}</p>}
-        </ModalBody>
-        <ModalFooter><Button variant="bordered" onPress={onClose}>Cancel</Button><Button color="primary" isLoading={busy} onPress={save}>Send request</Button></ModalFooter>
-      </ModalContent>
-    </Modal>
-  );
-}
-
-// ── The upload form (HR for many employees; an employee for themselves) ────────────────────────
-
-function EmployeeDocForm({ hr, categories, onCats, onClose, onSaved, selfId, request }: {
-  hr?: boolean; categories: Cat[]; onCats: (c: Cat[]) => void; onClose: () => void; onSaved: () => void; selfId?: number; request?: Req;
-}) {
-  const aud = useLoad<Audience>(hr ? `${BASE}/documents/audience` : null);
-  const [pick, setPick] = useState<Pick>(NO_PICK);
-  const [f, setF] = useState({ title: request?.title ?? "", category: request?.category ?? categories[0]?.key ?? "", description: "", ack: false, instruction: "", publish: false });
-  const [file, setFile] = useState<{ id: number; name: string } | null>(null);
-  const [manage, setManage] = useState(false);
-  const [err, setErr] = useState("");
-  const [busy, setBusy] = useState(false);
-  const chosen = useMemo(() => chosenOf(aud.d, pick), [aud.d, pick]);
-  const upd = (patch: Partial<typeof f>) => { setF((x) => ({ ...x, ...patch })); setErr(""); };
-
-  const save = (more: boolean) => {
-    if (hr && !chosen.length) return setErr("Choose the employees: all, by department or sub department, or by name.");
-    if (f.title.trim().length < 2) return setErr("Name the document.");
-    if (!f.category) return setErr("Pick a category.");
-    if (!file) return setErr("Upload the file.");
-    if (f.ack && f.instruction.trim().length < 5) return setErr("Write the instructions for the employees.");
-    if (hr && chosen.length > 1 && !window.confirm(`${f.publish ? "Send" : "Save"} "${f.title.trim()}" for ${chosen.length} employees${f.publish ? " and tell them all" : ""}?`)) return;
-    setBusy(true); setErr("");
-    const common = { category: f.category, title: f.title.trim(), description: f.description.trim(), fileId: file.id };
-    const req = hr
-      ? axios.post(`${BASE}/documents/many`, { ...common, userIds: chosen, publish: f.publish, ackRequired: f.ack, instruction: f.ack ? f.instruction.trim() : "" })
-      : axios.post(`${BASE}/documents`, { ...common, scope: "EMPLOYEE", userId: selfId ?? null, ...(request ? { requestId: request.id } : {}) });
-    req.then(() => {
-      ok(hr ? (f.publish ? `Sent to ${chosen.length} ${chosen.length === 1 ? "employee" : "employees"}` : "Saved for HR") : request ? "Uploaded. HR was told." : "Document uploaded",
-        hr ? (f.publish ? "They were told in the application and by email." : "Not published: only HR and the Super Admin can see it.") : undefined);
-      onSaved();
-      if (more) { setFile(null); setPick(NO_PICK); setF((x) => ({ ...x, title: "", description: "", ack: false, instruction: "" })); }
-      else onClose();
-    }).catch((e) => setErr(e?.response?.data?.message ?? "Could not save the document.")).finally(() => setBusy(false));
-  };
-
-  return (
+  const list = (docs: Doc[]) => (
     <>
-      <Modal isOpen isDismissable={false} onOpenChange={(o) => { if (!o) onClose(); }} size="3xl" scrollBehavior="inside">
-        <ModalContent>
-          <ModalHeader>{hr ? "Upload documents for employees" : request ? `Upload: ${request.title}` : "Upload my document"}</ModalHeader>
-          <ModalBody>
-            {request && (
-              <p className="border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
-                <b>{request.requestedBy}</b> asked for this{request.dueDate ? ` by ${day(request.dueDate)}` : ""}.{request.note ? ` ${request.note}` : ""}
-              </p>
-            )}
-            {hr && <AudiencePicker aud={aud.d} loading={aud.loading} pick={pick} onChange={(p) => { setPick(p); setErr(""); }} count={chosen.length} />}
-            <Input label="Document Name *" size="sm" value={f.title} onValueChange={(v) => upd({ title: v })} placeholder="e.g. Pay Slip – November 2026" />
-            <div className="flex items-end gap-2">
-              <Select label="Category *" size="sm" className="flex-1" placeholder="Select a category" isDisabled={!!request} selectedKeys={f.category ? [f.category] : []} onChange={(e) => e.target.value && upd({ category: e.target.value })}>
-                {categories.map((c) => <SelectItem key={c.key}>{c.label}</SelectItem>)}
-              </Select>
-              {hr && <Button isIconOnly size="sm" variant="bordered" aria-label="Edit categories" className="mb-0.5 h-10 w-10 min-w-10" onPress={() => setManage(true)}><Pencil size={15} /></Button>}
-            </div>
-            <Textarea label="Description" size="sm" minRows={3} maxLength={500} value={f.description} onValueChange={(v) => upd({ description: v })} />
-            <FilePicker value={file} onChange={(v) => { setFile(v); setErr(""); }} label="Upload File *" accept={ANY_FILES} hint={ANY_HINT} />
-            {hr && (
-              <div className="flex flex-col gap-2 border border-ink-200 p-3 dark:border-white/10">
-                <label className="flex cursor-pointer items-start gap-2 text-sm font-semibold text-ink-900 dark:text-white">
-                  <input type="checkbox" className="mt-1 h-4 w-4 accent-[#ff6a1f]" checked={f.ack} onChange={(e) => upd({ ack: e.target.checked })} />
-                  <span>Acknowledgement required<span className="block text-xs font-normal text-ink-500">Each employee must read it and acknowledge it when they sign in, before they can use the application.</span></span>
-                </label>
-                {f.ack && <Textarea label="Instructions for Employees *" size="sm" minRows={3} maxLength={1000} value={f.instruction} onValueChange={(v) => upd({ instruction: v })} placeholder="Write instructions: what they must read or do." />}
-                <label className="flex cursor-pointer items-start gap-2 text-sm font-semibold text-ink-900 dark:text-white">
-                  <input type="checkbox" className="mt-1 h-4 w-4 accent-[#ff6a1f]" checked={f.publish} onChange={(e) => upd({ publish: e.target.checked })} />
-                  <span>Publish to Employee Portal<span className="block text-xs font-normal text-ink-500">{f.publish ? "Each employee gets it in My Documents and is told in the application and by email." : "Not ticked: it is stored for HR and the Super Admin only. You can publish it later."}</span></span>
-                </label>
-              </div>
-            )}
-            {err && <p role="alert" className="text-sm font-medium text-rose-600">{err}</p>}
-          </ModalBody>
-          <ModalFooter>
-            <Button variant="bordered" onPress={onClose}>Cancel</Button>
-            {hr && <Button variant="bordered" isDisabled={busy} onPress={() => save(true)}>Save and Add More</Button>}
-            <Button color="primary" isLoading={busy} onPress={() => save(false)}>{request ? "Upload" : "Save"}</Button>
-          </ModalFooter>
-        </ModalContent>
-      </Modal>
-      {manage && <CategoryManager categories={categories} onChange={(c) => { onCats(c); if (!c.some((x) => x.key === f.category)) upd({ category: c[0]?.key ?? "" }); }} onClose={() => setManage(false)} />}
+      <ListBox>{docs.slice((cur - 1) * PAGE, cur * PAGE).map((x) => (
+        <DocRow key={x.id} x={x} onPublish={() => void publish(x, reload)} onVerify={() => void verify(x, true, "", reload)} onSendBack={() => setBack({ doc: x, reply: false })} onDelete={() => remove(x, reload)}
+          onApproveReply={() => void verifyReply(x, true, "", reload)} onSendBackReply={() => setBack({ doc: x, reply: true })} />
+      ))}</ListBox>
+      {pages > 1 && <div className="flex justify-center"><Pagination showControls page={cur} total={pages} onChange={setPage} variant="light" /></div>}
     </>
   );
-}
+  const cancel = (x: Req) => { if (window.confirm(`Cancel the request for ${x.title} from ${x.employee}?`)) axios.delete(`${BASE}/documents/requests/${x.id}`).then(() => { ok("Request cancelled"); reload(); }).catch(fail("Could not cancel")); };
+  const whoShown = people.filter((p) => `${p.name} ${p.dept}`.toLowerCase().includes(who.trim().toLowerCase()));
 
-/** HR's list of document categories: add one, remove one, and choose which ones employees may upload themselves */
-function CategoryManager({ categories, onChange, onClose }: { categories: Cat[]; onChange: (c: Cat[]) => void; onClose: () => void }) {
-  const [name, setName] = useState("");
-  const [busy, setBusy] = useState(false);
-  const run = (req: Promise<{ data: unknown }>) => {
-    setBusy(true);
-    req.then((r) => { const body = r.data as { response?: Cat[] }; if (body.response) onChange(body.response); }).catch(fail("Could not save")).finally(() => setBusy(false));
-  };
-  return (
-    <Modal isOpen isDismissable={false} onOpenChange={(o) => { if (!o) onClose(); }} size="2xl" scrollBehavior="inside">
-      <ModalContent>
-        <ModalHeader>Document categories</ModalHeader>
-        <ModalBody>
-          <p className="text-sm text-ink-500">These are the types of document you send employees and ask them for (the joining documents are here too).</p>
-          <div className="max-h-80 overflow-y-auto border border-ink-200 dark:border-white/10">
-            <table className="w-full text-sm">
-              <thead className="sticky top-0 bg-ink-50 text-left text-xs text-ink-500 dark:bg-ink-800"><tr><th className="px-3 py-2 font-semibold">Description</th><th className="px-3 py-2 font-semibold">Code</th><th /></tr></thead>
-              <tbody>
-                {categories.map((c) => (
-                  <tr key={c.key} className="border-t border-ink-100 dark:border-white/5">
-                    <td className="px-3 py-2">{c.label}</td><td className="px-3 py-2 text-xs text-ink-500">{c.key}</td>
-                    <td className="px-2 text-right">{c.key !== "OTHER" && <Button isIconOnly size="sm" variant="light" aria-label={`Remove ${c.label}`} isDisabled={busy} onPress={() => run(axios.delete(`${BASE}/documents/categories/${encodeURIComponent(c.key)}`))}><Trash2 size={14} /></Button>}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+  let body: ReactNode;
+  if (all.loading && !all.d) body = <div className="flex justify-center py-10"><Spinner /></div>;
+  else if (all.error) body = <p className="text-sm text-rose-600">{all.error}</p>;
+  else if (folder === "requests") {
+    const rs = (reqView === "OPEN" ? openReqs : requests).filter((x) => !q.trim() || `${x.title} ${x.employee} ${x.categoryLabel}`.toLowerCase().includes(q.trim().toLowerCase()));
+    body = (
+      <>
+        <div className="flex gap-1.5">
+          {([["OPEN", `Open (${openReqs.length})`], ["ALL", `All (${requests.length})`]] as const).map(([k, l]) => (
+            <button key={k} type="button" onClick={() => setReqView(k)} className={`border px-3 py-1.5 text-xs font-semibold ${reqView === k ? "border-brand-500 bg-brand-500 text-white" : "border-ink-200 text-ink-600 hover:border-ink-400 dark:border-white/10 dark:text-ink-300"}`}>{l}</button>
+          ))}
+        </div>
+        {rs.length ? <ListBox>{rs.map((x) => <ReqRow key={x.id} x={x} hr onCancel={() => cancel(x)} />)}</ListBox>
+          : <Empty icon={Inbox} title={reqView === "OPEN" ? "No open requests" : "No requests yet"} text="Ask employees for a document: they are told, upload it, and you see it in Waiting for verification." />}
+      </>
+    );
+  } else if (folder || q.trim()) {
+    body = (
+      <>
+        {!person && (
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="text-sm text-ink-500">{shown.length} of {base.length} {base.length === 1 ? "document" : "documents"}</p>
+            <Select aria-label="Department" size="sm" className="w-full sm:w-72" selectedKeys={[dept]} onSelectionChange={(k) => { setDept(String([...k][0] ?? ALL)); setPage(1); }}>
+              {[<SelectItem key={ALL}>All departments</SelectItem>, ...depts.map((x) => <SelectItem key={String(x.id)}>{x.name}</SelectItem>)]}
+            </Select>
           </div>
-          <form className="flex flex-wrap items-end gap-3" onSubmit={(e) => { e.preventDefault(); if (name.trim().length >= 2) { run(axios.post(`${BASE}/documents/categories`, { description: name.trim() })); setName(""); } }}>
-            <Input label="New category" size="sm" className="min-w-[200px] flex-1" value={name} onValueChange={setName} placeholder="e.g. Tax Declaration" />
-            <Button type="submit" color="primary" isDisabled={busy || name.trim().length < 2} startContent={<Plus size={14} />}>Add</Button>
-          </form>
-        </ModalBody>
-        <ModalFooter><Button variant="bordered" onPress={onClose}>Done</Button></ModalFooter>
-      </ModalContent>
-    </Modal>
-  );
-}
+        )}
+        {person && <p className="text-sm text-ink-500">{person.dept || "—"} · {files(person.docs.length)}</p>}
+        {shown.length ? list(shown) : <Empty icon={smart ? smart.icon : FolderOpen} title={q.trim() || dept !== ALL ? "Nothing matches" : "This folder is empty"} text={q.trim() || dept !== ALL ? "Change the search or the department." : smart?.empty} />}
+      </>
+    );
+  } else {
+    body = (
+      <>
+        <div>
+          <SectionTitle>Needs attention</SectionTitle>
+          <FolderGrid>
+            {SMART.map((s) => { const n = rows.filter(s.test).length; return <FolderTile key={s.key} f={{ key: s.key, label: s.label, count: n, icon: s.icon, tone: n ? s.tone : "ink", alert: n, sub: n ? files(n) : "All clear" }} onOpen={() => open(s.key)} />; })}
+            <FolderTile f={{ key: "requests", label: "Requests", count: requests.length, icon: Inbox, tone: openReqs.length ? "rose" : "ink", alert: openReqs.length, sub: `${openReqs.length} open · ${requests.length} in all` }} onOpen={() => open("requests")} />
+          </FolderGrid>
+        </div>
+        <div>
+          <SectionTitle right={<button type="button" onClick={() => open("all")} className="text-xs font-semibold text-brand-600 hover:underline">All {rows.length} documents</button>}>By category</SectionTitle>
+          {cats.length ? <FolderGrid>{cats.map(([k, l]) => { const r = rows.filter((x) => x.category === k); return <FolderTile key={k} f={{ key: `c:${k}`, label: l, count: r.length, sub: sub(r), icon: FileStack }} onOpen={() => open(`c:${k}`)} />; })}</FolderGrid>
+            : <Empty icon={Users} title="No employee documents yet" text="Upload pay slips, letters and other documents for your employees." />}
+        </div>
+        {people.length > 0 && (
+          <div>
+            <SectionTitle right={<Input aria-label="Find an employee" size="sm" className="w-full sm:w-60" placeholder="Find an employee" value={who} onValueChange={setWho} isClearable onClear={() => setWho("")} startContent={<UserRound size={14} className="text-ink-400" />} />}>By employee ({people.length})</SectionTitle>
+            {whoShown.length ? (
+              <FolderGrid>{(allPeople || who.trim() ? whoShown : whoShown.slice(0, 9)).map((p) => {
+                const waiting = p.docs.filter(waitsForHr).length;
+                return <FolderTile key={p.id} f={{ key: `p:${p.id}`, label: p.name, count: p.docs.length, sub: `${files(p.docs.length)} · ${p.dept || "—"}`, icon: UserRound, tone: "sky", alert: waiting }} onOpen={() => open(`p:${p.id}`)} />;
+              })}</FolderGrid>
+            ) : <p className="text-sm text-ink-500">No one matches.</p>}
+            {!who.trim() && whoShown.length > 9 && <button type="button" onClick={() => setAllPeople((v) => !v)} className="mt-3 text-sm font-semibold text-brand-600 hover:underline">{allPeople ? "Show fewer" : `Show all ${whoShown.length} employees`}</button>}
+          </div>
+        )}
+      </>
+    );
+  }
 
-/** An employee replies to a document HR sent: attach a file (for example the signed copy) and a note */
-function ReplyForm({ doc, onClose, onSaved }: { doc: Doc; onClose: () => void; onSaved: () => void }) {
-  const [file, setFile] = useState<{ id: number; name: string } | null>(null);
-  const [note, setNote] = useState("");
-  const [err, setErr] = useState("");
-  const [busy, setBusy] = useState(false);
-  const save = () => {
-    if (!file) return setErr("Attach your file.");
-    setBusy(true); setErr("");
-    axios.post(`${BASE}/documents/${doc.id}/reply`, { fileId: file.id, note: note.trim() })
-      .then(() => { ok("Reply sent", "HR was told."); onSaved(); onClose(); })
-      .catch((e) => setErr(e?.response?.data?.message ?? "Could not send the reply.")).finally(() => setBusy(false));
-  };
   return (
-    <Modal isOpen isDismissable={false} onOpenChange={(o) => { if (!o) onClose(); }}>
-      <ModalContent>
-        <ModalHeader>Reply to HR: {doc.title}</ModalHeader>
-        <ModalBody>
-          <p className="text-sm text-ink-500">Attach your file, for example the signed copy, and add a note if you like.</p>
-          <FilePicker value={file} onChange={(v) => { setFile(v); setErr(""); }} label="Attach file *" accept={ANY_FILES} hint={ANY_HINT} />
-          <Textarea label="Note" size="sm" minRows={3} maxLength={500} value={note} onValueChange={setNote} />
-          {err && <p role="alert" className="text-sm font-medium text-rose-600">{err}</p>}
-        </ModalBody>
-        <ModalFooter><Button variant="bordered" onPress={onClose}>Cancel</Button><Button color="primary" isLoading={busy} onPress={save}>Send reply</Button></ModalFooter>
-      </ModalContent>
-    </Modal>
+    <Explorer crumbs={[{ label: "Employee Documents", onClick: () => open(null) }, ...(folder ? [{ label }] : q.trim() ? [{ label: "Search" }] : [])]}
+      q={q} onQ={(v) => { setQ(v); setPage(1); }} placeholder={folder ? `Search in ${label}` : "Search every employee's documents"}
+      actions={<>
+        <Button variant="bordered" startContent={<Inbox size={15} />} onPress={() => setAsk(true)}>Request</Button>
+        <Button color="primary" startContent={<Upload size={15} />} onPress={() => setForm(true)}>Upload</Button>
+      </>}>
+      {body}
+      {form && <EmployeeDocForm hr categories={d.categories} onCats={onCats} onClose={() => setForm(false)} onSaved={reload} />}
+      {ask && <RequestForm categories={d.categories} onClose={() => setAsk(false)} onSaved={() => { reload(); open("requests"); }} />}
+      {back && <SendBackForm doc={back.doc} reply={back.reply} onClose={() => setBack(null)} onSend={(why) => (back.reply ? verifyReply : verify)(back.doc, false, why, reload)} />}
+    </Explorer>
   );
 }
 
 // ── My Documents ────────────────────────────────────────────────────────────────────────────────
 
-function Mine({ d, onChanged, onCats }: { d: Page; onChanged: () => void; onCats: (c: Cat[]) => void }) {
+function Mine({ d, onChanged, onCats, start }: { d: Page; onChanged: () => void; onCats: (c: Cat[]) => void; start?: string }) {
+  const [folder, setFolder] = useState<string | null>(start || null);
+  const [q, setQ] = useState("");
   const [answer, setAnswer] = useState<Req | null>(null);
   const [reply, setReply] = useState<Doc | null>(null);
   const me = d.person.userId;
   const fromHr = d.documents.filter((x) => x.uploadedById !== me);
-  const mine = d.documents.filter((x) => x.uploadedById === me);
-  const open = d.requests.filter((x) => x.status === "OPEN").length;
+  const uploads = d.documents.filter((x) => x.uploadedById === me);
+  const openReqs = d.requests.filter((x) => x.status === "OPEN");
   const pending = fromHr.filter((x) => x.ackRequired && x.published && !x.acknowledgedAt).length;
+  const cats = [...new Map(fromHr.map((x) => [x.category, x.categoryLabel])).entries()].sort((a, b) => a[1].localeCompare(b[1]));
+  const tile = (x: Doc) => x.uploadedById === me
+    ? <DocTile key={x.id} x={x} />
+    : <DocTile key={x.id} x={x} onReply={() => setReply(x)} />;
+  const catKey = folder?.startsWith("c:") ? folder.slice(2) : null;
+  const label = folder === "uploads" ? "My uploads" : folder === "requests" ? "Requests" : catKey ? cats.find((c) => c[0] === catKey)?.[1] ?? catKey : "";
+  const inFolder = folder === "uploads" ? uploads : catKey ? fromHr.filter((x) => x.category === catKey) : [];
+  const found = q.trim() && folder !== "requests" ? (folder ? inFolder : d.documents).filter((x) => hit(x, q)) : null;
+  const root = () => { setFolder(null); setQ(""); };
+  const rejected = uploads.filter((x) => x.status === "REJECTED").length;
+
+  let body: ReactNode;
+  if (found) body = found.length ? <><SectionTitle>{files(found.length)} found</SectionTitle><TileGrid>{found.map(tile)}</TileGrid></> : <Empty icon={Search} title="Nothing found" text="Try another word." />;
+  else if (folder === "requests") body = d.requests.length ? <ListBox>{d.requests.map((x) => <ReqRow key={x.id} x={x} onUpload={() => setAnswer(x)} />)}</ListBox> : <Empty icon={Inbox} title="Nothing requested" text="HR has not asked you for any document." />;
+  else if (folder) body = inFolder.length ? <TileGrid>{inFolder.map(tile)}</TileGrid> : <Empty icon={FolderOpen} title="This folder is empty" text={folder === "uploads" ? "When HR asks you for a document, upload it from the request." : undefined} />;
+  else body = (
+    <>
+      {openReqs.length > 0 && (
+        <div>
+          <SectionTitle right={<Pill tone="amber">{openReqs.length} waiting</Pill>}>Requested from you</SectionTitle>
+          <div className="border-l-4 border-amber-400"><ListBox>{openReqs.map((x) => <ReqRow key={x.id} x={x} onUpload={() => setAnswer(x)} />)}</ListBox></div>
+        </div>
+      )}
+      {pending > 0 && (
+        <p role="status" className="flex items-center gap-2 border-l-4 border-amber-400 bg-amber-50 px-4 py-2.5 text-sm text-amber-900 dark:bg-amber-500/10 dark:text-amber-200">
+          <ShieldCheck size={16} className="shrink-0" />{pending} {pending === 1 ? "document needs" : "documents need"} your acknowledgement. You are asked when you sign in.
+        </p>
+      )}
+      <div>
+        <SectionTitle>Folders</SectionTitle>
+        <FolderGrid>
+          {cats.map(([k, l]) => { const r = fromHr.filter((x) => x.category === k); return <FolderTile key={k} f={{ key: `c:${k}`, label: l, count: r.length, sub: sub(r) }} onOpen={() => setFolder(`c:${k}`)} />; })}
+          <FolderTile f={{ key: "uploads", label: "My uploads", count: uploads.length, icon: Upload, tone: rejected ? "rose" : "sky", alert: rejected, sub: rejected ? `${rejected} sent back by HR` : files(uploads.length) }} onOpen={() => setFolder("uploads")} />
+          <FolderTile f={{ key: "requests", label: "Requests", count: d.requests.length, icon: Inbox, tone: openReqs.length ? "amber" : "ink", sub: `${openReqs.length} open · ${d.requests.length} in all` }} onOpen={() => setFolder("requests")} />
+        </FolderGrid>
+      </div>
+      {fromHr.length > 0 && (
+        <div>
+          <SectionTitle>Recently from HR</SectionTitle>
+          <TileGrid>{[...fromHr].sort((a, b) => b.uploadedAt.localeCompare(a.uploadedAt)).slice(0, 3).map(tile)}</TileGrid>
+        </div>
+      )}
+    </>
+  );
+
   return (
-    <div className="flex flex-col gap-6">
-      <div>
-        <p className="mb-1 text-base font-bold">Requested from you {open > 0 && <span className="ml-1 bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-800">{open} waiting</span>}</p>
-        <p className="mb-3 text-sm text-ink-500">When HR asks you for a document, it shows here. Upload it and HR is told.</p>
-        {d.requests.length ? <RequestTable rows={d.requests} onUpload={setAnswer} /> : <Empty icon={Inbox} title="Nothing requested" text="HR has not asked you for any document." />}
-      </div>
-      <div>
-        <p className="mb-1 text-base font-bold">Documents from HR <span className="font-normal text-ink-500">({fromHr.length})</span></p>
-        <p className="mb-3 text-sm text-ink-500">Pay slips, letters and other documents HR sent you. If one needs a reply, attach your file with Reply.</p>
-        {pending > 0 && (
-          <p className="mb-3 flex items-center gap-2 border border-amber-300 bg-amber-50 px-3 py-2 text-sm font-medium text-amber-800" role="status"><ShieldCheck size={16} />{pending} {pending === 1 ? "document needs" : "documents need"} your acknowledgement. You are asked when you sign in.</p>
-        )}
-        {fromHr.length ? <DocTable ack showReply rows={fromHr} canDelete={() => false} onDelete={() => undefined} onReply={setReply} />
-          : <Empty icon={Users} title="Nothing from HR yet" text="Documents HR sends you appear here." />}
-      </div>
-      <div>
-        <p className="mb-1 text-base font-bold">My uploads <span className="font-normal text-ink-500">({mine.length})</span></p>
-        <p className="mb-3 text-sm text-ink-500">What you uploaded for HR's requests, and whether HR verified it. If HR sends one back, the request opens again above.</p>
-        {mine.length ? <DocTable showStatus rows={mine} canDelete={(x) => x.status !== "VERIFIED"} onDelete={(x) => remove(x, onChanged)} />
-          : <Empty icon={FolderOpen} title="You have not uploaded anything" text="When HR asks you for a document, upload it with Upload under Requested from you." />}
-      </div>
+    <Explorer crumbs={[{ label: "My Documents", onClick: root }, ...(folder ? [{ label }] : [])]} q={q} onQ={setQ} placeholder={folder ? `Search in ${label}` : "Search my documents"}>
+      {body}
       {answer && <EmployeeDocForm categories={d.categories} onCats={onCats} selfId={me} request={answer} onClose={() => setAnswer(null)} onSaved={onChanged} />}
       {reply && <ReplyForm doc={reply} onClose={() => setReply(null)} onSaved={onChanged} />}
-    </div>
+    </Explorer>
   );
 }

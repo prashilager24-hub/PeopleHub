@@ -92,8 +92,8 @@ export default function NotificationBell() {
                                         <span>{formatDistanceToNow(new Date(n.createdAt), { addSuffix: true })}</span>
                                         {n.linkUrl && (
                                             n.linkUrl.startsWith("/")
-                                                ? <Link to={n.linkUrl} onClick={() => { read(n.id); setOpen(false); }} className="font-bold uppercase tracking-wide text-brand-600 hover:underline">Open</Link>
-                                                : <a href={n.linkUrl} target="_blank" rel="noreferrer" onClick={() => read(n.id)} className="font-bold uppercase tracking-wide text-brand-600 hover:underline">Open</a>
+                                                ? <Link to={n.linkUrl} onClick={() => { read(n.id); setOpen(false); }} className="font-bold uppercase tracking-wide text-brand-600 hover:underline">View</Link>
+                                                : <a href={n.linkUrl} target="_blank" rel="noreferrer" onClick={() => read(n.id)} className="font-bold uppercase tracking-wide text-brand-600 hover:underline">View</a>
                                         )}
                                     </div>
                                 </div>

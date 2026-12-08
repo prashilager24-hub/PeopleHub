@@ -1,7 +1,8 @@
 /** Shared pieces for the People Hub → HRMS pages (server: /hrms, see nodejs-backend/src/modules/hrms) */
 import { useCallback, useEffect, useRef, useState } from "react";
 import axios from "axios";
-import { Download, Paperclip, X, type LucideIcon } from "lucide-react";
+import { Download, Eye, Paperclip, X, type LucideIcon } from "lucide-react";
+import { viewFile } from "@/components/files/FileViewer";
 import { addToast, Autocomplete, AutocompleteItem, Button, Card, Chip } from "@/components/ui";
 
 export const BASE = "/t2.0/authentificationUtilization/hrms";
@@ -132,10 +133,17 @@ export async function downloadFile(id: number, name: string) {
     setTimeout(() => URL.revokeObjectURL(url), 2000);
   } catch (e) { fail("Could not download the file")(e); }
 }
+/** Open an HRMS file in the viewer window (PDF, Word, pictures… shown in place) */
+export const viewHrFile = (id: number, name: string, title?: string) =>
+  viewFile({ name, title, load: () => axios.get(`${BASE}/files/${id}`, { responseType: "blob" }).then((r) => r.data as Blob) });
+/** A file: its name opens it in the viewer; the icon beside it downloads it */
 export const FileLink = ({ file }: { file: { id: number; name: string } }) => (
-  <button type="button" onClick={() => downloadFile(file.id, file.name)} className="inline-flex max-w-full items-center gap-1.5 text-sm font-semibold text-brand-700 hover:underline dark:text-brand-300">
-    <Download size={14} className="shrink-0" /><span className="truncate">{file.name}</span>
-  </button>
+  <span className="inline-flex max-w-full items-center gap-1">
+    <button type="button" onClick={() => viewHrFile(file.id, file.name)} title="View" className="inline-flex min-w-0 items-center gap-1.5 text-sm font-semibold text-brand-700 hover:underline dark:text-brand-300">
+      <Eye size={14} className="shrink-0" /><span className="truncate">{file.name}</span>
+    </button>
+    <button type="button" onClick={() => downloadFile(file.id, file.name)} aria-label={`Download ${file.name}`} title="Download" className="shrink-0 p-0.5 text-ink-400 hover:text-brand-600"><Download size={14} /></button>
+  </span>
 );
 export const sizeText = (b: number) => (b > 1024 * 1024 ? `${(b / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
 

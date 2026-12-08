@@ -1,6 +1,7 @@
 import { useState, useCallback } from "react"
 import axios from "axios"
-import { Download, Send, Loader2, FileText } from "lucide-react"
+import { Download, Eye, Send, Loader2, FileText } from "lucide-react"
+import { viewFile } from "@/components/files/FileViewer"
 import { NativeSelect, PageHeader, Panel } from "@/peoplehub/blocks/page"
 import { Button, Label, TextInput as Input, toast } from "@/peoplehub/ui"
 
@@ -107,7 +108,7 @@ export function OfferLetter() {
     probation: form.probation,
   }), [])
 
-  async function downloadDocx() {
+  async function downloadDocx(view = false) {
     if (!f.name.trim())          { toast.error("Please enter the candidate name."); return }
     if (!f.guardianName.trim())  { toast.error("Please enter the father / guardian name."); return }
     if (!f.addressLine1.trim())  { toast.error("Please enter Address Line 1."); return }
@@ -124,9 +125,10 @@ export function OfferLetter() {
       const res = await axios.post(`${BASE}/offer-letter/generate`, buildPayload(f), {
         responseType: "blob",
       })
-      const url = URL.createObjectURL(new Blob([res.data], {
-        type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-      }))
+      const blob = new Blob([res.data], { type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" })
+      const fileName = `${(f.name || "Offer").replace(/\s+/g, "_")}_Offer_Letter_TapMind.docx`
+      if (view) { viewFile({ name: fileName, title: `Offer letter · ${f.name}`, load: () => Promise.resolve(blob) }); return }
+      const url = URL.createObjectURL(blob)
       const a = document.createElement("a")
       a.href = url
       a.download = `${(f.name || "Offer").replace(/\s+/g, "_")}_Offer_Letter_TapMind.docx`
@@ -155,7 +157,10 @@ export function OfferLetter() {
         description="Fill in the details and download the offer letter as a Word document."
         actions={
           <>
-            <Button onClick={downloadDocx} disabled={downloading}>
+            <Button variant="outline" onClick={() => void downloadDocx(true)} disabled={downloading}>
+              <Eye /> View
+            </Button>
+            <Button onClick={() => void downloadDocx()} disabled={downloading}>
               {downloading ? <Loader2 className="size-4 animate-spin" /> : <Download />}
               {downloading ? "Generating…" : "Download DOCX"}
             </Button>

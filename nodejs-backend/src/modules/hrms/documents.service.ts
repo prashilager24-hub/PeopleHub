@@ -81,6 +81,9 @@ export async function readFile(v: Viewer, id: number) {
   return { name: String(f['FileName']), mime: String(f['MimeType']), content: f['Content'] as Buffer };
 }
 
+/** Document Centre never names the HR person who sent, asked for or checked a document */
+const HR_TEAM = 'HR Team';
+
 /** `ackUser`: whose acknowledgement company documents show (the viewer's); employee documents use their owner */
 async function map(rows: Row[], ackUser?: number) {
   const names = await namesOf(rows.flatMap((r) => [r['UploadedBy'], r['VerifiedBy'], r['UserID']]));
@@ -89,7 +92,7 @@ async function map(rows: Row[], ackUser?: number) {
   const owners = [...new Set(rows.map((r) => r['UserID']).filter(Boolean))];
   const [deps] = owners.length ? await pool.query<Row[]>("SELECT du.UserID, GROUP_CONCAT(CONCAT_WS(' · ', pd.PrimaryDepartmentName, d.DepartmentName) ORDER BY d.DepartmentName SEPARATOR ', ') AS Dept FROM DepartmentUser du JOIN Department d ON d.DepartmentID = du.DepartmentID LEFT JOIN PrimaryDepartment pd ON pd.PrimaryDepartmentId = d.PrimaryDepartmentId WHERE du.UserID IN (?) GROUP BY du.UserID", [owners]) : [[] as Row[]];
   const deptOfUser = new Map(deps.map((x) => [Number(x['UserID']), String(x['Dept'] ?? '')]));
-  const [replies] = rows.length ? await pool.query<Row[]>('SELECT DocumentID, FileID, Note, RepliedAt FROM HrmsDocumentReply WHERE DocumentID IN (?)', [rows.map((r) => r['DocumentID'])]) : [[] as Row[]];
+  const [replies] = rows.length ? await pool.query<Row[]>('SELECT DocumentID, FileID, Note, RepliedAt, Status, Remarks FROM HrmsDocumentReply WHERE DocumentID IN (?)', [rows.map((r) => r['DocumentID'])]) : [[] as Row[]];
   const replyOf = new Map(replies.map((x) => [Number(x['DocumentID']), x]));
   const [files] = rows.length ? await pool.query<Row[]>('SELECT FileID, FileName, SizeBytes FROM HrmsFile WHERE FileID IN (?)', [[...rows.map((r) => r['FileID']), ...replies.map((x) => x['FileID'])]]) : [[] as Row[]];
   const fm = new Map(files.map((f) => [Number(f['FileID']), f]));
@@ -105,11 +108,16 @@ async function map(rows: Row[], ackUser?: number) {
     id: Number(r['DocumentID']), scope: String(r['Scope']), userId: r['UserID'] == null ? null : Number(r['UserID']), owner: r['UserID'] ? names.get(Number(r['UserID'])) ?? '' : null,
     category: String(r['Category']), categoryLabel: catLabel.get(String(r['Category'])) ?? LABEL[String(r['Category'])] ?? String(r['Category']), title: String(r['Title']),
     uploadedById: Number(r['UploadedBy']),
-    reply: replyOf.has(Number(r['DocumentID'])) ? { file: { id: Number(replyOf.get(Number(r['DocumentID']))!['FileID']), name: String(fm.get(Number(replyOf.get(Number(r['DocumentID']))!['FileID']))?.['FileName'] ?? ''), size: Number(fm.get(Number(replyOf.get(Number(r['DocumentID']))!['FileID']))?.['SizeBytes'] ?? 0) }, note: replyOf.get(Number(r['DocumentID']))!['Note'] ?? '', at: new Date(replyOf.get(Number(r['DocumentID']))!['RepliedAt']).toISOString() } : null,
+    reply: (() => {
+      const x = replyOf.get(Number(r['DocumentID']));
+      if (!x) return null;
+      const f = fm.get(Number(x['FileID']));
+      return { file: { id: Number(x['FileID']), name: String(f?.['FileName'] ?? ''), size: Number(f?.['SizeBytes'] ?? 0) }, note: x['Note'] ?? '', at: new Date(x['RepliedAt']).toISOString(), status: String(x['Status'] ?? 'SUBMITTED'), remarks: x['Remarks'] ?? '' };
+    })(),
     description: r['Description'] ?? '', department: r['UserID'] ? deptOfUser.get(Number(r['UserID'])) ?? '' : '',
     file: { id: Number(r['FileID']), name: String(fm.get(Number(r['FileID']))?.['FileName'] ?? ''), size: Number(fm.get(Number(r['FileID']))?.['SizeBytes'] ?? 0) },
-    status: String(r['Status']), remarks: r['Remarks'] ?? '', uploadedBy: names.get(Number(r['UploadedBy'])) ?? '', uploadedAt: new Date(r['UploadedAt']).toISOString(),
-    verifiedBy: r['VerifiedBy'] ? names.get(Number(r['VerifiedBy'])) ?? '' : null, verifiedAt: r['VerifiedAt'] ? new Date(r['VerifiedAt']).toISOString() : null,
+    status: String(r['Status']), remarks: r['Remarks'] ?? '', uploadedBy: r['UserID'] != null && Number(r['UploadedBy']) === Number(r['UserID']) ? names.get(Number(r['UploadedBy'])) ?? '' : HR_TEAM, uploadedAt: new Date(r['UploadedAt']).toISOString(),
+    verifiedBy: r['VerifiedBy'] ? HR_TEAM : null, verifiedAt: r['VerifiedAt'] ? new Date(r['VerifiedAt']).toISOString() : null,
   }));
 }
 
@@ -190,7 +198,7 @@ export async function add(v: Viewer, input: AddInput) {
   if (request) {
     await pool.execute("UPDATE HrmsDocRequest SET Status = 'FULFILLED', DocumentID = ?, FulfilledAt = NOW() WHERE RequestID = ?", [r.insertId, request['RequestID']]);
     const [[u]] = await pool.execute<Row[]>('SELECT UserName FROM Users WHERE UserID = ?', [v.id]);
-    await tell([Number(request['RequestedBy'])], `${u?.['UserName'] ?? 'An employee'} uploaded: ${request['Title']}`, `${u?.['UserName'] ?? 'The employee'} uploaded the document you asked for (${request['Title']}). Please verify it.`, v.id, 'success', FOR_HR);
+    await tell([Number(request['RequestedBy'])], `${u?.['UserName'] ?? 'An employee'} uploaded: ${request['Title']}`, `${u?.['UserName'] ?? 'The employee'} uploaded the document you asked for (${request['Title']}). Please verify it.`, v.id, 'success', FOR_HR_VERIFY);
   }
   return { id: r.insertId, published: live };
 }
@@ -215,6 +223,7 @@ async function announce(userIds: number[], title: string, ack: boolean, actor: n
 /** A bell notification and one email per person */
 const FOR_EMPLOYEE = '/hub/hrms/documents?tab=mine';
 const FOR_HR = '/hub/hrms/documents?tab=employee';
+const FOR_HR_VERIFY = '/hub/hrms/documents?tab=employee&folder=s:verify';
 /** bell + email; the link opens the right tab (My Documents for the employee, Employee Documents for HR) */
 async function tell(userIds: number[], head: string, body: string, actor: number, level: 'info' | 'success' | 'warning', link = FOR_EMPLOYEE) {
   await notify(userIds, head, body, link, actor, level);
@@ -296,7 +305,7 @@ async function reqRows(where: string, params: unknown[]) {
       id: Number(x['RequestID']), userId: Number(x['UserID']), employee: names.get(Number(x['UserID'])) ?? '', department: dm.get(Number(x['UserID'])) ?? '',
       category: String(x['Category']), categoryLabel: cl.get(String(x['Category'])) ?? String(x['Category']), title: String(x['Title']), note: x['Note'] ?? '',
       dueDate: due, overdue: String(x['Status']) === 'OPEN' && !!due && due < today,
-      requestedBy: names.get(Number(x['RequestedBy'])) ?? '', requestedAt: new Date(x['RequestedAt']).toISOString(), status: String(x['Status']),
+      requestedBy: HR_TEAM, requestedAt: new Date(x['RequestedAt']).toISOString(), status: String(x['Status']),
       documentId: x['DocumentID'] == null ? null : Number(x['DocumentID']), fulfilledAt: x['FulfilledAt'] ? new Date(x['FulfilledAt']).toISOString() : null,
     };
   });
@@ -344,9 +353,11 @@ export async function replyTo(v: Viewer, id: number, fileId: number, note: strin
   if (!d || Number(d['UserID']) !== v.id || Number(d['UploadedBy']) === v.id) throw AppError.notFound('You can reply only to a document HR sent you');
   const [[f]] = await pool.execute<Row[]>('SELECT UploadedBy FROM HrmsFile WHERE FileID = ?', [fileId]);
   if (!f || Number(f['UploadedBy']) !== v.id) throw AppError.badRequest('Upload the file first');
-  await pool.execute('REPLACE INTO HrmsDocumentReply (DocumentID, UserID, FileID, Note) VALUES (?, ?, ?, ?)', [id, v.id, fileId, note.trim().slice(0, 500) || null]);
+  const [[had]] = await pool.execute<Row[]>('SELECT Status FROM HrmsDocumentReply WHERE DocumentID = ? AND UserID = ?', [id, v.id]);
+  if (had && had['Status'] !== 'REJECTED') throw AppError.badRequest('You already sent your file for this document. It cannot be replaced.');
+  await pool.execute("REPLACE INTO HrmsDocumentReply (DocumentID, UserID, FileID, Note, Status) VALUES (?, ?, ?, ?, 'SUBMITTED')", [id, v.id, fileId, note.trim().slice(0, 500) || null]);
   const [[u]] = await pool.execute<Row[]>('SELECT UserName FROM Users WHERE UserID = ?', [v.id]);
-  await tell([Number(d['UploadedBy'])], `${u?.['UserName'] ?? 'An employee'} replied: ${d['Title']}`, `${u?.['UserName'] ?? 'The employee'} attached a file in reply to ${d['Title']}.`, v.id, 'info', FOR_HR);
+  await tell([Number(d['UploadedBy'])], `${u?.['UserName'] ?? 'An employee'} replied: ${d['Title']}`, `${u?.['UserName'] ?? 'The employee'} sent the signed copy of ${d['Title']}. Please verify it.`, v.id, 'info', FOR_HR_VERIFY);
 }
 
 /** Who HR can send to: departments with their sub departments and the people in each */
@@ -403,12 +414,24 @@ Upload it again on the request in My Documents.`, v.id, 'warning');
   }
 }
 
+/** HR approves or sends back the signed copy an employee sent for a document; only an approved one is final */
+export async function verifyReply(v: Viewer, id: number, ok: boolean, remarks: string) {
+  if (!(await docHr(v)) && !(await docHr(v, 'hub_hrms_onboarding'))) throw AppError.forbidden('Only HR verifies documents');
+  if (!ok && !remarks.trim()) throw AppError.badRequest('Say what is wrong so they can send it again');
+  const [[x]] = await pool.execute<Row[]>("SELECT r.UserID, r.Status, d.Title FROM HrmsDocumentReply r JOIN HrmsDocument d ON d.DocumentID = r.DocumentID WHERE r.DocumentID = ? AND d.IsDeleted = 0", [id]);
+  if (!x) throw AppError.notFound('There is no reply to verify');
+  if (x['Status'] !== 'SUBMITTED') throw AppError.badRequest('This reply was already checked');
+  await pool.execute('UPDATE HrmsDocumentReply SET Status = ?, Remarks = ?, VerifiedBy = ?, VerifiedAt = NOW() WHERE DocumentID = ?', [ok ? 'VERIFIED' : 'REJECTED', remarks.trim() || null, v.id, id]);
+  if (ok) await tell([Number(x['UserID'])], `Approved: ${x['Title']}`, `HR approved the signed copy you sent. It is now in your profile.`, v.id, 'success');
+  else await tell([Number(x['UserID'])], `Please send ${x['Title']} again`, `${remarks.trim().slice(0, 300)}
+Send the signed copy again from My Documents.`, v.id, 'warning');
+}
+
 export async function remove(v: Viewer, id: number) {
   const [[d]] = await pool.execute<Row[]>('SELECT Scope, UserID, UploadedBy, Status FROM HrmsDocument WHERE DocumentID = ? AND IsDeleted = 0', [id]);
   if (!d) throw AppError.notFound('Document not found');
   const hr = await docHr(v);
-  const own = d['Scope'] === 'EMPLOYEE' && Number(d['UserID']) === v.id && Number(d['UploadedBy']) === v.id && d['Status'] !== 'VERIFIED';
-  if (!hr && !own) throw AppError.forbidden('You cannot remove this document');
+  if (!hr) throw AppError.forbidden('A document you sent cannot be removed or replaced. HR sends it back if it needs changing.');
   await pool.execute('UPDATE HrmsDocument SET IsDeleted = 1 WHERE DocumentID = ?', [id]);
   // an upload made for a request: the request is open again
   await pool.execute("UPDATE HrmsDocRequest SET Status = 'OPEN', DocumentID = NULL, FulfilledAt = NULL WHERE DocumentID = ?", [id]);

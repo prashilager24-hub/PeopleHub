@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import axios from "axios";
-import { Download, FileText, Paperclip, Trash2, Upload, X } from "lucide-react";
+import { viewFile } from "@/components/files/FileViewer";
+import { Download, Eye, FileText, Paperclip, Trash2, Upload, X } from "lucide-react";
 import { addToast, Button, Modal, ModalBody, ModalContent, ModalFooter, ModalHeader, Spinner } from "@/components/ui";
 
 /**
@@ -133,6 +134,7 @@ export function DocumentsModal({ entry, onClose, onChanged }: { entry: { type: E
                     <p className="truncate text-sm font-medium text-ink-900 dark:text-white">{d.fileName}</p>
                     <p className="text-xs text-ink-500">{sizeText(d.size)} · {d.uploadedBy ?? "—"} · {new Date(d.uploadedAt).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}</p>
                   </div>
+                  <Button isIconOnly size="sm" variant="light" aria-label={`View ${d.fileName}`} onPress={() => viewFile({ name: d.fileName, load: () => axios.get(`${BASE}/documents/${d.id}/file`, { responseType: "blob" }).then((r) => r.data as Blob) })}><Eye size={15} /></Button>
                   <Button isIconOnly size="sm" variant="light" aria-label={`Download ${d.fileName}`} onPress={() => download(d)}><Download size={15} /></Button>
                   {d.canDelete && <Button isIconOnly size="sm" variant="light" color="danger" aria-label={`Remove ${d.fileName}`} onPress={() => remove(d)}><Trash2 size={15} /></Button>}
                 </li>

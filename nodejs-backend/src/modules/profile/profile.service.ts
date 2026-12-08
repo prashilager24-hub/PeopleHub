@@ -22,7 +22,10 @@ const STAMP = (col: string) => `DATE_FORMAT(${col}, '%Y-%m-%d %H:%i:%s')`;
 
 export async function assertCanView(requesterId: number, targetId: number) {
   if (requesterId === targetId) return;
-  if (!(await can(requesterId, 'accessmgmt', 'read')) && !(await can(requesterId, 'userLocations', 'read'))) throw AppError.forbidden('You can only open your own profile.');
+  if (await can(requesterId, 'accessmgmt', 'read')) return;
+  if (await can(requesterId, 'userLocations', 'read')) return;
+  if (await can(requesterId, 'hub_hrms_onboarding', 'read')) return; // HR
+  throw AppError.forbidden('You can only open your own profile.');
 }
 
 export async function getProfile(userId: number) {

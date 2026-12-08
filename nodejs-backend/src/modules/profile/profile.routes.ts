@@ -3,6 +3,7 @@ import { authenticate } from '../../middlewares/auth';
 import { AppError } from '../../utils/AppError';
 import { can } from '../access/access.service';
 import * as svc from './profile.service';
+import * as sheet from './details.service';
 
 const router = Router();
 router.use(authenticate);
@@ -23,6 +24,38 @@ router.get(['/activity', '/:userId/activity'], async (req, res, next) => {
     const { me, id } = target(req);
     await svc.assertCanView(me, id);
     res.json(await svc.getActivity(id, Number(req.query['days'] ?? 90)));
+  } catch (e) { next(e); }
+});
+
+// The Employee Master Information Sheet: GET the whole sheet (+ whether this viewer may edit it), PUT one section
+router.get(['/details', '/:userId/details'], async (req, res, next) => {
+  try {
+    const { me, id } = target(req);
+    await svc.assertCanView(me, id);
+    res.json({ ...(await sheet.getDetails(id)), ...(await sheet.access(me, id)) });
+  } catch (e) { next(e); }
+});
+// HR opens or locks editing for an employee: { open: true | false }
+router.put('/:userId/edit-access', async (req, res, next) => {
+  try {
+    const { me, id } = target(req);
+    if (typeof req.body?.open !== 'boolean') throw AppError.badRequest('Send { open: true | false }');
+    res.json(await sheet.setEditOpen(me, id, req.body.open));
+  } catch (e) { next(e); }
+});
+router.put(['/details/:section', '/:userId/details/:section'], async (req, res, next) => {
+  try {
+    const { me, id } = target(req);
+    if (!(await sheet.canEdit(me, id))) throw AppError.forbidden(me === id ? 'Your profile is locked. Ask the HR Team to open it for editing.' : 'You can change only your own details.');
+    res.json({ ...(await sheet.saveSection(id, String(req.params['section']), req.body ?? {}, me)), ...(await sheet.access(me, id)) });
+  } catch (e) { next(e); }
+});
+// Mandatory documents and other verified documents (from Document Centre)
+router.get(['/documents', '/:userId/documents'], async (req, res, next) => {
+  try {
+    const { me, id } = target(req);
+    await svc.assertCanView(me, id);
+    res.json(await sheet.getDocuments(id));
   } catch (e) { next(e); }
 });
 

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Bell } from "lucide-react";
+import { Bell, Eye } from "lucide-react";
 import { formatDistanceToNowStrict } from "date-fns";
 import { cn } from "@heroui/theme";
 
@@ -9,8 +9,8 @@ import { notificationsApi, type Level, type MyNotification } from "./api";
 const DOT: Record<Level, string> = { info: "bg-sky-500", success: "bg-emerald-500", warning: "bg-amber-500", urgent: "bg-rose-600" };
 
 /**
- * The bell's notifications as a small moving list (the bottom half of HR Activity on My Space for HR).
- * Moves up slowly like the HR Activity ticker, pauses on hover; a click opens the page and marks it read.
+ * The bell's notifications as a small moving list (the bottom half of HR Activity on My Space, for everyone).
+ * Moves up slowly like the HR Activity ticker, pauses on hover; a click (or View) opens the page where to act and marks it read.
  */
 export default function NotificationsPanel({ height = 190 }: { height?: number }) {
     const nav = useNavigate();
@@ -29,15 +29,20 @@ export default function NotificationsPanel({ height = 190 }: { height?: number }
     const move = list.length > 3; // a short list stands still
 
     const row = (n: MyNotification, copy: number) => (
-        <li key={`${copy}-${n.id}`} aria-hidden={copy === 1}>
-            <button type="button" tabIndex={copy === 1 ? -1 : 0} onClick={() => open(n)} title={n.body || n.title}
-                className="flex w-full items-start gap-2.5 py-2 text-left hover:bg-ink-50 focus-ring dark:hover:bg-white/5">
+        <li key={`${copy}-${n.id}`} aria-hidden={copy === 1} className="flex items-start gap-2 py-2 hover:bg-ink-50 dark:hover:bg-white/5" data-note={copy === 0 ? n.id : undefined}>
+            <button type="button" tabIndex={copy === 1 ? -1 : 0} onClick={() => open(n)} title={n.body || n.title} className="flex min-w-0 flex-1 items-start gap-2.5 text-left focus-ring">
                 <span className={cn("mt-1.5 h-2 w-2 shrink-0 rounded-full", DOT[n.level] ?? DOT.info, n.read && "opacity-30")} aria-hidden />
                 <span className="min-w-0 flex-1">
                     <span className={cn("block truncate text-[13px] text-ink-900 dark:text-white", n.read ? "font-medium" : "font-semibold")}>{n.title}</span>
                     <span className="block text-[11px] text-ink-400">{formatDistanceToNowStrict(new Date(n.createdAt), { addSuffix: true })}</span>
                 </span>
             </button>
+            {n.linkUrl && (
+                <button type="button" tabIndex={copy === 1 ? -1 : 0} onClick={() => open(n)} aria-label={`View: ${n.title}`}
+                    className="mt-0.5 inline-flex shrink-0 items-center gap-1 border border-brand-200 bg-brand-50 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide text-brand-700 hover:bg-brand-500 hover:text-white focus-ring dark:border-brand-500/30 dark:bg-brand-500/10 dark:text-brand-300">
+                    <Eye size={12} />View
+                </button>
+            )}
         </li>
     );
 
