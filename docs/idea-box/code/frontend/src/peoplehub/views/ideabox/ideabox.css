@@ -1,0 +1,77 @@
+/* Idea Box animations (plain CSS: the app turns framer-motion off through HeroUI's disableAnimation) */
+
+/* idle: soft glow behind the box, ideas floating up around it */
+@keyframes ib-glow { 0%, 100% { opacity: .55; transform: scale(1) } 50% { opacity: .9; transform: scale(1.06) } }
+.ib-glow { animation: ib-glow 4s ease-in-out infinite; }
+
+@keyframes ib-float {
+  0% { transform: translateY(16px) scale(.8); opacity: 0 }
+  20% { opacity: var(--o, .5) }
+  100% { transform: translateY(-90px) scale(1); opacity: 0 }
+}
+.ib-float { animation: ib-float var(--d, 6s) ease-in infinite; animation-delay: var(--delay, 0s); }
+
+/* ready: the slot glows and an arrow points at it */
+@keyframes ib-pulse { 0%, 100% { opacity: .15 } 50% { opacity: .85 } }
+.ib-slot-glow { animation: ib-pulse 1.4s ease-in-out infinite; }
+@keyframes ib-bob { 0%, 100% { transform: translateY(0) } 50% { transform: translateY(6px) } }
+.ib-arrow { animation: ib-bob 1s ease-in-out infinite; }
+
+/* the box gets it: lid jumps, box squashes, sparks fly from the slot */
+@keyframes ib-lid { 0% { transform: translateY(0) } 30% { transform: translateY(-14px) rotate(-2deg) } 60% { transform: translateY(2px) } 100% { transform: translateY(0) } }
+.ib-lid-pop { animation: ib-lid .6s cubic-bezier(.3,1.6,.5,1); transform-box: fill-box; transform-origin: 50% 100%; }
+@keyframes ib-squash { 0% { transform: scale(1) } 35% { transform: scale(1.04, .94) } 70% { transform: scale(.98, 1.03) } 100% { transform: scale(1) } }
+.ib-squash { animation: ib-squash .55s ease-out; transform-origin: 50% 92%; }
+@keyframes ib-spark { 0% { transform: rotate(var(--a)) translateY(0) scale(1); opacity: 1 } 100% { transform: rotate(var(--a)) translateY(-46px) scale(.3); opacity: 0 } }
+.ib-spark { animation: ib-spark .8s ease-out forwards; transform-box: view-box; }
+
+/* numbers that change pop */
+@keyframes ib-pop { 0% { transform: scale(1) } 40% { transform: scale(1.35); color: #ff7a30 } 100% { transform: scale(1) } }
+.ib-pop { animation: ib-pop .6s ease-out; display: inline-block; }
+
+/* thank-you card and new list items */
+@keyframes ib-rise { 0% { transform: translateY(14px); opacity: 0 } 100% { transform: translateY(0); opacity: 1 } }
+.ib-rise { animation: ib-rise .45s ease-out both; }
+
+
+/* ── Submit button ── */
+@keyframes ib-sheen { 0% { transform: translateX(-120%) skewX(-20deg) } 60%, 100% { transform: translateX(260%) skewX(-20deg) } }
+.ib-send .ib-sheen { animation: ib-sheen 2.4s ease-in-out infinite; }
+@keyframes ib-ready { 0%, 100% { box-shadow: 0 6px 18px -6px rgba(255,122,48,.55), 0 0 0 0 rgba(255,122,48,.45) } 50% { box-shadow: 0 10px 24px -6px rgba(255,122,48,.7), 0 0 0 7px rgba(255,122,48,0) } }
+.ib-send-ready { animation: ib-ready 1.8s ease-out infinite; }
+.ib-send .ib-plane { transition: transform .25s ease; }
+.ib-send:hover:not(:disabled) .ib-plane { transform: translate(3px, -3px) rotate(-12deg); }
+@keyframes ib-takeoff { 0% { transform: translate(0,0) rotate(0); opacity: 1 } 100% { transform: translate(26px,-22px) rotate(-25deg); opacity: 0 } }
+.ib-send-flying .ib-plane { animation: ib-takeoff .5s ease-in forwards; }
+@keyframes ib-spin { to { transform: rotate(360deg) } }
+.ib-spin { animation: ib-spin .8s linear infinite; }
+
+/* ── contrail puffs behind the flying envelope ── */
+@keyframes ib-puff { 0% { transform: translate(-50%,-50%) scale(.5); opacity: .75 } 100% { transform: translate(-50%,-50%) scale(2.4); opacity: 0 } }
+.ib-puff { position: fixed; z-index: 9998; pointer-events: none; width: 12px; height: 12px; border-radius: 9999px;
+  background: radial-gradient(circle, rgba(255,255,255,.95), rgba(255,180,120,.55) 60%, transparent 70%); animation: ib-puff .9s ease-out forwards; }
+@keyframes ib-flame { 0%, 100% { transform: scaleX(1); opacity: .9 } 50% { transform: scaleX(1.35); opacity: .6 } }
+.ib-flame { animation: ib-flame .12s linear infinite; }
+
+/* ── celebration when the idea lands ── */
+@keyframes ib-confetti {
+  0% { transform: translate(0,0) rotate(0); opacity: 1 }
+  100% { transform: translate(var(--x), var(--y)) rotate(var(--r)); opacity: 0 }
+}
+.ib-confetti { position: absolute; left: 50%; top: 22%; width: 8px; height: 12px; animation: ib-confetti var(--t, 1.6s) cubic-bezier(.15,.6,.35,1) forwards; }
+@keyframes ib-ring { 0% { transform: translate(-50%,-50%) scale(.3); opacity: .9 } 100% { transform: translate(-50%,-50%) scale(1.9); opacity: 0 } }
+.ib-ring { position: absolute; left: 50%; top: 24%; width: 120px; height: 120px; border-radius: 9999px; border: 4px solid #10b981; animation: ib-ring 1s ease-out forwards; }
+@keyframes ib-plus { 0% { transform: translate(-50%, 0) scale(.6); opacity: 0 } 25% { transform: translate(-50%, -18px) scale(1.15); opacity: 1 } 100% { transform: translate(-50%, -70px) scale(1); opacity: 0 } }
+.ib-plus { position: absolute; left: 50%; top: 12%; animation: ib-plus 1.6s ease-out forwards; }
+@keyframes ib-greenglow { 0% { opacity: 0 } 25% { opacity: 1 } 100% { opacity: 0 } }
+.ib-greenglow { animation: ib-greenglow 1.8s ease-out forwards; }
+@keyframes ib-draw { to { stroke-dashoffset: 0 } }
+.ib-check-circle { stroke-dasharray: 152; stroke-dashoffset: 152; animation: ib-draw .6s ease-out .15s forwards; }
+.ib-check-tick { stroke-dasharray: 40; stroke-dashoffset: 40; animation: ib-draw .35s ease-out .7s forwards; }
+@keyframes ib-shimmer-green { 0% { background-position: -200% 0 } 100% { background-position: 200% 0 } }
+.ib-green-bar { background: linear-gradient(90deg, #059669, #10b981, #34d399, #10b981, #059669); background-size: 200% 100%; animation: ib-shimmer-green 2.5s linear infinite; }
+
+
+/* the thank-you's 10 second clock */
+@keyframes ib-countdown { from { width: 100% } to { width: 0 } }
+.ib-countdown { animation: ib-countdown 10s linear forwards; }
