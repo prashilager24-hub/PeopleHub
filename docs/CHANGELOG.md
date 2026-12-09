@@ -135,6 +135,120 @@ Restart both. Then, only if needed, restore the backup from step 1. HRMS has an 
 
 ---
 
+## 2026-12-09 — Document Centre split into three pages (tables), acknowledgement deadlines, one-step acknowledge, unread-only notifications, Idea Box titles and activity log  (commits: not yet)
+Summary: Document Centre is now three pages under HRMS, each with its own Access Management entry: Company Documents, Employee Documents and My Documents. All three are tables; there are no folders. Company documents can carry an acknowledgement deadline, with email and notification when published and daily until done. Only the Super Admin manages Employee Documents, and it is shown to employees as "HR Team". Employees upload several files per request. Acknowledging at sign-in is one step. The bell lists only unread notifications. Ideas have a required title and a description over 75 characters, review buttons go once an idea is final, and the Super Admin gets an Idea activity log.
+### Frontend
+- **Routes / menu (`peoplehub/routes.tsx`, `nav.ts`):**
+  - `/hub/hrms/documents/company`, `/employee` and `/mine` sit under a "Document Centre" group in HRMS.
+  - The old `/hub/hrms/documents` redirects: `?tab=company|employee`, otherwise My Documents.
+  - `Sidebar.tsx` hides Employee Documents from the ADMIN user type.
+  - In the menu, "Document Centre" is a dropdown inside HRMS (`MENU_SUBS` in `Sidebar.tsx`). It opens to show its three pages, and opens by itself when one of them is the current page.
+- **`views/hrms/documents/CompanyDocs.tsx` (new):**
+  - Table of document, files, upload date and time, and acknowledgement.
+  - Filters: search, type, acknowledgement, year, quarter and date range.
+  - For ack documents: a progress bar and the deadline. "Who acknowledged" opens a list of acknowledged and not-acknowledged people, with department and time, and a search. "Export to Excel" downloads both lists as two sheets.
+  - Super Admin: Add documents (with "Acknowledge by" date) and Delete.
+- **`views/hrms/documents/EmployeeDocs.tsx` (new):**
+  - Filters first: department, sub department, employee (all employees), year, quarter, date range and status.
+  - Nothing is shown until an employee is picked.
+  - The person card has Request document and Upload document for that employee only. With no documents it shows "No documents uploaded for this employee" plus both buttons.
+  - Documents table: files with View / Download, upload time and who uploaded, status and portal state, acknowledgement. Actions are Approve (asks whether to publish to the employee portal), Send back, Publish and Delete.
+  - Requests table: only requests still in progress, meaning waiting for upload, or uploaded and waiting for approval (with Approve / Send back there). Approved or cancelled requests leave the tab.
+- **`views/hrms/documents/MyDocs.tsx` (new):**
+  - Open requests from the HR Team are highlighted at the top, each with Upload (several files at once).
+  - Two tabs, Documents and Requests, one table at a time. Documents has filters and upload time.
+  - The Requests tab lists only requests not uploaded yet, newest first. An uploaded or cancelled request leaves the tab.
+  - A document whose signed copy was approved but kept with the HR Team no longer shows here.
+  - "Waiting for HR" was removed.
+- **`documents/forms.tsx`, `parts.tsx`, `period.tsx`, `types.ts`:**
+  - Shared table parts, status pills, multi-file picker and the acknowledgement fields.
+  - Request form gets "Publish to employee portal"; there are also Approve / Send back forms.
+  - Year / quarter / date-range filters. The date range has a "Date range" label and the same 48px height as the other filters.
+  - Table look:
+    - Bold dark header row, as on All Ideas. Every cell has a visible border, so rows and columns are clearly divided. The same applies to All Ideas, My Ideas, the acknowledgement list and the category list.
+    - Status pills wrap inside their cell instead of running over the border. "Uploaded by HR Team" (orange, upload icon), "Approved" (green, tick) and "Approval pending" (amber, clock) are distinct states. A signed copy waiting for the HR Team says "Signed copy: approval pending" for both the employee and the HR Team.
+    - The document name has its type in orange under it and the full description, which wraps.
+    - The signed copy's label shows when it was sent ("Signed copy · sent 08 Dec 2026, 12:03 am"). The Status column shows when it was approved.
+    - Employee view, once a signed copy is sent: only that signed copy shows (file, "sent … by you", "Approval pending"), not the HR Team's original. Approved: the signed copy with "Approved". Sent back: the original comes back with the reason, to sign again.
+    - The employee sees the document and their signed copy while the copy waits for approval. If the HR Team approves it and publishes it, both stay in My Documents. If it is kept with the HR Team, the whole document leaves the employee's My Documents and the sign-in acknowledgement window, until it is published.
+    - Approving a signed copy asks "Publish to employee portal" or "Keep with the HR Team only". The Status column shows which one applies. "Publish signed copy" in Actions publishes it later.
+    - Document column: the name and its category as a small grey tag (folder icon). Company Documents also shows its description on one line ("About:"). Notes are no longer in the table: they are in the Document log.
+    - Document log (new, `DocLog.tsx`): a "Log" button in Actions (My Documents and Employee Documents) opens a chat of everything that happened to the document, oldest first, with day separators and times. The HR Team's request or document, every upload and signed copy with its note and files (View / Download in the chat; a file removed after a send back keeps its name, struck through), approvals, send-backs with the reason, publish / unpublish and the acknowledgement. The reader's own messages are on the right (employee: theirs, HR Team: the HR Team's); status-only steps are a centred line. The employee sees "HR Team"; the HR Team sees who did it. A re-upload after a send back keeps the earlier steps (same request).
+    - Actions are named buttons in one row (Log, Approve, Send back, Publish / Unpublish, Delete, Send signed copy, Upload, Cancel request). Actions has a fixed width (400px from 1680px screens, 230px below, where buttons wrap); Files takes the remaining width; Document is narrower. Checked with no sideways scroll at 1366, 1440, 1536, 1700 and 1920px.
+    - Employee Documents: the employee's signed copy is its own line under the document's files ("SIGNED COPY" + file), with its upload time and "by employee" beside it in the Uploaded column. Document, Status, Acknowledgement and Actions span both lines.
+    - Upload document (Super Admin) has "Signed copy required". Only then does the employee get "Send signed copy" and a "Signed copy needed" status (HR Team: "Waiting for signed copy"), followed by approve / send back. Without it the document is just shared with the employee or kept with the HR Team.
+    - Employee Documents, Status column: the old "On portal" / "HR Team only" / "Hidden from employee" pills are replaced by one pill that says what the employee actually sees: "Published to employee" (green) or "Not published to employee" (amber). One switch in Actions changes it: "Unpublish: hide from employee" (asks to confirm) or "Publish to employee". It does not show while an upload or signed copy waits for approval, because the approval decides that. The status filter option is renamed "Not published to employee", and the Requests tab column is now "On upload" ("Publish to employee" / "HR Team only").
+    - The signed copy is one more file under the document's own files, after a dashed line, instead of a box. Its state ("Signed copy sent / to verify / approved / sent back") is in the Status column. For the HR Team its Approve / Send back buttons are in Actions.
+- **`components/layout/DocAckGate.tsx`:**
+  - One step: the document shows right away, with no View step and no tick box.
+  - A one-line note sits at the end ("By pressing I acknowledge, you confirm that you have read, understood and will follow <document>."). The "I acknowledge" button lights up once the reader reaches it.
+  - The deadline is shown in the header.
+  - After acknowledging, a once-per-session reminder of open document requests appears, with Upload now / Later.
+- **`components/notifications/NotificationBell.tsx`:** clicking View or "Mark all read" removes the items; the list shows unread only.
+- **`components/profile/DocumentsCard.tsx`:** link goes to My Documents.
+- **Idea Box (`views/ideabox/*`):**
+  - The headings sit outside the box and the "Help TapMind grow…" line is removed.
+  - The box and the form have a fixed height, so nothing jumps while typing. On wide screens that height comes from the window (`useFitHeight`): the box and the form fill the space under the heading, so Submit is visible without scrolling at any window height, with or without the "switched user" banner. Three sizes:
+    - Roomy (600px or more): everything shows.
+    - Mid: the recognition card is hidden and the files hint is shorter.
+    - Tight (under 470px): smaller heading (no tagline below 800px window height), "Share your idea" header with "5 of 5 left this month", title without the outside label, 14px text, a smaller Submit button and one-line file chips.
+    - Tested at 1280×560 to 1920×1080, with and without the banner, also with a long idea and 3 files: the description keeps at least 119px.
+    - Under 1024px wide the box and form stack and the page scrolls as before.
+  - Title is required. The description is required and must be more than 75 characters (counter "n/76 min").
+  - My Ideas table shows the title only.
+  - The Idea Box picture is larger: an inner 340px cap was removed, and it now grows with the board (up to 540px).
+  - All Ideas shows the title only, on one line (full title on hover). Activity and View are two equal buttons side by side.
+  - Titles can have at most 80 characters (front end and back end).
+  - The "Idea received" message after submitting no longer has the Open this idea / View my ideas / Share another idea buttons. It returns to the form by itself.
+  - The modal shows the title. After Implemented / Rejected the review buttons are gone, and the reviewer sees an animated confirmation and a toast.
+  - Super Admin: an "Activity log" button on All Ideas opens a timeline (`IdeaActivity.tsx`) showing each step, who, role, reason and time between steps.
+### Backend
+- **`access/catalog.ts`, `access.service.ts`:** `hub_hrms_documents` is replaced by `hub_hrms_documents_company`, `hub_hrms_documents_employee` and `hub_hrms_documents_mine`. HR department defaults: company read, mine read and create.
+- **`hrms/documents.service.ts` (rewritten):**
+  - Super Admin check: the ADMIN user type is excluded even though it has RoleID 1.
+  - Several files per document (`fileIds`, up to 20).
+  - Document names must be unique per place, case-insensitive: company-wide, or per employee.
+  - An employee upload must answer a request. It takes the request's name and type, and is published only if the request said so.
+  - Send back deletes the uploaded document and files and reopens the request. Approve can publish.
+  - Company ack documents are announced to every active user with the deadline. `remindAcks()` reminds the people still pending every day ("Reminder…" / "Overdue…").
+  - New: company acknowledgement list, per-employee page, the caller's open requests, and publish.
+- **`hrms/hrms.routes.ts`:**
+  - New: `GET /documents/company`, `/company/:id/acks`, `/mine`, `/my-requests`, `/employee/:userId`.
+  - New: `POST /documents/:id/publish` and `POST /documents/:id/reply/publish`. `reply/verify` accepts `publish`.
+  - New: `POST /documents/:id/unpublish` takes a document off the employee's My Documents again (an approved signed copy is unpublished, which hides the whole document). Refused while an upload or signed copy waits for approval.
+  - Document lists carry `requestNote`: the HR Team's note from the request an employee's upload answered.
+  - Document log: every Document Centre step is saved (`logStep`): request, cancel, HR upload, employee upload, approve, send back, signed copy sent / approved / sent back, publish, unpublish, acknowledge. New `GET /documents/:id/log`: the HR Team sees any employee document's log; the employee only for documents in their My Documents.
+  - Upload takes `signedCopy`; documents carry `signedCopyRequired`. Sending a signed copy is refused unless the HR Team asked for one.
+  - Every route checks the matching new access id.
+- **`jobs/hrmsJobs.ts`:** daily 09:30 (Asia/Kolkata) acknowledgement reminders.
+- **`notifications/notifications.service.ts`:** the bell list returns unread only.
+- **`hrms/onboarding.service.ts`:** links point to My Documents.
+- **`ideabox/*`:**
+  - Title is 3–150 characters; the idea text needs at least 76.
+  - Each status change is recorded. Final ideas cannot be changed again.
+  - `GET /ideabox/:id/activity` is for the Super Admin only.
+### Database
+- **`076_document_centre_v3.sql`:**
+  - `HrmsDocument.AckDeadline` and `AckRemindedOn`.
+  - `HrmsDocRequest.Publish` (default 1).
+  - New `HrmsDocumentFile` (several files per document), filled from existing documents.
+  - Default grants for the three new access ids; the old id is removed from roles and departments.
+  - Down script: `down/076_document_centre_v3.down.sql`.
+- **`078_doc_reply_publish.sql`:** `HrmsDocumentReply.IsPublished` (default 0). Signed copies approved earlier stay with the HR Team until published. Down script: `down/078_doc_reply_publish.down.sql`.
+- **`079_document_log.sql`:** new table `HrmsDocumentEvent` (one row per step: document or request, kind, who, note, files as JSON, detail, time), filled from what is stored today (requests, uploads, approvals, signed copies, acknowledgements). Down script: `down/079_document_log.down.sql`.
+- **`080_doc_signed_copy_required.sql`:** `HrmsDocument.SignedCopyRequired` (default 0); set to 1 for documents that already have a signed copy. Down script: `down/080_doc_signed_copy_required.down.sql`.
+- **`077_ideabox_title_activity.sql`:**
+  - `IdeaBoxIdea.Title`, filled from each idea's first line.
+  - New `IdeaBoxEvent` (status history), filled with each idea's submission and its current status.
+  - Down script: `down/077_ideabox_title_activity.down.sql`.
+- Run: `cd nodejs-backend && npm run db:migrate`, then restart the backend.
+### Env / config
+none (email goes out only where SMTP is configured)
+### Notes
+- Users must sign in again to get the new access ids in their menu.
+- Sindooja (HR) now sees Company Documents and My Documents only, like an employee. Onboarding HR can still verify joining documents.
+- Tested locally: an API run (50 checks) and a browser walkthrough as Super Admin, HR and employee. The test data was removed afterwards.
+
 ## 2026-12-08 — Read-to-acknowledge, clearer document cards, damaged-file check, profile locked until HR opens it  (commits: not yet)
 Summary: a document that needs acknowledging now opens inside the sign-in window, and the tick and "I acknowledge" sit after its last page. They unlock only when the reader gets there. Document cards have one clear View / Download pair, and the signed copy is a separate section. The viewer says when a file is damaged. Employees can only view their profile until HR opens it for editing. The photo can always be changed.
 ### Frontend

@@ -153,6 +153,9 @@ export const MENU: MenuItem[] = [
   },
 ];
 
+/** Groups of pages that show as their own dropdown inside a menu group, instead of a heading */
+const MENU_SUBS = ["Document Centre"];
+
 /** The old Taskly menu group: hidden for everyone, Super Admin included (its pages still work by their link) */
 const SHOW_TASKLY = false;
 
@@ -225,7 +228,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, toggleSidebar, current
   // Admin / Super Admin see every module in the menu, whether or not it applies to them (e.g. My Appraisal, team pages)
   const seesAll = seesEverything();
   // PMS Weightage is for Executive Leaders (a Super Admin views it): an Admin does not get it
-  const hasAccess = (module: string, permission = "read") => ((module === "hub_taskly_weightage" || module === "hub_ideabox_all") && isAdminUser() && authUserLD?.userType === "ADMIN" ? false : seesAll || rolePermissions?.[module]?.includes(permission));
+  const hasAccess = (module: string, permission = "read") => ((module === "hub_taskly_weightage" || module === "hub_ideabox_all" || module === "hub_hrms_documents_employee") && isAdminUser() && authUserLD?.userType === "ADMIN" ? false : seesAll || rolePermissions?.[module]?.includes(permission));
 
   // Appraisal follows each person's cycle: ask the server what is open for them whenever they move to another page
   const [avail, setAvail] = useState<Availability | null>(null);
@@ -269,6 +272,14 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, toggleSidebar, current
     const owner = shown.find((item) => item.href === expanded && item.children?.some((c) => isActive(c.href)));
     const group = owner ?? shown.find((item) => item.children?.some((c) => isActive(c.href)));
     if (group) setExpanded(group.href);
+  }, [currentPage]);
+
+  // Sub-modules inside a group that open as their own dropdown (Document Centre under HRMS).
+  // The one holding the current page starts open.
+  const [subOpen, setSubOpen] = useState<string | null>(null);
+  useEffect(() => {
+    const hit = MENU_SUBS.find((g) => [...mainMenu, ...tasklyMenu].some((m) => m.children?.some((c) => c.group === g && isActive(c.href))));
+    if (hit) setSubOpen(hit);
   }, [currentPage]);
 
   // Taskly parent: open by default, the viewer's choice remembered on this browser
@@ -341,16 +352,27 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, toggleSidebar, current
                     <ul>
                       {item.children.map((child, ci) => {
                         const on = isActive(child.href) && open;
+                        const first = !!child.group && child.group !== item.children![ci - 1]?.group;
+                        const sub = !!child.group && MENU_SUBS.includes(child.group);
+                        const subShown = sub && subOpen === child.group;
+                        const subActive = sub && item.children!.some((c) => c.group === child.group && isActive(c.href));
                         return (
                           <li key={child.label}>
-                            {child.group && child.group !== item.children![ci - 1]?.group && <p className="px-4 pb-1 pt-3 text-[10px] font-semibold uppercase tracking-eyebrow text-ink-500">{child.group}</p>}
-                            <Link to={`/${child.href}`} onClick={() => { setExpanded(item.href); if (isOpen) toggleSidebar(); }} tabIndex={open ? 0 : -1}
+                            {first && !sub && <p className="px-4 pb-1 pt-3 text-[10px] font-semibold uppercase tracking-eyebrow text-ink-500">{child.group}</p>}
+                            {first && sub && (
+                              <button type="button" onClick={() => setSubOpen(subShown ? null : child.group!)} aria-expanded={subShown} tabIndex={open ? 0 : -1} data-testid="menu-sub"
+                                className={`relative -ml-px flex w-full items-center border-l py-2 pl-4 pr-2 text-left text-[12.5px] transition-colors focus-ring ${subActive && !subShown ? "border-brand-600 font-medium text-white" : "border-transparent text-ink-400 hover:border-white/30 hover:text-white"}`}>
+                                <span className="flex-1">{child.group}</span>
+                                <ChevronDown size={13} className={`text-ink-500 transition-transform duration-200 ${subShown ? "rotate-180" : ""}`} />
+                              </button>
+                            )}
+                            {(!sub || subShown) && <Link to={`/${child.href}`} onClick={() => { setExpanded(item.href); if (isOpen) toggleSidebar(); }} tabIndex={open ? 0 : -1}
                               aria-current={on ? "page" : undefined}
-                              className={`relative -ml-px flex items-center border-l py-2 pl-4 pr-2 text-[12.5px] transition-colors focus-ring ${on ? "border-brand-600 font-medium text-white" : "border-transparent text-ink-400 hover:border-white/30 hover:text-white"
+                              className={`relative -ml-px flex items-center border-l py-2 ${sub ? "pl-8" : "pl-4"} pr-2 text-[12.5px] transition-colors focus-ring ${on ? "border-brand-600 font-medium text-white" : "border-transparent text-ink-400 hover:border-white/30 hover:text-white"
                                 }`}>
                               <span className={child.hold ? "opacity-50" : ""}>{child.label}</span>
                               {child.hold && <span className="ml-auto bg-white/10 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-ink-400">Hold</span>}
-                            </Link>
+                            </Link>}
                           </li>
                         );
                       })}

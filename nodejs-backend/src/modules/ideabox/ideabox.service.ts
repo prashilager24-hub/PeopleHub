@@ -1,6 +1,6 @@
 /**
  * People Hub → Idea Box. Self-contained: one table (IdeaBoxIdea), no other module reads or writes it.
- * Anyone submits an idea (one text, their name always shown). My Ideas lists their own only; All Ideas lists everyone's
+ * Anyone submits an idea (a title and a description of more than 75 characters, their name always shown). My Ideas lists their own only; All Ideas lists everyone's
  * and is read by the Super Admin and the HR Operations department; an Executive Leader sees and reviews only the ideas of
  * their own team (the Admin user type is refused).
  * Supporting files (table IdeaBoxAttachment, migration 068) live in uploads/ideabox under a random name and are read
@@ -21,8 +21,11 @@ import { logger } from '../../config/logger';
 
 type Row = mysql.RowDataPacket;
 
-export const IDEA_MIN = 10;
+/** the description: more than 75 characters */
+export const IDEA_MIN = 76;
 export const IDEA_MAX = 2000;
+export const TITLE_MIN = 3;
+export const TITLE_MAX = 80;
 
 const DIR = path.join(UPLOADS_DIR, 'ideabox');
 export const FILE_MAX = 5;
@@ -40,6 +43,8 @@ export const LIMIT_DEFAULT = 5;
 export interface IdeaFile { id: number; name: string; mime: string | null; size: number }
 export interface Idea {
   id: number;
+  title: string;
+  /** the description */
   text: string;
   createdAt: string;
   by: { userId: number; name: string; photo: string | null; department: string };
@@ -52,7 +57,7 @@ export interface Idea {
 }
 
 const SELECT = `
-  SELECT i.IdeaID, i.IdeaText, DATE_FORMAT(i.CreatedAt, '%Y-%m-%dT%H:%i:%s') AS At, u.UserID, u.UserName, u.ProfilePhoto,
+  SELECT i.IdeaID, i.Title, i.IdeaText, DATE_FORMAT(i.CreatedAt, '%Y-%m-%dT%H:%i:%s') AS At, u.UserID, u.UserName, u.ProfilePhoto,
          i.Status, i.StatusReason, DATE_FORMAT(i.StatusAt, '%Y-%m-%dT%H:%i:%s') AS StatusAtText, sb.UserName AS StatusByName,
          (SELECT d.DepartmentName FROM DepartmentUser du JOIN Department d ON d.DepartmentID = du.DepartmentID
            WHERE du.UserID = u.UserID ORDER BY du.DepartmentID LIMIT 1) AS Dept
@@ -60,6 +65,7 @@ const SELECT = `
 
 const toIdea = (r: Row): Idea => ({
   id: Number(r['IdeaID']),
+  title: String(r['Title'] ?? ''),
   text: String(r['IdeaText']),
   createdAt: String(r['At']),
   by: { userId: Number(r['UserID']), name: String(r['UserName'] ?? ''), photo: r['ProfilePhoto'] ?? null, department: r['Dept'] ? String(r['Dept']) : '' },
@@ -83,13 +89,16 @@ async function withFiles(ideas: Idea[]): Promise<Idea[]> {
 /** Spaces tidied; the length is checked again here so the rule holds whoever calls it */
 export function cleanText(raw: string): string {
   const text = raw.replace(/\r\n/g, '\n').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
-  if (text.length < IDEA_MIN) throw AppError.badRequest(`Idea must have at least ${IDEA_MIN} characters.`);
-  if (text.length > IDEA_MAX) throw AppError.badRequest(`Idea must have at most ${IDEA_MAX} characters.`);
+  if (text.length < IDEA_MIN) throw AppError.badRequest(`The description must be more than ${IDEA_MIN - 1} characters (now ${text.length}).`);
+  if (text.length > IDEA_MAX) throw AppError.badRequest(`The description can have at most ${IDEA_MAX} characters.`);
   return text;
 }
 
-export async function submit(userId: number, raw: string, files: Express.Multer.File[] = []): Promise<Idea> {
+export async function submit(userId: number, rawTitle: string, raw: string, files: Express.Multer.File[] = []): Promise<Idea> {
   if (files.length > FILE_MAX) throw AppError.badRequest(`Up to ${FILE_MAX} files can be attached.`);
+  const title = String(rawTitle ?? '').replace(/\s+/g, ' ').trim();
+  if (title.length < TITLE_MIN) throw AppError.badRequest('Give your idea a title.');
+  if (title.length > TITLE_MAX) throw AppError.badRequest(`The title can have at most ${TITLE_MAX} characters.`);
   const text = cleanText(raw);
   const q = await quota(userId);
   if (q.left <= 0) throw AppError.badRequest(`You have used all ${q.limit} ideas for this month. You can drop new ones from next month.`);
@@ -97,7 +106,8 @@ export async function submit(userId: number, raw: string, files: Express.Multer.
   const [[dup]] = await pool.query<Row[]>(
     'SELECT IdeaID FROM IdeaBoxIdea WHERE UserID = ? AND IdeaText = ? AND CreatedAt > NOW() - INTERVAL 1 MINUTE LIMIT 1', [userId, text]);
   if (dup) throw AppError.badRequest('You just submitted this idea.');
-  const [res] = await pool.query<mysql.ResultSetHeader>('INSERT INTO IdeaBoxIdea (UserID, IdeaText) VALUES (?, ?)', [userId, text]);
+  const [res] = await pool.query<mysql.ResultSetHeader>('INSERT INTO IdeaBoxIdea (UserID, Title, IdeaText) VALUES (?, ?, ?)', [userId, title, text]);
+  await pool.query("INSERT INTO IdeaBoxEvent (IdeaID, Status, ActorID) VALUES (?, 'SUBMITTED', ?)", [res.insertId, userId]);
   if (files.length) {
     if (!fs.existsSync(DIR)) fs.mkdirSync(DIR, { recursive: true });
     for (const f of files) {
@@ -112,7 +122,7 @@ export async function submit(userId: number, raw: string, files: Express.Multer.
   const [[row]] = await pool.query<Row[]>(`${SELECT} WHERE i.IdeaID = ?`, [res.insertId]);
   const idea = (await withFiles([toIdea(row!)]))[0]!;
   // the Executive Leaders and HR are told (bell + email); a failure here never loses the idea
-  void notify(await reviewersOf(userId), `New idea from ${idea.by.name}`, `${idea.by.name}${idea.by.department ? ` (${idea.by.department})` : ''} dropped an idea in the Idea Box:\n\n"${headline(idea.text)}"`,
+  void notify(await reviewersOf(userId), `New idea from ${idea.by.name}`, `${idea.by.name}${idea.by.department ? ` (${idea.by.department})` : ''} dropped an idea in the Idea Box:\n\n"${idea.title}"`,
     '/hub/ideabox/all', userId, 'info').catch((err) => logger.error({ err }, 'Idea Box: new-idea notification failed'));
   return idea;
 }
@@ -144,11 +154,14 @@ export async function setStatus(actor: number, id: number, status: string, reaso
     if (reason.length < REASON_MIN) throw AppError.badRequest(`Give a reason (at least ${REASON_MIN} characters) for ${status === 'IMPLEMENTED' ? 'implementing' : 'rejecting'} this idea.`);
     if (reason.length > REASON_MAX) throw AppError.badRequest(`The reason can have at most ${REASON_MAX} characters.`);
   }
-  const [[cur]] = await pool.query<Row[]>('SELECT UserID, IdeaText, Status FROM IdeaBoxIdea WHERE IdeaID = ?', [id]);
+  const [[cur]] = await pool.query<Row[]>('SELECT UserID, Title, IdeaText, Status FROM IdeaBoxIdea WHERE IdeaID = ?', [id]);
   if (!cur) throw AppError.notFound('Idea not found');
+  // Implemented and Rejected are final: nothing moves the idea after them
+  if (cur['Status'] === 'IMPLEMENTED' || cur['Status'] === 'REJECTED') throw AppError.badRequest(`This idea is already ${STATUS_WORD[cur['Status'] as IdeaStatus].toLowerCase()}. That is its final stage.`);
   if (!(await maySeeIdea(actor, Number(cur['UserID'])))) throw AppError.forbidden('You can review only the ideas of your own team');
   if (cur['Status'] === status && status === 'IN_REVIEW') throw AppError.badRequest('This idea is already in review.');
   await pool.query('UPDATE IdeaBoxIdea SET Status = ?, StatusReason = ?, StatusBy = ?, StatusAt = NOW() WHERE IdeaID = ?', [status, status === 'IN_REVIEW' ? null : reason, actor, id]);
+  await pool.query('INSERT INTO IdeaBoxEvent (IdeaID, Status, Reason, ActorID) VALUES (?, ?, ?, ?)', [id, status, status === 'IN_REVIEW' ? null : reason, actor]);
   const [[row]] = await pool.query<Row[]>(`${SELECT} WHERE i.IdeaID = ?`, [id]);
   const idea = (await withFiles([toIdea(row!)]))[0]!;
   const [[a]] = await pool.query<Row[]>('SELECT UserName FROM Users WHERE UserID = ?', [actor]);
@@ -157,10 +170,10 @@ export async function setStatus(actor: number, id: number, status: string, reaso
   const level = status === 'IMPLEMENTED' ? 'success' : status === 'REJECTED' ? 'warning' : 'info';
   const tail = status === 'IN_REVIEW' ? 'It is being looked at now.' : `Reason: ${reason}`;
   // the author is told; HR also hears when an idea is implemented
-  void notify([Number(cur['UserID'])], `Your idea is ${word.toLowerCase()}`, `${by} marked your idea "${headline(String(cur['IdeaText']))}" as ${word.toLowerCase()}.\n${tail}`,
+  void notify([Number(cur['UserID'])], `Your idea is ${word.toLowerCase()}`, `${by} marked your idea "${String(cur['Title'] || headline(String(cur['IdeaText'])))}" as ${word.toLowerCase()}.\n${tail}`,
     '/hub/ideabox/my', actor, level).catch((err) => logger.error({ err }, 'Idea Box: status notification failed'));
   if (status === 'IMPLEMENTED') {
-    void notify(await hrPeople(), `Idea implemented: ${idea.by.name}`, `${by} marked ${idea.by.name}'s idea "${headline(idea.text)}" as implemented.\nReason: ${reason}`,
+    void notify(await hrPeople(), `Idea implemented: ${idea.by.name}`, `${by} marked ${idea.by.name}'s idea "${idea.title}" as implemented.\nReason: ${reason}`,
       '/hub/ideabox/all', actor, 'success').catch((err) => logger.error({ err }, 'Idea Box: implemented notification failed'));
   }
   return idea;
@@ -278,4 +291,26 @@ export async function fileFor(userId: number, id: number): Promise<{ name: strin
   const full = path.join(DIR, stored);
   if (!/^[a-f0-9]{32}\.[a-z0-9]{2,5}$/.test(stored) || !full.startsWith(DIR + path.sep) || !fs.existsSync(full)) throw AppError.notFound('The file is missing on the server');
   return { name: String(r['FileName']), mime: r['MimeType'] ?? null, path: full };
+}
+
+// ── Activity log (Super Admin): every step of an idea, oldest first ─────────────────────────────
+
+export async function assertSuperAdmin(userId: number) {
+  const [[u]] = await pool.query<Row[]>('SELECT r.UserType FROM Users u LEFT JOIN AMRole r ON r.RoleID = u.RoleID WHERE u.UserID = ?', [userId]);
+  if (u?.['UserType'] !== 'SUPER_ADMIN') throw AppError.forbidden('Only the Super Admin sees the activity log');
+}
+export async function activity(id: number) {
+  const [[i]] = await pool.query<Row[]>(`${SELECT} WHERE i.IdeaID = ?`, [id]);
+  if (!i) throw AppError.notFound('Idea not found');
+  const [rows] = await pool.query<Row[]>(
+    `SELECT e.EventID, e.Status, e.Reason, DATE_FORMAT(e.At, '%Y-%m-%dT%H:%i:%s') AS At, u.UserName, r.UserType
+       FROM IdeaBoxEvent e LEFT JOIN Users u ON u.UserID = e.ActorID LEFT JOIN AMRole r ON r.RoleID = u.RoleID
+      WHERE e.IdeaID = ? ORDER BY e.At, e.EventID`, [id]);
+  return {
+    idea: toIdea(i),
+    events: rows.map((r) => ({
+      id: Number(r['EventID']), status: String(r['Status']) as IdeaStatus, reason: r['Reason'] ?? null, at: String(r['At']),
+      by: String(r['UserName'] ?? ''), role: r['UserType'] === 'EL' ? 'Executive Leader' : r['UserType'] === 'SUPER_ADMIN' ? 'Super Admin' : null,
+    })),
+  };
 }

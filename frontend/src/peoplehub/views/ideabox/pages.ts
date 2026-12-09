@@ -27,3 +27,8 @@ export function canReviewIdeas(): boolean {
   return t === "SUPER_ADMIN" || hasModuleAccess(ALL_IDEAS_PAGE.access, "update");
 }
 
+
+/** The idea activity log (every step of an idea): the Super Admin only */
+export function isIdeaSuperAdmin(): boolean {
+  return userType() === "SUPER_ADMIN";
+}

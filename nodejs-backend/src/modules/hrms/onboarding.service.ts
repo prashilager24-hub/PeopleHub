@@ -114,7 +114,7 @@ export async function saveBgv(v: Viewer, userId: number, input: { status: string
 export async function setStatus(v: Viewer, userId: number, status: 'IN_PROGRESS' | 'COMPLETED') {
   await ensure(userId, v.id);
   await pool.execute('UPDATE HrmsEmployee SET OnboardingStatus = ?, UpdatedBy = ? WHERE UserID = ?', [status, v.id, userId]);
-  if (status === 'COMPLETED') await notify([userId], 'Onboarding complete', 'Welcome aboard! Your onboarding is complete.', '/hub/hrms/documents', v.id, 'success');
+  if (status === 'COMPLETED') await notify([userId], 'Onboarding complete', 'Welcome aboard! Your onboarding is complete.', '/hub/hrms/documents/mine', v.id, 'success');
   return one(userId);
 }
 
@@ -157,7 +157,7 @@ export async function sendDueWelcomes(onlyUser?: number) {
       const ok = await sendMail({ to, subject: `Welcome to TapMind, ${p.name}!`, html: welcomeHtml(p, (await approverOf(p.userId))?.name ?? null, String(r['WelcomeNote'] ?? '')) });
       if (!ok) { if (onlyUser) throw AppError.badRequest('Email is not set up on this server, so the welcome email could not be sent'); continue; }
       await pool.execute('UPDATE HrmsEmployee SET WelcomeSentAt = NOW() WHERE UserID = ?', [r['UserID']]);
-      await notify([r['UserID']], `Welcome to TapMind, ${p.name}!`, 'Complete your profile and upload your joining documents in Document Centre.', '/hub/hrms/documents', null, 'success');
+      await notify([r['UserID']], `Welcome to TapMind, ${p.name}!`, 'Complete your profile and upload your joining documents in Document Centre.', '/hub/hrms/documents/mine', null, 'success');
       sent++;
     } catch (err) {
       if (onlyUser) throw err;

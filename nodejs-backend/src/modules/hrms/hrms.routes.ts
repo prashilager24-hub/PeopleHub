@@ -6,7 +6,7 @@
 import express, { Router } from 'express';
 import { z } from 'zod';
 import { authenticate } from '../../middlewares/auth';
-import { requireModule } from '../../middlewares/permission';
+import { requireAnyModule, requireModule } from '../../middlewares/permission';
 import { validate } from '../../middlewares/validate';
 import { AppError } from '../../utils/AppError';
 import { pool } from '../../config/db';
@@ -144,40 +144,42 @@ router.put('/exit/:id/checklist', requireModule(X, 'update'), validate(z.object(
 router.post('/exit/:id/complete', requireModule(X, 'update'), validate(z.object({ note: text(1000) })),
   wrap(async (req) => { await exit.complete(who(req), id(req.params['id']), req.body.note); return exit.one(who(req), id(req.params['id'])); }));
 
-// ── Document Centre ──
-const D = 'hub_hrms_documents';
-router.get('/documents', requireModule(D), wrap((req) => docs.page(who(req), req.query['userId'] ? id(req.query['userId']) : null)));
-router.post('/documents', requireModule(D, 'create'), validate(z.object({
-  scope: z.enum(['COMPANY', 'EMPLOYEE']), userId: z.number().int().positive().nullable(), category: text(40, 2), title: text(200), fileId: z.number().int().positive(),
-  ackRequired: z.boolean().optional(), instruction: text(1000).optional(), employeeTypes: z.array(z.string()).max(10).optional(),
-  description: z.string().trim().max(500).optional(), publish: z.boolean().optional(), requestId: z.number().int().positive().optional(),
+// ── Document Centre: Company Documents, Employee Documents, My Documents (each its own Access Management id) ──
+const DC = docs.COMPANY, DE = docs.EMPLOYEE, DM = docs.MINE, DO = 'hub_hrms_onboarding';
+const dateOrNull = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional();
+router.get('/documents/company', requireModule(DC), wrap((req) => docs.companyPage(who(req))));
+router.get('/documents/company/:id/acks', requireModule(DC, 'update'), wrap((req) => docs.companyAcks(who(req), id(req.params['id']))));
+router.get('/documents/mine', requireModule(DM), wrap((req) => docs.minePage(who(req))));
+router.get('/documents/my-requests', wrap((req) => docs.myOpenRequests(who(req))));
+router.get('/documents/employee/:userId', requireModule(DE, 'update'), wrap((req) => docs.employeePage(who(req), id(req.params['userId']))));
+router.get('/documents/audience', requireModule(DE, 'update'), wrap((req) => docs.audience(who(req))));
+// add a document: company (managers), for one employee (HR), or an employee's upload for a request (My Documents create)
+router.post('/documents', requireAnyModule([DC, DE, DM, DO], 'create'), validate(z.object({
+  scope: z.enum(['COMPANY', 'EMPLOYEE']), userId: z.number().int().positive().nullable(), category: text(40, 2), title: text(200),
+  fileId: z.number().int().positive().optional(), fileIds: z.array(z.number().int().positive()).max(20).optional(),
+  ackRequired: z.boolean().optional(), instruction: text(1000).optional(), ackDeadline: dateOrNull,
+  description: z.string().trim().max(500).optional(), publish: z.boolean().optional(), requestId: z.number().int().positive().optional(), signedCopy: z.boolean().optional(),
 })), wrap((req) => docs.add(who(req), req.body)));
-// HR: one document for many employees (department / sub department / people chosen on the page)
-router.post('/documents/many', requireModule(D, 'create'), validate(z.object({
-  userIds: z.array(z.number().int().positive()).min(1).max(2000), category: text(40, 2), title: text(200), description: z.string().trim().max(500).optional(), fileId: z.number().int().positive(),
-  publish: z.boolean().optional(), ackRequired: z.boolean().optional(), instruction: text(1000).optional(),
-})), wrap((req) => docs.addMany(who(req), req.body)));
-router.get('/documents/employees', requireModule(D), wrap((req) => docs.allEmployeeDocs(who(req))));
-router.get('/documents/audience', requireModule(D), wrap((req) => docs.audience(who(req))));
-router.post('/documents/categories', requireModule(D, 'update'), validate(z.object({ description: text(120, 2), employeeUpload: z.boolean().optional() })), wrap((req) => docs.addCategory(who(req), req.body.description, req.body.employeeUpload)));
-router.patch('/documents/categories/:code', requireModule(D, 'update'), validate(z.object({ employeeUpload: z.boolean() })), wrap((req) => docs.setCategoryUpload(who(req), String(req.params['code']), req.body.employeeUpload)));
-// HR asks employees for a document (they are told, upload it, and HR tracks it)
-router.post('/documents/requests', requireModule(D, 'create'), validate(z.object({
-  userIds: z.array(z.number().int().positive()).min(1).max(2000), category: text(40, 2), title: z.string().trim().max(200).optional(), note: z.string().trim().max(1000).optional(), dueDate: z.string().nullable().optional(),
-})), wrap((req) => docs.requestDocs(who(req), req.body)));
-router.get('/documents/requests', requireModule(D), wrap((req) => docs.allRequests(who(req))));
-router.delete('/documents/requests/:id', requireModule(D, 'update'), wrap(async (req) => { await docs.cancelRequest(who(req), id(req.params['id'])); return { ok: true }; }));
+router.post('/documents/categories', requireModule(DE, 'update'), validate(z.object({ description: text(120, 2), employeeUpload: z.boolean().optional() })), wrap((req) => docs.addCategory(who(req), req.body.description, req.body.employeeUpload)));
+router.delete('/documents/categories/:code', requireModule(DE, 'update'), wrap((req) => docs.removeCategory(who(req), String(req.params['code']))));
+// HR asks one employee for a document; publish = false keeps the upload with the HR Team only
+router.post('/documents/requests', requireModule(DE, 'update'), validate(z.object({
+  userId: z.number().int().positive(), category: text(40, 2), title: z.string().trim().max(200).optional(), note: z.string().trim().max(1000).optional(), dueDate: dateOrNull, publish: z.boolean().optional(),
+})), wrap(async (req) => { await docs.requestDoc(who(req), req.body); return { ok: true }; }));
+router.delete('/documents/requests/:id', requireModule(DE, 'update'), wrap(async (req) => { await docs.cancelRequest(who(req), id(req.params['id'])); return { ok: true }; }));
 // an employee replies to a document HR sent them, with a file
-router.post('/documents/:id/reply', requireModule(D), validate(z.object({ fileId: z.number().int().positive(), note: z.string().trim().max(500).optional() })), wrap(async (req) => { await docs.replyTo(who(req), id(req.params['id']), req.body.fileId, req.body.note ?? ''); return { ok: true }; }));
-router.delete('/documents/categories/:code', requireModule(D, 'update'), wrap((req) => docs.removeCategory(who(req), String(req.params['code']))));
-// HR publishes a document to the employee (it joins their My Documents)
-router.post('/documents/:id/publish', requireModule(D, 'update'), wrap(async (req) => { await docs.publish(who(req), id(req.params['id'])); return { ok: true }; }));
+router.post('/documents/:id/reply', requireModule(DM), validate(z.object({ fileId: z.number().int().positive(), note: z.string().trim().max(500).optional() })), wrap(async (req) => { await docs.replyTo(who(req), id(req.params['id']), req.body.fileId, req.body.note ?? ''); return { ok: true }; }));
+router.post('/documents/:id/publish', requireModule(DE, 'update'), wrap(async (req) => { await docs.publish(who(req), id(req.params['id'])); return { ok: true }; }));
 // what the signed-in person must acknowledge (asked at sign-in); open to everyone, it only ever returns their own
 router.get('/documents/pending-ack', wrap((req) => docs.pendingAcks(who(req).id)));
 router.post('/documents/:id/acknowledge', wrap(async (req) => { await docs.acknowledge(who(req), id(req.params['id'])); return { ok: true }; }));
-router.post('/documents/:id/verify', requireModule(D), validate(z.object({ ok: z.boolean(), remarks: text(500) })), wrap(async (req) => { await docs.verify(who(req), id(req.params['id']), req.body.ok, req.body.remarks); return { ok: true }; }));
-router.post('/documents/:id/reply/verify', requireModule(D), validate(z.object({ ok: z.boolean(), remarks: text(500) })), wrap(async (req) => { await docs.verifyReply(who(req), id(req.params['id']), req.body.ok, req.body.remarks); return { ok: true }; }));
-router.delete('/documents/:id', requireModule(D), wrap(async (req) => { await docs.remove(who(req), id(req.params['id'])); return { ok: true }; }));
+router.post('/documents/:id/verify', requireAnyModule([DE, DO], 'update'), validate(z.object({ ok: z.boolean(), remarks: text(500), publish: z.boolean().optional() })), wrap(async (req) => { await docs.verify(who(req), id(req.params['id']), req.body.ok, req.body.remarks, req.body.publish); return { ok: true }; }));
+router.post('/documents/:id/reply/verify', requireModule(DE, 'update'), validate(z.object({ ok: z.boolean(), remarks: text(500), publish: z.boolean().optional() })), wrap(async (req) => { await docs.verifyReply(who(req), id(req.params['id']), req.body.ok, req.body.remarks, !!req.body.publish); return { ok: true }; }));
+router.post('/documents/:id/reply/publish', requireModule(DE, 'update'), wrap(async (req) => { await docs.publishReply(who(req), id(req.params['id'])); return { ok: true }; }));
+router.post('/documents/:id/unpublish', requireModule(DE, 'update'), wrap(async (req) => { await docs.unpublish(who(req), id(req.params['id'])); return { ok: true }; }));
+// the conversation of one employee document (HR Team: any; employee: their own, checked in the service)
+router.get('/documents/:id/log', requireAnyModule([DE, DM, DO]), wrap((req) => docs.documentLog(who(req), id(req.params['id']))));
+router.delete('/documents/:id', requireAnyModule([DC, DE], 'update'), wrap(async (req) => { await docs.remove(who(req), id(req.params['id'])); return { ok: true }; }));
 
 // ── Onboarding (HR) ──
 const O = 'hub_hrms_onboarding';
@@ -215,7 +217,7 @@ router.get('/reports', requireModule('hub_hrms_reports'), wrap((req) => rep.repo
 // People list for HR pickers (apply on behalf, involuntary exit, start probation)
 router.get('/people', wrap(async (req) => {
   const v = who(req);
-  const hr = (await Promise.all([L, X, P, O, D].map((m) => isHr(v, m)))).some(Boolean);
+  const hr = (await Promise.all([L, X, P, O, DE].map((m) => isHr(v, m)))).some(Boolean);
   if (!hr) throw AppError.forbidden('Only HR can list people');
   const list = await onb.list();
   return list.people.map((p) => ({ userId: p.userId, name: p.name, employeeId: p.employeeId, department: p.department, joinedOn: p.joinedOn }));

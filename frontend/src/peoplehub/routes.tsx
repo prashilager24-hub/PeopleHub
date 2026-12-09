@@ -11,7 +11,10 @@ import Attendance from "@/peoplehub/views/hrms/Attendance";
 import Probation from "@/peoplehub/views/hrms/Probation";
 import Exit from "@/peoplehub/views/hrms/Exit";
 import Onboarding from "@/peoplehub/views/hrms/Onboarding";
-import Documents from "@/peoplehub/views/hrms/Documents";
+import DocumentsRedirect from "@/peoplehub/views/hrms/Documents";
+import CompanyDocs from "@/peoplehub/views/hrms/documents/CompanyDocs";
+import EmployeeDocs from "@/peoplehub/views/hrms/documents/EmployeeDocs";
+import MyDocs from "@/peoplehub/views/hrms/documents/MyDocs";
 import TeamChange from "@/peoplehub/views/hrms/TeamChange";
 import OrgChart from "@/peoplehub/views/hrms/OrgChart";
 import { IdCard } from "@/peoplehub/views/assets/IdCard";
@@ -51,7 +54,10 @@ const CUSTOM: Record<string, React.ReactNode> = {
   "hrms/leave": <Leave />,
   "hrms/attendance": <Attendance />,
   "hrms/team-change": <TeamChange />,
-  "hrms/documents": <Documents />,
+  // Document Centre: three pages, each its own Access Management id (views/hrms/documents)
+  "hrms/documents/company": <CompanyDocs />,
+  "hrms/documents/employee": <EmployeeDocs />,
+  "hrms/documents/mine": <MyDocs />,
   "hrms/org-chart": <OrgChart />,
   "hrms/reports": <HrmsReports />,
   "talent/interview-stages": <InterviewStages />,
@@ -74,6 +80,8 @@ export const peopleHubRoutes = (
   <>
   {/* the old single Ideabox page link opens My Ideas */}
   <Route path="/hub/ideabox" element={<Navigate to="/hub/ideabox/my" replace />} />
+  {/* the old one-page Document Centre link (and ?tab=… from older notifications) opens the matching page */}
+  <Route path="/hub/hrms/documents" element={<DocumentsRedirect />} />
   <Route path="/hub" element={<HubShell />}>
     <Route index element={<GoHome />} />
     {Object.entries(CUSTOM).map(([path, el]) => <Route key={path} path={path} element={el} />)}

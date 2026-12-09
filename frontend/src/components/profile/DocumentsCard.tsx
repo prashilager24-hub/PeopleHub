@@ -52,7 +52,7 @@ export function DocumentsCard({ docs, own }: { docs: Docs | null; own: boolean }
                                         <span className={cn("inline-flex shrink-0 items-center gap-1 px-2 py-0.5 text-[11px] font-bold ring-1", s.tone)}><Icon size={12} />{s.label}</span>
                                         {m.file && <button type="button" onClick={() => viewHrFile(m.file!.id, m.file!.name, m.name)} aria-label={`View ${m.name}`} title="View" className="flex h-8 w-8 shrink-0 items-center justify-center text-ink-500 hover:bg-ink-100 hover:text-brand-600 focus-ring dark:hover:bg-white/10"><Eye size={15} /></button>}
                                         {m.file && <button type="button" onClick={() => void downloadFile(m.file!.id, m.file!.name)} aria-label={`Download ${m.name}`} title="Download" className="flex h-8 w-8 shrink-0 items-center justify-center text-ink-500 hover:bg-ink-100 hover:text-brand-600 focus-ring dark:hover:bg-white/10"><Download size={15} /></button>}
-                                        {own && m.status === "REQUESTED" && <Link to="/hub/hrms/documents?tab=mine" className="inline-flex h-8 shrink-0 items-center gap-1 bg-brand-500 px-2.5 text-[11px] font-bold uppercase text-white hover:bg-brand-600 focus-ring"><Upload size={12} />Upload</Link>}
+                                        {own && m.status === "REQUESTED" && <Link to="/hub/hrms/documents/mine" className="inline-flex h-8 shrink-0 items-center gap-1 bg-brand-500 px-2.5 text-[11px] font-bold uppercase text-white hover:bg-brand-600 focus-ring"><Upload size={12} />Upload</Link>}
                                     </li>
                                 );
                             })}

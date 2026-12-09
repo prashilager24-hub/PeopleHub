@@ -1,29 +1,31 @@
 /**
- * Signed in with a document that needs acknowledging (HR published it with "Acknowledgement required"): this window
- * stays over the app until each one is read and acknowledged. Server: GET /hrms/documents/pending-ack, POST .../:id/acknowledge.
+ * At sign-in. 1) A document that needs acknowledging: this window stays over the app until each one is acknowledged.
+ * One step: the document opens straight away as one long page; at its end a short note and the I acknowledge button,
+ * which lights up once the reader has scrolled there (no View step, no tick box).
+ * 2) Then, if the HR Team asked for documents, a reminder of what is still to upload (once per sign-in session).
+ * Server: GET /hrms/documents/pending-ack, POST .../:id/acknowledge, GET /hrms/documents/my-requests.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import axios from "axios";
-import { ArrowDown, ArrowLeft, CheckCircle2, Download, Eye, FileText, ShieldCheck } from "lucide-react";
+import { useNavigate } from "react-router-dom";
+import { ArrowDown, BellRing, CheckCircle2, Clock, Download, ShieldCheck, Upload } from "lucide-react";
 import { BlobPreview, saveBlob } from "@/components/files/FileViewer";
-import { Button, Modal, ModalBody, ModalContent, Spinner } from "@/components/ui";
+import { Button, Modal, ModalBody, ModalContent, ModalFooter, Spinner } from "@/components/ui";
 
 const BASE = "/t2.0/authentificationUtilization/hrms";
-interface Pending { id: number; title: string; categoryLabel: string; instruction: string; file: { id: number; name: string }; uploadedBy: string; publishedAt: string | null }
+interface Pending { id: number; title: string; categoryLabel: string; instruction: string; ackDeadline: string | null; file: { id: number; name: string }; uploadedBy: string }
+interface OpenReq { id: number; title: string; categoryLabel: string; dueDate: string | null; overdue: boolean; note: string }
 const data = (r: { data?: any }) => r.data?.response ?? r.data?.data ?? r.data;
+const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const dayText = (s: string) => `${s.slice(8, 10)} ${MON[Number(s.slice(5, 7)) - 1]} ${s.slice(0, 4)}`;
+const REMINDED = "doc-requests-reminded";
 
-/**
- * Two steps. First the document card with View. View opens the document inside this window as one long page;
- * the acknowledgement (tick + "I acknowledge") sits after its last page and only unlocks once the reader gets there.
- */
 export default function DocAckGate() {
-  const [list, setList] = useState<Pending[]>([]);
-  const [reading, setReading] = useState(false);
+  const [list, setList] = useState<Pending[] | null>(null);
   const [blob, setBlob] = useState<Blob | null>(null);
-  const [atEnd, setAtEnd] = useState(false);
   const [ready, setReady] = useState(false);
   const onReady = useCallback(() => setReady(true), []);
-  const [agree, setAgree] = useState(false);
+  const [atEnd, setAtEnd] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const end = useRef<HTMLDivElement>(null);
@@ -33,42 +35,42 @@ export default function DocAckGate() {
     axios.get(`${BASE}/documents/pending-ack`).then((r) => { const rows = data(r); setList(Array.isArray(rows) ? rows : []); }).catch(() => setList([]));
   }, []);
 
-  const doc = list[0];
-  useEffect(() => { setReading(false); setBlob(null); setReady(false); setAtEnd(false); setAgree(false); setErr(""); }, [doc?.id]);
-
-  const load = useCallback(async () => {
-    if (!doc) return null;
-    if (blob) return blob;
-    const r = await axios.get(`${BASE}/files/${doc.file.id}`, { responseType: "blob" });
-    setBlob(r.data as Blob);
-    return r.data as Blob;
-  }, [doc, blob]);
-  const view = () => { setReading(true); setErr(""); load().catch(() => setErr("Could not open the document. Try again.")); };
-  const download = () => { if (doc) load().then((b) => b && saveBlob(b, doc.file.name)).catch(() => setErr("Could not download the document. Try again.")); };
-
-  // the acknowledgement unlocks when the end of the document scrolls into view
+  const doc = list?.[0];
+  // each document opens at once
   useEffect(() => {
-    if (!reading || !blob || !ready || !end.current) return;
+    setBlob(null); setReady(false); setAtEnd(false); setErr("");
+    if (!doc) return;
+    let live = true;
+    axios.get(`${BASE}/files/${doc.file.id}`, { responseType: "blob" })
+      .then((r) => { if (live) setBlob(r.data as Blob); })
+      .catch(() => { if (live) setErr("Could not open the document. Close the app and sign in again, or tell the HR Team."); });
+    return () => { live = false; };
+  }, [doc?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // the button lights up when the end of the document scrolls into view
+  useEffect(() => {
+    if (!blob || !ready || !end.current) return;
     const io = new IntersectionObserver(([e]) => { if (e?.isIntersecting) setAtEnd(true); }, { threshold: 0.6 });
     io.observe(end.current);
     return () => io.disconnect();
-  }, [reading, blob, ready]);
+  }, [blob, ready]);
 
   const acknowledge = async () => {
     if (!doc) return;
     setBusy(true); setErr("");
     try {
       await axios.post(`${BASE}/documents/${doc.id}/acknowledge`);
-      setList((l) => l.slice(1));
-      // pages that show the acknowledgement (Document Centre) refresh themselves
+      setList((l) => (l ?? []).slice(1));
       window.dispatchEvent(new CustomEvent("doc-acknowledged", { detail: doc.id }));
     } catch (e: any) { setErr(e?.response?.data?.message ?? "Could not save your acknowledgement. Try again."); }
     finally { setBusy(false); }
   };
 
-  if (!doc) return null;
+  if (list === null) return null;
+  if (!doc) return <RequestReminder />;
+  const late = !!doc.ackDeadline && doc.ackDeadline < new Date().toISOString().slice(0, 10);
   return (
-    <Modal isOpen isDismissable={false} hideCloseButton isKeyboardDismissDisabled size={reading ? "5xl" : "2xl"} placement="center" scrollBehavior="inside" classNames={{ base: "!rounded-none" }}>
+    <Modal isOpen isDismissable={false} hideCloseButton isKeyboardDismissDisabled size="5xl" placement="center" scrollBehavior="inside" classNames={{ base: "!rounded-none" }}>
       <ModalContent>
         <header className="relative shrink-0 overflow-hidden bg-ink-900 px-6 py-5 text-white">
           <span aria-hidden className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_90%_0%,rgba(255,106,31,0.38),transparent_55%)]" />
@@ -76,60 +78,78 @@ export default function DocAckGate() {
             <div className="min-w-0 flex-1">
               <p className="flex items-center gap-2 text-[11px] font-extrabold uppercase tracking-[0.16em] text-brand-400"><ShieldCheck size={14} />Acknowledgement required{list.length > 1 ? ` · 1 of ${list.length}` : ""}</p>
               <h2 className="mt-1 text-xl font-extrabold" data-testid="ack-title">{doc.title}</h2>
-              <p className="mt-0.5 text-xs text-white/60">{doc.categoryLabel} · shared by {doc.uploadedBy}</p>
+              <p className="mt-0.5 flex flex-wrap items-center gap-x-3 text-xs text-white/60">
+                <span>{doc.categoryLabel} · shared by {doc.uploadedBy}</span>
+                {doc.ackDeadline && <span className={`inline-flex items-center gap-1 font-semibold ${late ? "text-rose-300" : "text-amber-300"}`}><Clock size={12} />{late ? "Overdue · was due" : "Acknowledge by"} {dayText(doc.ackDeadline)}</span>}
+              </p>
             </div>
-            {reading && (
-              <span className="flex shrink-0 gap-1.5">
-                <Button size="sm" variant="flat" className="bg-white/10 text-white" startContent={<ArrowLeft size={14} />} onPress={() => setReading(false)}>Back</Button>
-                <Button size="sm" variant="flat" className="bg-white/10 text-white" startContent={<Download size={14} />} onPress={download}>Download</Button>
-              </span>
-            )}
+            <Button size="sm" variant="flat" className="shrink-0 bg-white/10 text-white" startContent={<Download size={14} />} isDisabled={!blob} onPress={() => blob && saveBlob(blob, doc.file.name)}>Download</Button>
           </div>
         </header>
-        <ModalBody className={reading ? "p-0" : undefined} data-testid="ack-body">
-          {!reading ? (
-            <div className="flex flex-col gap-4 py-5">
-              <div className="border-l-4 border-brand-500 bg-[#fff6ee] p-4 dark:bg-white/5">
-                <p className="text-[11px] font-bold uppercase tracking-wider text-brand-700">Instruction</p>
-                <p className="mt-1 whitespace-pre-wrap break-words text-sm text-ink-900 dark:text-white">{doc.instruction}</p>
-              </div>
-              <div className="flex flex-wrap items-center gap-3 border border-ink-200 p-3 dark:border-white/15">
-                <span className="flex h-10 w-10 shrink-0 items-center justify-center bg-ink-900 text-brand-400"><FileText size={18} /></span>
-                <span className="min-w-0 flex-1"><span className="block truncate text-sm font-bold text-ink-900 dark:text-white">{doc.file.name}</span><span className="text-xs text-ink-500">Read the whole document. The acknowledgement is at its end.</span></span>
-                <Button size="sm" color="primary" startContent={<Eye size={14} />} onPress={view}>View document</Button>
-                <Button size="sm" variant="bordered" startContent={<Download size={14} />} onPress={download}>Download</Button>
-              </div>
-              {err && <p role="alert" className="text-sm font-medium text-rose-600">{err}</p>}
+        <ModalBody className="p-0" data-testid="ack-body">
+          <div className="flex flex-col">
+            {doc.instruction && <p className="border-b border-ink-100 bg-[#fff6ee] px-6 py-3 text-sm text-ink-900 dark:border-white/5 dark:bg-white/5 dark:text-white"><span className="font-bold text-brand-700">Instruction: </span>{doc.instruction}</p>}
+            <div className="bg-ink-50 p-4 dark:bg-black/20">
+              {blob ? <BlobPreview name={doc.file.name} blob={blob} onDownload={() => saveBlob(blob, doc.file.name)} onReady={onReady} flow />
+                : err ? <p role="alert" className="p-8 text-center text-sm font-medium text-rose-600">{err}</p>
+                : <div className="flex items-center justify-center gap-2 p-10 text-sm text-ink-500"><Spinner size="sm" />Opening the document…</div>}
             </div>
-          ) : (
-            <div className="flex flex-col">
-              <p className="border-b border-ink-100 bg-[#fff6ee] px-6 py-3 text-sm text-ink-900 dark:border-white/5 dark:bg-white/5 dark:text-white"><span className="font-bold text-brand-700">Instruction: </span>{doc.instruction}</p>
-              <div className="bg-ink-50 p-4 dark:bg-black/20">
-                {blob ? <BlobPreview name={doc.file.name} blob={blob} onDownload={download} onReady={onReady} flow />
-                  : err ? <p role="alert" className="p-8 text-center text-sm font-medium text-rose-600">{err}</p>
-                  : <div className="flex items-center justify-center gap-2 p-10 text-sm text-ink-500"><Spinner size="sm" />Opening the document…</div>}
+            {blob && (
+              <div ref={end} className={`flex flex-col gap-4 border-t-4 px-6 py-6 transition-colors ${atEnd ? "border-emerald-500 bg-emerald-50/60 dark:bg-emerald-500/10" : "border-ink-200 dark:border-white/10"}`} data-testid="ack-end">
+                <p className="text-[11px] font-extrabold uppercase tracking-[0.16em] text-ink-500">End of document</p>
+                <p className="border-l-4 border-brand-500 bg-white px-4 py-3 text-sm text-ink-800 dark:bg-ink-900 dark:text-ink-100" data-testid="ack-note">By pressing <b>I acknowledge</b>, you confirm that you have read, understood and will follow <b>{doc.title}</b>.</p>
+                {err && <p role="alert" className="text-sm font-medium text-rose-600">{err}</p>}
+                <div className="flex flex-wrap items-center justify-end gap-3">
+                  {!atEnd && <span className="text-xs text-ink-500">Scroll to the end of the document to acknowledge.</span>}
+                  <Button color="primary" size="lg" data-testid="ack-button" startContent={<CheckCircle2 size={18} />} isDisabled={!atEnd} isLoading={busy} onPress={() => void acknowledge()}
+                    className={atEnd ? "animate-[ackglow_1.6s_ease-in-out_infinite] px-8 text-base font-bold shadow-[0_0_0_4px_rgba(255,106,31,.25)]" : "px-8 text-base font-bold"}>I acknowledge</Button>
+                </div>
               </div>
-              {blob && (
-                <div ref={end} className="flex flex-col gap-3 border-t-4 border-brand-500 px-6 py-5" data-testid="ack-end">
-                  <p className="text-[11px] font-extrabold uppercase tracking-[0.16em] text-ink-500">End of document</p>
-                  <label className={`flex items-start gap-2 text-sm ${atEnd ? "cursor-pointer text-ink-900 dark:text-white" : "cursor-not-allowed text-ink-400"}`}>
-                    <input type="checkbox" disabled={!atEnd} checked={agree} onChange={(e) => setAgree(e.target.checked)} className="mt-0.5 h-4 w-4 accent-[#ff6a1f]" data-testid="ack-check" />
-                    <span>I have read this document and I agree to its terms and conditions.</span>
-                  </label>
-                  {err && <p role="alert" className="text-sm font-medium text-rose-600">{err}</p>}
-                  <div className="flex justify-end">
-                    <Button color="primary" startContent={<CheckCircle2 size={15} />} isDisabled={!agree} isLoading={busy} onPress={() => void acknowledge()}>I acknowledge</Button>
-                  </div>
-                </div>
-              )}
-              {blob && !atEnd && (
-                <div className="pointer-events-none sticky bottom-0 flex justify-center pb-3">
-                  <span className="flex items-center gap-1.5 bg-ink-900 px-3 py-1.5 text-xs font-semibold text-white shadow-lg"><ArrowDown size={13} className="animate-bounce" />Scroll to the end to acknowledge</span>
-                </div>
-              )}
-            </div>
-          )}
+            )}
+            {blob && !atEnd && (
+              <div className="pointer-events-none sticky bottom-0 flex justify-center pb-3">
+                <span className="flex items-center gap-1.5 bg-ink-900 px-3 py-1.5 text-xs font-semibold text-white shadow-lg"><ArrowDown size={13} className="animate-bounce" />Scroll to the end to acknowledge</span>
+              </div>
+            )}
+          </div>
+          <style>{"@keyframes ackglow{0%,100%{box-shadow:0 0 0 4px rgba(255,106,31,.25)}50%{box-shadow:0 0 0 10px rgba(255,106,31,.08)}}"}</style>
         </ModalBody>
+      </ModalContent>
+    </Modal>
+  );
+}
+
+/** What the HR Team still needs from me, shown once per sign-in session */
+function RequestReminder() {
+  const nav = useNavigate();
+  const [rows, setRows] = useState<OpenReq[]>([]);
+  useEffect(() => {
+    try { if (sessionStorage.getItem(REMINDED)) return; } catch { /* no storage: show it */ }
+    axios.get(`${BASE}/documents/my-requests`).then((r) => { const x = data(r); setRows(Array.isArray(x) ? x : []); }).catch(() => setRows([]));
+  }, []);
+  const close = () => { try { sessionStorage.setItem(REMINDED, "1"); } catch { /* ignore */ } setRows([]); };
+  if (!rows.length) return null;
+  return (
+    <Modal isOpen onOpenChange={(o) => { if (!o) close(); }} size="xl" placement="center" classNames={{ base: "!rounded-none" }}>
+      <ModalContent>
+        <header className="flex items-center gap-3 bg-amber-400 px-6 py-4 text-ink-900">
+          <BellRing size={20} className="animate-pulse" />
+          <div><p className="text-[11px] font-extrabold uppercase tracking-[0.16em]">Reminder</p><h2 className="text-lg font-extrabold" data-testid="request-reminder">The HR Team needs {rows.length} {rows.length === 1 ? "document" : "documents"} from you</h2></div>
+        </header>
+        <ModalBody className="py-4">
+          <ul className="flex flex-col divide-y divide-ink-100 border border-ink-200 dark:divide-white/5 dark:border-white/10">
+            {rows.map((r) => (
+              <li key={r.id} className="flex items-center gap-3 px-3 py-2.5">
+                <span className="min-w-0 flex-1"><span className="block truncate text-sm font-semibold text-ink-900 dark:text-white">{r.title}</span><span className="block truncate text-xs text-ink-500">{r.categoryLabel}{r.note ? ` · ${r.note}` : ""}</span></span>
+                {r.dueDate && <span className={`whitespace-nowrap text-xs font-semibold ${r.overdue ? "text-rose-600" : "text-amber-700"}`}>{r.overdue ? "Overdue · " : "Due "}{dayText(r.dueDate)}</span>}
+              </li>
+            ))}
+          </ul>
+        </ModalBody>
+        <ModalFooter>
+          <Button variant="bordered" onPress={close}>Later</Button>
+          <Button color="primary" startContent={<Upload size={15} />} onPress={() => { close(); nav("/hub/hrms/documents/mine"); }}>Upload now</Button>
+        </ModalFooter>
       </ModalContent>
     </Modal>
   );

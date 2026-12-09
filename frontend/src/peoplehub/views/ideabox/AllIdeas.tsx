@@ -5,7 +5,7 @@
  * (In review / Implemented / Rejected, with a reason). Super Admin, HR and Executive Leaders only.
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { CalendarDays, Eye, Lightbulb, Lock, Paperclip, RotateCcw, Search, Users } from "lucide-react";
+import { CalendarDays, Eye, History, Lightbulb, Lock, Paperclip, RotateCcw, Search, Users } from "lucide-react";
 import { Button, Input, Pagination, Select, SelectItem, Spinner } from "@/components/ui";
 import { UserPhoto } from "@/components/common/UserPhoto";
 import DateRangeField from "@/components/common/DateRangeField";
@@ -15,7 +15,8 @@ import { FileBadge } from "./files";
 import { ideaHeadline } from "./IdeaText";
 import { StatusBadge, STATUS, STATUS_ORDER } from "./status";
 import { type Idea, type IdeaStatus, ago, errText, ideaApi, quarterOf, when } from "./api";
-import { canReviewIdeas, canSeeAllIdeas } from "./pages";
+import { canReviewIdeas, canSeeAllIdeas, isIdeaSuperAdmin } from "./pages";
+import { IdeaActivity } from "./IdeaActivity";
 
 const ALL = "__all";
 const PER_PAGE = 15;
@@ -36,6 +37,8 @@ export function AllIdeas() {
 function AllIdeasList() {
   const me = myUserId();
   const canReview = canReviewIdeas();
+  const superAdmin = isIdeaSuperAdmin();
+  const [log, setLog] = useState<number | null>(null);
   const [ideas, setIdeas] = useState<Idea[] | null>(null);
   const [err, setErr] = useState("");
   const [q, setQ] = useState("");
@@ -72,7 +75,7 @@ function AllIdeasList() {
       const day = i.createdAt.slice(0, 10);
       if (from && day < from) return false;
       if (to && day > to) return false;
-      const hay = `${i.text} ${i.by.name} ${i.files.map((f) => f.name).join(" ")}`.toLowerCase();
+      const hay = `${i.title} ${i.text} ${i.by.name} ${i.files.map((f) => f.name).join(" ")}`.toLowerCase();
       return words.every((w) => hay.includes(w));
     });
     return sort === "new" ? list : [...list].reverse();
@@ -167,16 +170,16 @@ function AllIdeasList() {
       ) : (
         <div className="flex flex-col gap-3">
           <div className="overflow-x-auto border border-ink-200 bg-white dark:border-white/10 dark:bg-ink-800">
-            <table className="w-full min-w-[1040px] table-fixed text-sm">
+            <table className="border-collapse [&_th]:border [&_th]:border-white/20 [&_td]:border [&_td]:border-ink-300 dark:[&_td]:border-white/15 w-full min-w-[1000px] table-fixed text-sm">
               <thead className="bg-ink-900 text-left text-[11px] uppercase tracking-wider text-white/80">
                 <tr>
-                  <th className="w-[70px] px-4 py-3 font-bold">#</th>
-                  <th className="w-[230px] px-4 py-3 font-bold">Submitted by</th>
+                  <th className="w-[64px] px-4 py-3 font-bold">#</th>
+                  <th className="w-[190px] px-4 py-3 font-bold">Submitted by</th>
                   <th className="px-4 py-3 font-bold">Idea</th>
-                  <th className="w-[110px] px-4 py-3 font-bold">Files</th>
-                  <th className="w-[140px] px-4 py-3 font-bold">Status</th>
-                  <th className="w-[170px] px-4 py-3 font-bold">Submitted on</th>
-                  <th className="relative w-[100px] px-4 py-3 text-right font-bold"><span className="sr-only">Action</span></th>
+                  <th className="w-[100px] px-4 py-3 font-bold">Files</th>
+                  <th className="w-[150px] px-4 py-3 font-bold">Status</th>
+                  <th className="w-[150px] px-4 py-3 font-bold">Submitted on</th>
+                  <th className={`${superAdmin ? "w-[200px]" : "w-[100px]"} px-4 py-3 text-right font-bold`}>Actions</th>
                 </tr>
               </thead>
               <tbody>
@@ -185,11 +188,11 @@ function AllIdeasList() {
                   const [day, time] = when(i.createdAt).split(" · ");
                   return (
                     <tr key={i.id} onClick={() => setOpenAt(at)} className="group cursor-pointer border-t border-ink-100 transition hover:bg-[#fff6ee] dark:border-white/5 dark:hover:bg-white/5">
-                      <td className="relative px-4 py-3 align-top">
+                      <td className="relative px-4 py-3 align-middle">
                         <span aria-hidden className="absolute inset-y-0 left-0 w-1 bg-brand-500 opacity-0 transition group-hover:opacity-100" />
                         <span className="font-mono text-xs font-bold text-ink-500">#{i.id}</span>
                       </td>
-                      <td className="px-4 py-3 align-top">
+                      <td className="px-4 py-3 align-middle">
                         <div className="flex min-w-0 items-center gap-3">
                           <UserPhoto userId={i.by.userId} name={i.by.name} photo={i.by.photo} size={36} />
                           <div className="min-w-0">
@@ -200,11 +203,10 @@ function AllIdeasList() {
                           </div>
                         </div>
                       </td>
-                      <td className="px-4 py-3 align-top">
-                        <p className="truncate font-semibold text-ink-900 dark:text-white">{ideaHeadline(i.text)}</p>
-                        <p className="mt-0.5 line-clamp-2 text-xs leading-relaxed text-ink-500">{i.text.replace(/\*\*/g, "").replace(/\s+/g, " ").slice(0, 220)}</p>
+                      <td className="px-4 py-3 align-middle">
+                        <p className="truncate font-semibold text-ink-900 dark:text-white" title={i.title || ideaHeadline(i.text)} data-testid="idea-title-cell">{i.title || ideaHeadline(i.text)}</p>
                       </td>
-                      <td className="px-4 py-3 align-top">
+                      <td className="px-4 py-3 align-middle">
                         {i.files.length ? (
                           <span className="flex items-center gap-1" title={i.files.map((f) => f.name).join("\n")}>
                             {i.files.slice(0, 3).map((f) => <FileBadge key={f.id} name={f.name} size={22} />)}
@@ -212,16 +214,24 @@ function AllIdeasList() {
                           </span>
                         ) : <span className="text-xs text-ink-400">—</span>}
                       </td>
-                      <td className="px-4 py-3 align-top"><StatusBadge status={i.status as IdeaStatus} size="sm" /></td>
-                      <td className="px-4 py-3 align-top">
+                      <td className="px-4 py-3 align-middle"><StatusBadge status={i.status as IdeaStatus} size="sm" /></td>
+                      <td className="px-4 py-3 align-middle">
                         <p className="font-medium text-ink-800 dark:text-white/85">{day}</p>
                         <p className="text-xs text-ink-500">{time} · {ago(i.createdAt)}</p>
                       </td>
-                      <td className="px-4 py-3 text-right align-top">
-                        <button type="button" onClick={(e) => { e.stopPropagation(); setOpenAt(at); }}
-                          className="inline-flex items-center gap-1.5 bg-ink-900 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-brand-500 group-hover:bg-brand-500">
-                          <Eye size={13} />View
-                        </button>
+                      <td className="px-4 py-3 text-right align-middle">
+                        <span className="inline-flex flex-nowrap items-center justify-end gap-2">
+                          {superAdmin && (
+                            <button type="button" data-testid="activity-log" title="See every step of this idea" onClick={(e) => { e.stopPropagation(); setLog(i.id); }}
+                              className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap border border-ink-300 bg-white px-3 text-xs font-semibold text-ink-700 transition hover:border-brand-500 hover:bg-brand-50 hover:text-brand-700 dark:border-white/20 dark:bg-transparent dark:text-white">
+                              <History size={14} />Activity
+                            </button>
+                          )}
+                          <button type="button" data-testid="idea-view" onClick={(e) => { e.stopPropagation(); setOpenAt(at); }}
+                            className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap border border-brand-500 bg-brand-500 px-3 text-xs font-semibold text-white transition hover:border-brand-600 hover:bg-brand-600">
+                            <Eye size={14} />View
+                          </button>
+                        </span>
                       </td>
                     </tr>
                   );
@@ -236,6 +246,7 @@ function AllIdeasList() {
         </div>
       )}
 
+      {log != null && <IdeaActivity ideaId={log} onClose={() => setLog(null)} />}
       {openAt != null && shown[openAt] && (
         <IdeaModal ideas={shown} index={openAt} onIndex={setOpenAt} onClose={() => setOpenAt(null)} showPerson numberOf={(i) => i.id} meId={me} canReview={canReview} onChanged={changed} />
       )}
