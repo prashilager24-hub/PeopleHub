@@ -9,7 +9,7 @@ import { Button, Card, Input, Select, SelectItem, Spinner } from "@/components/u
 import { BASE, Empty, Header, day, useLoad } from "../common";
 import { ALL, PAGE, remove, type CompanyPage, type Doc } from "./types";
 import { AckStatus, Act, Acts, DocName, FilesCell, Filters, Pager, Pill, Stamp, TD, TH, Table } from "./parts";
-import { AckListModal, AddCompanyDocs } from "./forms";
+import { AckListModal, AddCompanyDocs, DeleteForm } from "./forms";
 import { NO_PERIOD, PeriodFields, inPeriod, periodSet, yearsOf, type Period } from "./period";
 
 const ACK_FILTER = [[ALL, "Any acknowledgement"], ["REQ", "Acknowledgement required"], ["PENDING", "Pending"], ["DONE", "Acknowledged"], ["NONE", "Not needed"]] as const;
@@ -23,6 +23,7 @@ export default function CompanyDocs() {
   const [page, setPage] = useState(1);
   const [add, setAdd] = useState(false);
   const [list, setList] = useState<Doc | null>(null);
+  const [del, setDel] = useState<Doc | null>(null);
   const rows = l.d?.rows ?? [];
   const manage = !!l.d?.manage;
   const years = useMemo(() => yearsOf(rows.map((x) => x.uploadedAt)), [rows]);
@@ -73,7 +74,7 @@ export default function CompanyDocs() {
                 <TD><FilesCell files={x.files} title={x.title} /></TD>
                 <TD><Stamp at={x.uploadedAt} sub="HR Team" /></TD>
                 <TD>{manage ? <AckSummary x={x} onList={() => setList(x)} /> : <AckStatus x={x} />}</TD>
-                {manage && <TD right><Acts><Act label={`Delete ${x.title}`} icon={Trash2} kind="danger" text="Delete" testId="delete" onPress={() => remove(x, l.load)} /></Acts></TD>}
+                {manage && <TD right><Acts><Act label={`Delete ${x.title}`} icon={Trash2} kind="danger" text="Delete" testId="delete" onPress={() => setDel(x)} /></Acts></TD>}
               </tr>
             ))}
           </Table>
@@ -83,6 +84,7 @@ export default function CompanyDocs() {
         : <Empty icon={Building2} title="No company documents yet" text={manage ? "Add policies and the handbook here." : "The HR Team adds policies and the handbook here."} />}
       {add && <AddCompanyDocs onClose={() => setAdd(false)} types={l.d.categories} onDone={() => { setAdd(false); l.load(); }} />}
       {list && <AckListModal doc={list} onClose={() => setList(null)} />}
+      {del && <DeleteForm doc={del} onClose={() => setDel(null)} onDelete={(why) => remove(del, why, l.load)} />}
     </section>
   );
 }

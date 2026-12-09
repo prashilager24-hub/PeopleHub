@@ -46,7 +46,9 @@ export const quarterOf = (iso: string) => Math.floor((Number(iso.slice(5, 7)) - 
 /** Local YYYY-MM-DD of an ISO time (for date filters) */
 export const localDay = (iso: string) => { const d = new Date(iso); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 
-export const remove = (x: Doc, done: () => void) => { if (window.confirm(`Delete ${x.title}? This cannot be undone.`)) axios.delete(`${BASE}/documents/${x.id}`).then(() => { ok("Deleted", `${x.title} was removed.`); done(); }).catch(fail("Could not delete")); };
+/** Delete with the reason (asked in DeleteForm); the server keeps it and the Master Log shows it */
+export const remove = (x: Doc, reason: string, done: () => void) =>
+  axios.delete(`${BASE}/documents/${x.id}`, { data: { reason } }).then(() => { ok("Deleted", `${x.title} was removed.`); done(); }).catch(fail("Could not delete"));
 export const publish = (x: Doc, done: () => void) => axios.post(`${BASE}/documents/${x.id}/publish`).then(() => { ok("Published to the employee portal", `${x.owner ?? "The employee"} was told in the application and by email.`); done(); }).catch(fail("Could not publish"));
 export const approve = (x: Doc, publishIt: boolean, done: () => void) =>
   axios.post(`${BASE}/documents/${x.id}/verify`, { ok: true, remarks: "", publish: publishIt }).then(() => { ok("Approved", publishIt ? "It is on the employee portal and they were told." : "Kept with the HR Team only. The employee was told it is approved."); done(); }).catch(fail("Could not approve"));
@@ -62,4 +64,10 @@ export const publishReply = (x: Doc, done: () => void) =>
 export const unpublish = (x: Doc, done: () => void) =>
   axios.post(`${BASE}/documents/${x.id}/unpublish`).then(() => { ok("Unpublished", `${x.title} no longer shows in ${x.owner ?? "the employee"}'s My Documents. You can publish it again any time.`); done(); }).catch(fail("Could not unpublish"));
 /** Waiting for the HR Team: an employee's upload to verify, or a signed copy to approve */
-export const waitsForHr = (x: Doc) => (x.byEmployee && x.status === "SUBMITTED") || x.reply?.status === "SUBMITTED";
+/**
+ * Signed copies (HR asks for one on upload, the employee sends it back, HR approves it): switched OFF for now at the
+ * user's request (2026-12-09). Set true here and SIGNED_COPY in nodejs-backend/src/modules/hrms/documents.service.ts
+ * to bring the whole feature back; every piece of it checks this flag.
+ */
+export const SIGNED_COPY = false;
+export const waitsForHr = (x: Doc) => (x.byEmployee && x.status === "SUBMITTED") || (SIGNED_COPY && x.reply?.status === "SUBMITTED");

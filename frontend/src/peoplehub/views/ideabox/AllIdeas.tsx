@@ -171,15 +171,15 @@ function AllIdeasList() {
         <div className="flex flex-col gap-3">
           <div className="overflow-x-auto border border-ink-200 bg-white dark:border-white/10 dark:bg-ink-800">
             <table className="border-collapse [&_th]:border [&_th]:border-white/20 [&_td]:border [&_td]:border-ink-300 dark:[&_td]:border-white/15 w-full min-w-[1000px] table-fixed text-sm">
-              <thead className="bg-ink-900 text-left text-[11px] uppercase tracking-wider text-white/80">
+              <thead className="bg-ink-900 text-left text-[11px] uppercase tracking-wider text-white">
                 <tr>
-                  <th className="w-[64px] px-4 py-3 font-bold">#</th>
-                  <th className="w-[190px] px-4 py-3 font-bold">Submitted by</th>
-                  <th className="px-4 py-3 font-bold">Idea</th>
-                  <th className="w-[100px] px-4 py-3 font-bold">Files</th>
-                  <th className="w-[150px] px-4 py-3 font-bold">Status</th>
-                  <th className="w-[150px] px-4 py-3 font-bold">Submitted on</th>
-                  <th className={`${superAdmin ? "w-[200px]" : "w-[100px]"} px-4 py-3 text-right font-bold`}>Actions</th>
+                  <th className="w-[64px] px-4 py-3 font-bold text-white">#</th>
+                  <th className="w-[190px] px-4 py-3 font-bold text-white">Submitted by</th>
+                  <th className="px-4 py-3 font-bold text-white">Idea</th>
+                  <th className="w-[100px] px-4 py-3 font-bold text-white">Files</th>
+                  <th className="w-[150px] px-4 py-3 font-bold text-white">Status</th>
+                  <th className="w-[150px] px-4 py-3 font-bold text-white">Submitted on</th>
+                  <th className={`${superAdmin ? "w-[200px]" : "w-[100px]"} px-4 py-3 text-right font-bold text-white`}>Actions</th>
                 </tr>
               </thead>
               <tbody>

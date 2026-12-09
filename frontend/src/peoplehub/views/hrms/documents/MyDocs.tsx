@@ -8,10 +8,9 @@ import { useLocation } from "react-router-dom";
 import { BadgeCheck, BellRing, Clock, FolderOpen, Inbox, Search, Send, ShieldCheck, Upload } from "lucide-react";
 import { Button, Card, Input, Select, SelectItem, Spinner } from "@/components/ui";
 import { BASE, Empty, Header, day, useLoad } from "../common";
-import { ALL, PAGE, type Doc, type PersonPage, type Req } from "./types";
-import { AckStatus, Act, Acts, LogButton, DocName, FilesCell, Filters, Pager, Pill, ReplyStatus, ReqStatus, Stamp, TD, TH, Table } from "./parts";
+import { ALL, PAGE, SIGNED_COPY, type Doc, type PersonPage, type Req } from "./types";
+import { AckStatus, Act, Acts, DocName, FilesCell, Filters, Pager, Pill, ReplyStatus, ReqStatus, Stamp, TD, TH, Table } from "./parts";
 import { ReplyForm, UploadForRequest } from "./forms";
-import { DocLogModal } from "./DocLog";
 import { NO_PERIOD, PeriodFields, inPeriod, periodSet, yearsOf, type Period } from "./period";
 
 const FROM = [[ALL, "Everything"], ["HR", "From the HR Team"], ["ME", "My uploads"]] as const;
@@ -26,7 +25,6 @@ export default function MyDocs() {
   const [page, setPage] = useState(1);
   const [answer, setAnswer] = useState<Req | null>(null);
   const [reply, setReply] = useState<Doc | null>(null);
-  const [log, setLog] = useState<Doc | null>(null);
   const [tab, setTab] = useState<"docs" | "reqs">("docs");
   // a notification's View link reloads the page even when it is open; so does an acknowledgement at sign-in
   const first = useRef(true);
@@ -48,8 +46,8 @@ export default function MyDocs() {
   const cur = Math.min(page, pages);
   const filtered = !!q.trim() || cat !== ALL || from !== ALL || periodSet(period);
   const at = <T,>(f: (v: T) => void) => (v: T) => { f(v); setPage(1); };
-  const signedOf = (x: Doc) => (x.reply && x.reply.status !== "REJECTED" ? x.reply.file : null);
-  const canReply = (x: Doc) => !x.byEmployee && !!x.signedCopyRequired && (!x.reply || x.reply.status === "REJECTED");
+  const signedOf = (x: Doc) => (SIGNED_COPY && x.reply && x.reply.status !== "REJECTED" ? x.reply.file : null);
+  const canReply = (x: Doc) => SIGNED_COPY && !x.byEmployee && !!x.signedCopyRequired && (!x.reply || x.reply.status === "REJECTED");
 
   return (
     <section className="flex flex-col gap-4">
@@ -116,7 +114,7 @@ export default function MyDocs() {
                   <TD><div className="flex flex-col items-start gap-1">{x.byEmployee ? (x.status === "VERIFIED" ? <Pill tone="emerald" icon={BadgeCheck}>Approved</Pill> : <Pill tone="amber" icon={Clock}>Approval pending</Pill>) : <Pill tone="brand" icon={Upload}>From HR Team</Pill>}<ReplyStatus x={x} /></div></TD>
                 </>}
                 <TD><AckStatus x={x} /></TD>
-                <TD right><Acts>{canReply(x) && <Act label={x.reply ? "Send the signed copy again" : "Send the signed copy"} icon={Send} text={x.reply ? "Send again" : "Send signed copy"} testId="reply" onPress={() => setReply(x)} />}<LogButton onPress={() => setLog(x)} /></Acts></TD>
+                <TD right><Acts>{canReply(x) && <Act label={x.reply ? "Send the signed copy again" : "Send the signed copy"} icon={Send} text={x.reply ? "Send again" : "Send signed copy"} testId="reply" onPress={() => setReply(x)} />}</Acts></TD>
               </tr>
             ))}
           </Table>
@@ -140,7 +138,6 @@ export default function MyDocs() {
           </Table>
       ) : <Empty icon={Inbox} title="Nothing to upload" text="Everything the HR Team asked for is uploaded. New requests show here." />)}
       {answer && <UploadForRequest request={answer} onClose={() => setAnswer(null)} onSaved={l.load} />}
-      {log && <DocLogModal doc={log} onClose={() => setLog(null)} />}
       {reply && <ReplyForm doc={reply} onClose={() => setReply(null)} onSaved={l.load} />}
     </section>
   );

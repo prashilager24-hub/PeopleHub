@@ -135,6 +135,63 @@ Restart both. Then, only if needed, restore the backup from step 1. HRMS has an 
 
 ---
 
+## 2026-12-09 — Admin → Master Log, delete reasons, signed copies switched off, no notes in the document tables  (commits: not yet)
+Summary: a new Admin page logs every change anyone makes. Deleting a document now needs a reason. The whole signed copy feature is switched off for now (it can be switched back on). Employee document tables no longer show notes, and the Document log button is gone. Uploading and requesting documents work as before. The Idea Box table headers are white again.
+### Frontend
+- `pages/masterLog.tsx` (new) is Admin → Master Log (`/master-log`, Sidebar Admin group, `ProtectedRoute module="masterLog"`).
+  - Today's numbers: actions, people, sign-ins, deletes and failures.
+  - Filters: from / to, person, module, Done / Failed, and a search.
+  - Table: when, who, module, what they did (with the note) and outcome. "From" shows the IP and the device.
+  - Each row opens to show what was sent, with passwords and codes hidden.
+  - 50 rows per page. Excel exports up to 5000 rows.
+- Document Centre:
+  - Signed copies are switched off with `SIGNED_COPY = false` in `documents/types.ts`. Every piece checks the flag, and nothing is deleted:
+    - the "Signed copy required" tick on upload;
+    - the signed copy status pills;
+    - the signed copy line and the approve / send back buttons for a signed copy (Employee Documents);
+    - "Send signed copy" and the employee's own copy in place of the original (My Documents);
+    - signed copies in "To verify".
+  - The Document column shows only the name and category. Company Documents still shows its "About:" line.
+  - Built for signed copies and also switched off: once approved, the copy replaces the HR Team's file in Employee Documents. Both come back when the flag is on again.
+  - The Log button and `DocLog.tsx` are removed from Employee Documents and My Documents.
+  - Delete (Employee Documents and Company Documents) opens `DeleteForm`, which needs a reason. The form says whether the employee will be told.
+- `DocAckGate` sends `X-Auto: 1` when it loads its file, so the sign-in popup does not fill the Master Log.
+- Idea Box: the All Ideas and My Ideas table headers are white on the dark bar. Before, the global `th` style turned them grey.
+- Upload document form: the Signed copy box is hidden along with its tick, so no empty box is left.
+### Backend
+- `middlewares/masterLog.ts` (new, mounted in `app.ts` before the routes) writes a row when each response finishes.
+  - Logged: every POST / PUT / PATCH / DELETE, and file opens (GET `/hrms/files/:id`).
+  - Not logged: reads, read-only POSTs (lists, dashboards, reports) and the location ping.
+  - A sign-in is tied to the email typed, or to the user in the new token.
+  - `masterNote(res, …)` lets a route add a plain note.
+- `modules/masterlog/` (new):
+  - `describe()` turns an address into a module and an action ("Approved a signed copy", "Deleted a document" …), with a generic fallback.
+  - `cleanBody()` hides secrets and shortens long values.
+  - Routes: `GET /master-log` and `GET /master-log/filters` need `requireModule('masterLog')`.
+- Access catalog: new `masterLog` under Admin. Super Admin and Admin hold every id, so there is no grant migration; anyone else gets it from Access Management.
+- Documents:
+  - `DELETE /hrms/documents/:id` needs `{ reason }` (3–500 characters). The reason, who deleted and when are saved.
+  - The employee gets a notification with the reason, but only if they could see the document or uploaded it.
+  - The Master Log note reads "‹title› of ‹employee› · Reason: …".
+  - `GET /documents/:id/log` and `documentLog()` are removed. The steps are still written to `HrmsDocumentEvent`, which now also records DELETED.
+- Signed copies are switched off with `SIGNED_COPY = false` in `documents.service.ts`:
+  - an upload never sets `SignedCopyRequired`;
+  - `POST /documents/:id/reply` is refused.
+  - Turning the feature back on needs both flags (frontend and backend) set to true.
+- `hrms.common.wrap` also passes `res` to the handler.
+- CORS allows the `X-Auto` header.
+### Database
+- `081_doc_delete_reason.sql`: adds `HrmsDocument.DeleteReason`, `DeletedBy` and `DeletedAt`.
+- `082_master_log.sql`: adds the `MasterLog` table, indexed by time, user and module.
+- Down scripts are in `migrations/down/`. Run `npm run db:migrate`.
+### Env / config
+none
+### Notes
+- Restart the backend after pulling: there is a new middleware and new routes.
+- Times are stored in UTC like the other tables. The page sends its local day boundaries, so the date filters and "today" counts follow Indian time.
+
+---
+
 ## 2026-12-09 — Document Centre split into three pages (tables), acknowledgement deadlines, one-step acknowledge, unread-only notifications, Idea Box titles and activity log  (commits: not yet)
 Summary: Document Centre is now three pages under HRMS, each with its own Access Management entry: Company Documents, Employee Documents and My Documents. All three are tables; there are no folders. Company documents can carry an acknowledgement deadline, with email and notification when published and daily until done. Only the Super Admin manages Employee Documents, and it is shown to employees as "HR Team". Employees upload several files per request. Acknowledging at sign-in is one step. The bell lists only unread notifications. Ideas have a required title and a description over 75 characters, review buttons go once an idea is final, and the Super Admin gets an Idea activity log.
 ### Frontend

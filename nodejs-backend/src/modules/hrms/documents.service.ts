@@ -17,6 +17,13 @@ import { emailHtml } from '../notifications/notifications.service';
 import { sendMail } from '../../utils/mailer';
 import { logger } from '../../config/logger';
 
+/**
+ * Signed copies (HR asks for one on upload, the employee sends it back, HR approves it): switched OFF for now at the
+ * user's request (2026-12-09): uploads never ask for one and employees cannot send one. Set true here and SIGNED_COPY
+ * in frontend/src/peoplehub/views/hrms/documents/types.ts to bring the feature back.
+ */
+const SIGNED_COPY = false;
+
 export const COMPANY = 'hub_hrms_documents_company';
 export const EMPLOYEE = 'hub_hrms_documents_employee';
 export const MINE = 'hub_hrms_documents_mine';
@@ -185,9 +192,10 @@ export async function companyAcks(v: Viewer, id: number) {
   };
 }
 
-// ── Document log ────────────────────────────────────────────────────────────────────────────────
+// ── Document history ────────────────────────────────────────────────────────────────────────────────
 
-type LogKind = 'REQUESTED' | 'CANCELLED' | 'UPLOADED_HR' | 'UPLOADED_HR_SIGN' | 'UPLOADED_EMP' | 'APPROVED' | 'SENT_BACK' | 'REPLY_SENT' | 'REPLY_APPROVED' | 'REPLY_SENT_BACK' | 'PUBLISHED' | 'UNPUBLISHED' | 'ACKNOWLEDGED';
+type LogKind = 'REQUESTED' | 'CANCELLED' | 'UPLOADED_HR' | 'UPLOADED_HR_SIGN' | 'UPLOADED_EMP' | 'APPROVED' | 'SENT_BACK' | 'REPLY_SENT' | 'REPLY_APPROVED' | 'REPLY_SENT_BACK' | 'PUBLISHED' | 'UNPUBLISHED' | 'ACKNOWLEDGED' | 'DELETED';
+// every step of an employee document is kept in HrmsDocumentEvent (migration 079), for the record
 /** Files as they are now, for the log (name and size kept even after the file is removed) */
 async function filesJson(fileIds: number[]) {
   if (!fileIds.length) return null;
@@ -206,43 +214,6 @@ const requestOfDoc = async (id: number) => {
   const [[k]] = await pool.query<Row[]>('SELECT RequestID FROM HrmsDocRequest WHERE DocumentID = ? LIMIT 1', [id]);
   return k ? Number(k['RequestID']) : null;
 };
-
-/**
- * Everything that happened to one employee document, oldest first, for the Document log conversation: the HR Team's
- * request, every upload and signed copy with its files and note, approvals, send-backs, publishing and the
- * acknowledgement. The employee sees the log of documents in their My Documents (the HR Team shows as "HR Team");
- * the HR Team sees any, with names.
- */
-export async function documentLog(v: Viewer, id: number) {
-  const [[d]] = await pool.execute<Row[]>("SELECT DocumentID, UserID, Title, Category, IsPublished FROM HrmsDocument WHERE DocumentID = ? AND Scope = 'EMPLOYEE' AND IsDeleted = 0", [id]);
-  if (!d) throw AppError.notFound('Document not found');
-  const owner = Number(d['UserID']);
-  const hr = (await employeeHr(v)) || (isJoining(d['Category']) && await onboardingHr(v));
-  if (!hr) {
-    const [[hidden]] = await pool.execute<Row[]>("SELECT 1 AS x FROM HrmsDocumentReply WHERE DocumentID = ? AND Status = 'VERIFIED' AND IsPublished = 0", [id]);
-    if (owner !== v.id || Number(d['IsPublished']) !== 1 || hidden) throw AppError.notFound('Document not found');
-  }
-  const [reqs] = await pool.query<Row[]>('SELECT RequestID FROM HrmsDocRequest WHERE DocumentID = ? UNION SELECT RequestID FROM HrmsDocumentEvent WHERE DocumentID = ? AND RequestID IS NOT NULL', [id, id]);
-  const reqIds = reqs.map((r) => Number(r['RequestID']));
-  const [rows] = await pool.query<Row[]>(`SELECT * FROM HrmsDocumentEvent WHERE DocumentID = ? ${reqIds.length ? 'OR RequestID IN (?)' : ''} ORDER BY At, EventID`, reqIds.length ? [id, reqIds] : [id]);
-  const names = await namesOf([owner, ...rows.map((r) => r['ActorID'])]);
-  const parsed = rows.map((r) => { try { return JSON.parse(String(r['Files'] ?? '[]')) as { id: number; name: string; size: number }[]; } catch { return []; } });
-  const allIds = [...new Set(parsed.flat().map((f) => f.id))];
-  const [live] = allIds.length ? await pool.query<Row[]>('SELECT FileID FROM HrmsFile WHERE FileID IN (?)', [allIds]) : [[] as Row[]];
-  const exists = new Set(live.map((f) => Number(f['FileID'])));
-  return {
-    title: String(d['Title']), owner: names.get(owner) ?? '',
-    events: rows.map((r, i) => {
-      const actor = r['ActorID'] == null ? null : Number(r['ActorID']);
-      const side = actor === owner ? 'employee' : 'hr';
-      return {
-        id: Number(r['EventID']), kind: String(r['Kind']), side, at: new Date(r['At']).toISOString(), note: r['Note'] ?? '', detail: r['Detail'] ?? null,
-        who: side === 'employee' ? (actor === v.id ? 'You' : names.get(owner) ?? 'Employee') : (hr ? `${names.get(actor ?? 0) ?? HR_TEAM} · ${HR_TEAM}` : HR_TEAM),
-        files: parsed[i].map((f) => ({ ...f, removed: !exists.has(f.id) })),
-      };
-    }),
-  };
-}
 
 // ── My Documents ────────────────────────────────────────────────────────────────────────────────
 
@@ -325,9 +296,9 @@ export async function add(v: Viewer, input: AddInput) {
     `INSERT INTO HrmsDocument (Scope, UserID, Category, Title, Description, FileID, Status, UploadedBy, VerifiedBy, VerifiedAt, IsPublished, PublishedAt, AckRequired, Instruction, AckDeadline, SignedCopyRequired)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [input.scope, userId, input.category, title, (input.description ?? '').trim().slice(0, 500) || null, fileIds[0], byHr ? 'VERIFIED' : 'SUBMITTED', v.id, byHr ? v.id : null, byHr ? new Date() : null,
-      live ? 1 : 0, live ? new Date() : null, ack ? 1 : 0, ack ? instruction : null, deadline, forOther && !joining && input.signedCopy ? 1 : 0]);
+      live ? 1 : 0, live ? new Date() : null, ack ? 1 : 0, ack ? instruction : null, deadline, SIGNED_COPY && forOther && !joining && input.signedCopy ? 1 : 0]);
   for (const [i, fid] of fileIds.entries()) await pool.execute('INSERT IGNORE INTO HrmsDocumentFile (DocumentID, FileID, SortOrder) VALUES (?, ?, ?)', [r.insertId, fid, i]);
-  if (input.scope === 'EMPLOYEE') await logStep({ doc: r.insertId, request: request ? Number(request['RequestID']) : null, kind: byHr ? (forOther && !joining && input.signedCopy ? 'UPLOADED_HR_SIGN' : 'UPLOADED_HR') : 'UPLOADED_EMP', actor: v.id, note: input.description, files: fileIds, detail: byHr ? (live ? 'PUBLISHED' : 'KEPT') : null });
+  if (input.scope === 'EMPLOYEE') await logStep({ doc: r.insertId, request: request ? Number(request['RequestID']) : null, kind: byHr ? (SIGNED_COPY && forOther && !joining && input.signedCopy ? 'UPLOADED_HR_SIGN' : 'UPLOADED_HR') : 'UPLOADED_EMP', actor: v.id, note: input.description, files: fileIds, detail: byHr ? (live ? 'PUBLISHED' : 'KEPT') : null });
   if (input.scope === 'COMPANY' && ack) await announce(await companyAudience(v.id), title, true, v.id, deadline, LINK_COMPANY);
   if (forOther && live && userId && !joining) await announce([userId], title, ack, v.id, deadline);
   if (request) {
@@ -478,7 +449,7 @@ export async function cancelRequest(v: Viewer, id: number) {
 export async function replyTo(v: Viewer, id: number, fileId: number, note: string) {
   const [[d]] = await pool.execute<Row[]>("SELECT UserID, Title, UploadedBy, SignedCopyRequired FROM HrmsDocument WHERE DocumentID = ? AND Scope = 'EMPLOYEE' AND IsPublished = 1 AND IsDeleted = 0", [id]);
   if (!d || Number(d['UserID']) !== v.id || Number(d['UploadedBy']) === v.id) throw AppError.notFound('You can reply only to a document the HR Team sent you');
-  if (Number(d['SignedCopyRequired']) !== 1) throw AppError.badRequest('The HR Team did not ask for a signed copy of this document');
+  if (!SIGNED_COPY || Number(d['SignedCopyRequired']) !== 1) throw AppError.badRequest('The HR Team did not ask for a signed copy of this document');
   const [[f]] = await pool.execute<Row[]>('SELECT UploadedBy FROM HrmsFile WHERE FileID = ?', [fileId]);
   if (!f || Number(f['UploadedBy']) !== v.id) throw AppError.badRequest('Upload the file first');
   const [[had]] = await pool.execute<Row[]>('SELECT Status FROM HrmsDocumentReply WHERE DocumentID = ? AND UserID = ?', [id, v.id]);
@@ -607,13 +578,28 @@ export async function unpublish(v: Viewer, id: number) {
   await logStep({ doc: id, kind: 'UNPUBLISHED', actor: v.id });
 }
 
-export async function remove(v: Viewer, id: number) {
-  const [[d]] = await pool.execute<Row[]>('SELECT Scope FROM HrmsDocument WHERE DocumentID = ? AND IsDeleted = 0', [id]);
+/**
+ * The HR Team deletes a document, with a reason (kept on the row and in the Master Log). The document is only marked
+ * deleted. If the employee could see it, or uploaded it, they are told why. An upload made for a request opens it again.
+ */
+export async function remove(v: Viewer, id: number, reason: string) {
+  const why = reason.trim();
+  if (why.length < 3) throw AppError.badRequest('Say why this document is being deleted');
+  const [[d]] = await pool.execute<Row[]>(
+    `SELECT d.Scope, d.Title, d.UserID, d.UploadedBy, d.IsPublished, r.Status AS ReplyStatus, r.IsPublished AS ReplyPublished
+       FROM HrmsDocument d LEFT JOIN HrmsDocumentReply r ON r.DocumentID = d.DocumentID WHERE d.DocumentID = ? AND d.IsDeleted = 0`, [id]);
   if (!d) throw AppError.notFound('Document not found');
   if (!(await (d['Scope'] === 'COMPANY' ? companyHr(v) : employeeHr(v)))) throw AppError.forbidden('A document you sent cannot be removed or replaced. The HR Team sends it back if it needs changing.');
-  await pool.execute('UPDATE HrmsDocument SET IsDeleted = 1 WHERE DocumentID = ?', [id]);
+  await pool.execute('UPDATE HrmsDocument SET IsDeleted = 1, DeleteReason = ?, DeletedBy = ?, DeletedAt = NOW() WHERE DocumentID = ?', [why.slice(0, 500), v.id, id]);
   // an upload made for a request: the request is open again
   await pool.execute("UPDATE HrmsDocRequest SET Status = 'OPEN', DocumentID = NULL, FulfilledAt = NULL WHERE DocumentID = ?", [id]);
+  if (d['Scope'] !== 'EMPLOYEE') return { title: String(d['Title']), owner: null };
+  await logStep({ doc: id, kind: 'DELETED', actor: v.id, note: why });
+  const owner = Number(d['UserID']);
+  const hiddenCopy = d['ReplyStatus'] === 'VERIFIED' && Number(d['ReplyPublished']) !== 1;
+  const theyHadIt = (Number(d['IsPublished']) === 1 && !hiddenCopy) || Number(d['UploadedBy']) === owner;
+  if (theyHadIt) await tell([owner], `Document removed: ${d['Title']}`, `The HR Team removed ${d['Title']} from your documents.\nReason: ${why.slice(0, 300)}`, v.id, 'warning');
+  return { title: String(d['Title']), owner: (await namesOf([owner])).get(owner) ?? null };
 }
 
 /** Onboarding checklist progress for many people: verified / submitted of the required ones */

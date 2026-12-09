@@ -11,8 +11,8 @@ export type Row = mysql.RowDataPacket;
 export interface Viewer { id: number; role: number }
 
 export const who = (req: Request): Viewer => ({ id: Number(req.user?.sub), role: Number(req.user?.role) });
-export const wrap = (fn: (req: Request) => Promise<unknown>) => (req: Request, res: Response, next: NextFunction) => {
-  fn(req).then((d) => sendSuccess(res, d)).catch(next);
+export const wrap = (fn: (req: Request, res: Response) => Promise<unknown>) => (req: Request, res: Response, next: NextFunction) => {
+  fn(req, res).then((d) => sendSuccess(res, d)).catch(next);
 };
 
 /** HR on a page = update access on it (HR role, HR Operations, Admin) */

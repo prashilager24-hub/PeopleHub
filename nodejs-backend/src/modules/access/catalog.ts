@@ -35,6 +35,7 @@ export const CATALOG: ModuleDef[] = [
       { id: 'deptmgmt', label: 'Departments', description: 'Primary and sub departments' },
       { id: 'notifications', label: 'Notifications', description: 'Send notifications to departments, roles or people' },
       { id: 'userLocations', label: 'User Locations', description: 'Who is online, where they signed in from (location, IP, device, device time) and the sign-in / location events' },
+      { id: 'masterLog', label: 'Master Log', description: 'Every change anyone makes: who, what, when, from where, and whether it worked (Super Admin and Admin by default)' },
     ],
   },
   {

@@ -4,10 +4,10 @@
  * the filter bar and the pager.
  */
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { BadgeCheck, CheckCircle2, Clock, Download, Eye, Folder, Globe, MessageSquareText, MessagesSquare, PenLine, Lock, Undo2, Upload as UploadIcon, X, type LucideIcon } from "lucide-react";
+import { BadgeCheck, CheckCircle2, Clock, Download, Eye, Folder, Globe, MessageSquareText, PenLine, Lock, Undo2, Upload as UploadIcon, X, type LucideIcon } from "lucide-react";
 import { Pagination, Tooltip } from "@/components/ui";
 import { day, downloadFile, sizeText, viewHrFile } from "../common";
-import type { Doc, FileRef, Req } from "./types";
+import { SIGNED_COPY, type Doc, type FileRef, type Req } from "./types";
 
 // ── small pieces ────────────────────────────────────────────────────────────────────────────────
 
@@ -106,13 +106,6 @@ export const Act = ({ label, icon: Icon, onPress, kind = "plain", testId, text }
       <button type="button" aria-label={label} data-act={testId} onClick={onPress} className={`flex h-8 w-8 shrink-0 items-center justify-center border transition focus-ring ${ACT[kind]}`}><Icon size={15} /></button>
     </Tooltip>
   );
-/** The Document log button: labelled, so people see where the conversation is */
-export const LogButton = ({ onPress }: { onPress: () => void }) => (
-  <button type="button" data-act="log" aria-label="Document log" onClick={onPress}
-    className="flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap border border-brand-500 bg-white px-2.5 text-xs font-semibold text-brand-700 transition hover:bg-brand-50 focus-ring dark:bg-transparent dark:text-brand-300">
-    <MessagesSquare size={14} />Log
-  </button>
-);
 export const Acts = ({ children }: { children: ReactNode }) => <div className="flex flex-wrap items-center justify-end gap-1.5">{children}</div>;
 
 /** Every file of a document: badge, name and size, with View and Download */
@@ -140,21 +133,9 @@ export function FilesCell({ files, title }: { files: FileRef[]; title: string })
 /** "08 Dec 2026, 12:03 am" */
 const short = (iso: string) => { const d = new Date(iso); return `${d.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" })}, ${d.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}`; };
 
-/** The signed copy the employee uploaded (who and when), as one more file under the document's own (its state is in the Status column) */
-export function SignedCopy({ x }: { x: Doc; hr?: boolean }) {
-  const r = x.reply;
-  if (!r?.file || r.status === "REJECTED") return null;
-  return (
-    <div className="mt-2.5 border-t border-dashed border-ink-200 pt-2.5 dark:border-white/10" data-reply={x.id}>
-      <p className="text-[11px] font-bold uppercase tracking-wider text-ink-500">Signed copy</p>
-      <p className="mb-1.5 text-[11px] text-ink-500">Uploaded by {x.owner || "the employee"} · {short(r.at)}</p>
-      <FilesCell files={[r.file]} title={`Signed copy · ${x.title}`} />
-    </div>
-  );
-}
-
 /** Where the signed copy stands, for the Status column */
 export function ReplyStatus({ x, hr }: { x: Doc; hr?: boolean }) {
+  if (!SIGNED_COPY) return null;
   const r = x.reply;
   // asked for a signed copy and none sent yet
   if (!r) return x.signedCopyRequired && !x.byEmployee ? <Pill tone="amber" icon={PenLine}>{hr ? "Waiting for signed copy" : "Signed copy needed"}</Pill> : null;
@@ -189,8 +170,8 @@ export function Table({ head, children, testId, fixed, minW = "min-w-[1000px]" }
   );
 }
 /** One note on one line: who wrote it, then the text; "More" opens it when it is cut off (measured, right at any width) */
-function NoteLine({ who, text }: { who: string; text: string }) {
-  const hr = who === "HR" || who === "About"; // the HR Team orange, the employee blue
+function NoteLine({ who, text, side }: { who: string; text: string; side: "hr" | "emp" }) {
+  const hr = side === "hr"; // the HR Team orange, the employee blue
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLParagraphElement>(null);
   const [cut, setCut] = useState(false);
@@ -203,7 +184,7 @@ function NoteLine({ who, text }: { who: string; text: string }) {
     return () => ro.disconnect();
   }, [open, text]);
   return (
-    <div data-testid="doc-note" className={`flex min-w-0 items-start gap-1.5 border-l-2 px-2 py-1 ${hr ? "border-brand-400 bg-brand-50/60 dark:bg-brand-500/10" : "border-sky-400 bg-sky-50/70 dark:bg-sky-500/10"}`}>
+    <div data-testid="doc-note" data-side={side} className={`flex min-w-0 items-start gap-1.5 border-l-2 px-2 py-1 ${hr ? "border-brand-400 bg-brand-50/60 dark:bg-brand-500/10" : "border-sky-400 bg-sky-50/70 dark:bg-sky-500/10"}`}>
       <p ref={ref} className={`min-w-0 flex-1 break-words text-xs leading-5 text-ink-700 dark:text-ink-200 ${open ? "" : "line-clamp-1"}`}>
         <MessageSquareText size={12} className={`mr-1 inline -translate-y-px ${hr ? "text-brand-600" : "text-sky-600"}`} />
         <b className={`font-semibold ${hr ? "text-brand-700 dark:text-brand-300" : "text-sky-700 dark:text-sky-300"}`}>{who}:</b> {text}
@@ -215,18 +196,17 @@ function NoteLine({ who, text }: { who: string; text: string }) {
 
 /**
  * Document cell: the name and its category as a small grey tag. Company Documents also shows its description on one
- * line ("About:"). Notes between the HR Team and the employee are in the Document log (the chat), not in the table.
+ * line ("About:"). Employee documents show no notes.
  */
 export function DocName({ x, company }: { x: Doc; mine?: boolean; company?: boolean }) {
-  const notes: [string, string][] = company ? [["About", x.description]] : [];
-  const shown = notes.filter(([, t]) => t && t.trim());
+  const about = company ? x.description?.trim() ?? "" : "";
   return (
     <div className="min-w-0">
       <p className="break-words font-semibold text-ink-900 dark:text-white">{x.title}</p>
       <span className="mt-1.5 inline-flex max-w-full items-center gap-1 border border-ink-200 bg-ink-50 px-1.5 py-0.5 text-[11px] font-medium text-ink-600 dark:border-white/15 dark:bg-white/5 dark:text-ink-300">
         <Folder size={11} className="shrink-0" /><span className="truncate">{x.categoryLabel}</span>
       </span>
-      {shown.length > 0 && <div className="mt-2 flex flex-col gap-1">{shown.map(([who, t]) => <NoteLine key={who} who={who} text={t} />)}</div>}
+      {about && <div className="mt-2"><NoteLine side="hr" who="About" text={about} /></div>}
     </div>
   );
 }

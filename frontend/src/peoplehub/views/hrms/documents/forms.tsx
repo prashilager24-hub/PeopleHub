@@ -8,8 +8,8 @@ import axios from "axios";
 import { BadgeCheck, CheckCircle2, Clock, FileDown, Globe, Lock, Paperclip, Pencil, Plus, Search, Send, Trash2, Undo2, Upload, X } from "lucide-react";
 import { Button, Input, Modal, ModalBody, ModalContent, ModalFooter, ModalHeader, Select, SelectItem, Spinner, Textarea } from "@/components/ui";
 import { BASE, FilePicker, day, fail, ok, todayIso, uploadFile, useLoad, when } from "../common";
-import { ANY_FILES, ANY_HINT, COMPANY_FILES, COMPANY_HINT, HEAD, isDocFile, type AckList, type AckPerson, type Cat, type Doc, type Person, type Req } from "./types";
-import { FileBadge } from "./parts";
+import { SIGNED_COPY, ANY_FILES, ANY_HINT, COMPANY_FILES, COMPANY_HINT, HEAD, isDocFile, type AckList, type AckPerson, type Cat, type Doc, type Person, type Req } from "./types";
+import { FileBadge, seenByEmployee } from "./parts";
 
 const msg = (e: unknown, f: string) => (e as { response?: { data?: { message?: string } } })?.response?.data?.message ?? f;
 
@@ -202,7 +202,7 @@ export function UploadForEmployee({ person, categories, onCats, onClose, onSaved
     if (f.ack && f.instruction.trim().length < 5) return setErr("Write the instructions for the employee.");
     if (f.ack && !f.deadline) return setErr("Pick the date to acknowledge by.");
     setBusy(true); setErr("");
-    axios.post(`${BASE}/documents`, { scope: "EMPLOYEE", userId: person.userId, category: f.category, title: f.title.trim(), description: f.description.trim(), fileIds: files.map((x) => x.id), publish: f.publish, ackRequired: f.ack, instruction: f.ack ? f.instruction.trim() : "", ackDeadline: f.ack ? f.deadline : null, signedCopy: f.sign })
+    axios.post(`${BASE}/documents`, { scope: "EMPLOYEE", userId: person.userId, category: f.category, title: f.title.trim(), description: f.description.trim(), fileIds: files.map((x) => x.id), publish: f.publish, ackRequired: f.ack, instruction: f.ack ? f.instruction.trim() : "", ackDeadline: f.ack ? f.deadline : null, signedCopy: SIGNED_COPY && f.sign })
       .then(() => { ok(f.publish ? `Sent to ${person.name}` : "Saved for the HR Team", f.publish ? "They were told in the application and by email." : "Not on the employee portal. You can publish it later."); onSaved(); onClose(); })
       .catch((e) => setErr(msg(e, "Could not save the document."))).finally(() => setBusy(false));
   };
@@ -223,9 +223,9 @@ export function UploadForEmployee({ person, categories, onCats, onClose, onSaved
             <Textarea label="Description" size="sm" minRows={2} maxLength={500} value={f.description} onValueChange={(v) => upd({ description: v })} />
             <MultiFilePicker files={files} onChange={(v) => { setFiles(v); setErr(""); }} />
             <AckFields on={f.ack} onChange={(v) => upd({ ack: v })} instruction={f.instruction} onInstruction={(v) => upd({ instruction: v })} deadline={f.deadline} onDeadline={(v) => upd({ deadline: v })} />
-            <div className="border border-ink-200 p-3 dark:border-white/10">
+            {SIGNED_COPY && <div className="border border-ink-200 p-3 dark:border-white/10">
               <Tick testId="signed-copy" on={f.sign} onChange={(v) => upd({ sign: v })} title="Signed copy required" sub={f.sign ? "They sign it and send the signed copy back; you approve or send it back." : "Just shared with them: no signed copy is asked for."} />
-            </div>
+            </div>}
             <div className="border border-ink-200 p-3 dark:border-white/10">
               <Tick testId="publish" on={f.publish} onChange={(v) => upd({ publish: v })} title="Publish to employee portal" sub={f.publish ? "It shows in their My Documents and they are told by email and notification." : "Kept with the HR Team only. You can publish it later."} />
             </div>
@@ -322,6 +322,32 @@ export function SendBackForm({ doc, reply, onClose, onSend }: { doc: Doc; reply?
         <ModalFooter>
           <Button variant="bordered" onPress={onClose}>Cancel</Button>
           <Button color="danger" isLoading={busy} isDisabled={why.trim().length < 2} onPress={() => { setBusy(true); void onSend(why.trim()).finally(() => { setBusy(false); onClose(); }); }}>Send back</Button>
+        </ModalFooter>
+      </ModalContent>
+    </Modal>
+  );
+}
+
+/** Delete a document: the reason is required. The employee is told it when the document was theirs to see. */
+export function DeleteForm({ doc, onClose, onDelete }: { doc: Doc; onClose: () => void; onDelete: (reason: string) => Promise<unknown> }) {
+  const [why, setWhy] = useState("");
+  const [busy, setBusy] = useState(false);
+  const company = doc.userId == null;
+  const told = !company && (seenByEmployee(doc) || doc.byEmployee);
+  return (
+    <Modal isOpen isDismissable={false} onOpenChange={(o) => { if (!o) onClose(); }}>
+      <ModalContent>
+        <ModalHeader>Delete: {doc.title}</ModalHeader>
+        <ModalBody>
+          <p className="flex items-start gap-2 border-l-4 border-rose-400 bg-rose-50 px-3 py-2 text-xs text-rose-900 dark:bg-rose-500/10 dark:text-rose-200" data-testid="delete-note">
+            <Trash2 size={14} className="mt-0.5 shrink-0" />
+            {company ? "The document leaves Company Documents for everyone." : told ? `${doc.owner} no longer sees it and is told your reason.` : `It is removed from ${doc.owner}'s documents. They never saw it, so they are not told.`} The reason is kept in the Master Log.
+          </p>
+          <Textarea label="Reason for deleting *" size="sm" minRows={3} maxLength={500} value={why} onValueChange={setWhy} data-testid="delete-reason" placeholder="e.g. Uploaded to the wrong employee" />
+        </ModalBody>
+        <ModalFooter>
+          <Button variant="bordered" onPress={onClose}>Cancel</Button>
+          <Button color="danger" data-testid="delete-confirm" startContent={<Trash2 size={15} />} isLoading={busy} isDisabled={why.trim().length < 3} onPress={() => { setBusy(true); void onDelete(why.trim()).finally(() => { setBusy(false); onClose(); }); }}>Delete</Button>
         </ModalFooter>
       </ModalContent>
     </Modal>

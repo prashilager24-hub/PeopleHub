@@ -18,13 +18,13 @@ export function MyIdeasTable({ ideas, newId, onOpen }: { ideas: Idea[]; newId: n
     <div className="flex flex-col gap-3">
       <div className="overflow-x-auto border border-ink-200 bg-white dark:border-white/10 dark:bg-ink-800">
         <table className="border-collapse [&_th]:border [&_th]:border-white/20 [&_td]:border [&_td]:border-ink-300 dark:[&_td]:border-white/15 w-full min-w-[680px] table-fixed text-sm">
-          <thead className="bg-ink-900 text-left text-[11px] uppercase tracking-wider text-white/80">
+          <thead className="bg-ink-900 text-left text-[11px] uppercase tracking-wider text-white">
             <tr>
-              <th className="w-[70px] px-4 py-3 font-bold">#</th>
-              <th className="px-4 py-3 font-bold">Title of idea</th>
-              <th className="w-[140px] px-4 py-3 font-bold">Status</th>
-              <th className="w-[170px] px-4 py-3 font-bold">Submitted on</th>
-              <th className="relative w-[100px] px-4 py-3 text-right font-bold"><span className="sr-only">Action</span></th>
+              <th className="w-[70px] px-4 py-3 font-bold text-white">#</th>
+              <th className="px-4 py-3 font-bold text-white">Title of idea</th>
+              <th className="w-[140px] px-4 py-3 font-bold text-white">Status</th>
+              <th className="w-[170px] px-4 py-3 font-bold text-white">Submitted on</th>
+              <th className="relative w-[100px] px-4 py-3 text-right font-bold text-white"><span className="sr-only">Action</span></th>
             </tr>
           </thead>
           <tbody>

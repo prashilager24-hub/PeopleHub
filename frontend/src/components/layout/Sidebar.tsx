@@ -33,8 +33,7 @@ import {
   UserCog,
   Users,
   Wallet,
-  X,
-} from "lucide-react";
+  X, ScrollText } from "lucide-react";
 
 // Sidebar in the TapMind CRM style: always dark, uppercase section labels, an orange bar on the
 // active item. The menu below is also what the top bar uses for page titles (pageMeta).
@@ -129,6 +128,7 @@ export const MENU: MenuItem[] = [
       { icon: Building2, label: "Department Management", href: "departments", module: "deptmgmt", prefix: true },
       { icon: Bell, label: "Notifications", href: "notifications", module: "notifications" },
       { icon: MapPinned, label: "User Locations", href: "user-locations", module: "userLocations" },
+      { icon: ScrollText, label: "Master Log", href: "master-log", module: "masterLog" },
     ],
   },
   // HR Experience: the onboarding and engagement surveys. Support: queries to HR. (The pages keep their /support/… links.)

@@ -41,7 +41,8 @@ export default function DocAckGate() {
     setBlob(null); setReady(false); setAtEnd(false); setErr("");
     if (!doc) return;
     let live = true;
-    axios.get(`${BASE}/files/${doc.file.id}`, { responseType: "blob" })
+    // shown by itself on every page until acknowledged: not a "file opened" in the Master Log
+    axios.get(`${BASE}/files/${doc.file.id}`, { responseType: "blob", headers: { "X-Auto": "1" } })
       .then((r) => { if (live) setBlob(r.data as Blob); })
       .catch(() => { if (live) setErr("Could not open the document. Close the app and sign in again, or tell the HR Team."); });
     return () => { live = false; };

@@ -11,10 +11,9 @@ import { useSearchParams } from "react-router-dom";
 import { CheckCircle2, Clock, EyeOff, FileStack, Inbox, Send, Trash2, Undo2, Upload, UserRound, X } from "lucide-react";
 import { Autocomplete, AutocompleteItem, Button, Select, SelectItem, Spinner } from "@/components/ui";
 import { Avatar, BASE, Empty, Header, day, fail, ok, useLoad } from "../common";
-import { ALL, PAGE, approve, publish, publishReply, remove, unpublish, sendBack, verifyReply, waitsForHr, type Audience, type Cat, type Doc, type PersonPage, type Req } from "./types";
-import { AckStatus, Act, Acts, LogButton, DocName, DocStatus, FilesCell, Filters, Pager, Pill, PortalStatus, ReplyStatus, seenByEmployee, ReqStatus, Stamp, TD, TH, Table } from "./parts";
-import { ApproveForm, RequestForm, SendBackForm, UploadForEmployee } from "./forms";
-import { DocLogModal } from "./DocLog";
+import { ALL, PAGE, SIGNED_COPY, approve, publish, publishReply, remove, unpublish, sendBack, verifyReply, waitsForHr, type Audience, type Cat, type Doc, type PersonPage, type Req } from "./types";
+import { AckStatus, Act, Acts, DocName, DocStatus, FilesCell, Filters, Pager, Pill, PortalStatus, ReplyStatus, seenByEmployee, ReqStatus, Stamp, TD, TH, Table } from "./parts";
+import { ApproveForm, DeleteForm, RequestForm, SendBackForm, UploadForEmployee } from "./forms";
 import { NO_PERIOD, PeriodFields, inPeriod, periodSet, yearsOf, type Period } from "./period";
 
 const STATUS = [[ALL, "Any status"], ["VERIFY", "To verify"], ["APPROVED", "Approved / uploaded"], ["DRAFT", "Not published to employee"], ["ACK", "Acknowledgement pending"]] as const;
@@ -76,7 +75,7 @@ function PersonDocs({ userId, period, status }: { userId: number; period: Period
   const [form, setForm] = useState<"upload" | "request" | null>(null);
   const [approving, setApproving] = useState<Doc | null>(null);
   const [approvingReply, setApprovingReply] = useState<Doc | null>(null);
-  const [log, setLog] = useState<Doc | null>(null);
+  const [del, setDel] = useState<Doc | null>(null);
   const [back, setBack] = useState<{ doc: Doc; reply: boolean } | null>(null);
   const [cats, setCats] = useState<Cat[] | null>(null);
   const d = l.d;
@@ -136,33 +135,39 @@ function PersonDocs({ userId, period, status }: { userId: number; period: Period
             <>
               <Table fixed minW="min-w-[1010px] min-[1680px]:min-w-[1360px]" testId="employee-table" head={<><TH w="w-[180px] min-[1680px]:w-[220px]">Document</TH><TH>Files</TH><TH w="w-[125px] min-[1680px]:w-[140px]">Uploaded</TH><TH w="w-[170px] min-[1680px]:w-[200px]">Status</TH><TH w="w-[150px] min-[1680px]:w-[160px]">Acknowledgement</TH><TH right w="w-[230px] min-[1680px]:w-[400px]">Actions</TH></>}>
                 {docs.slice((cur - 1) * PAGE, cur * PAGE).map((x) => {
-                  // the employee's signed copy is its own line under the document's files, so its upload time sits in the Uploaded column beside it
-                  const signed = x.reply?.file && x.reply.status !== "REJECTED" ? x.reply : null;
+                  // the employee's signed copy: once the HR Team approves it, it replaces the original (only the approved
+                  // copy shows, with its own upload time); while it waits for approval it is its own line under the original
+                  const approved = SIGNED_COPY && x.reply?.file && x.reply.status === "VERIFIED" ? x.reply : null;
+                  const signed = SIGNED_COPY && x.reply?.file && x.reply.status === "SUBMITTED" ? x.reply : null;
                   const span = signed ? 2 : undefined;
                   const bg = waitsForHr(x) ? "bg-sky-50/50 dark:bg-sky-500/5" : "";
                   return (<Fragment key={x.id}>
                   <tr data-doc={x.id} className={bg}>
                     <TD rowSpan={span}><DocName x={x} /></TD>
-                    <TD><FilesCell files={x.files} title={x.title} /></TD>
-                    <TD><Stamp at={x.uploadedAt} sub={x.byEmployee ? "by employee" : "HR Team"} /></TD>
+                    {approved ? <>
+                      <TD><p className="mb-1.5 text-[11px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400" data-signed-approved={x.id}>Signed copy · approved</p><FilesCell files={[approved.file!]} title={`Signed copy · ${x.title}`} /></TD>
+                      <TD><Stamp at={approved.at} sub="by employee" /></TD>
+                    </> : <>
+                      <TD><FilesCell files={x.files} title={x.title} /></TD>
+                      <TD><Stamp at={x.uploadedAt} sub={x.byEmployee ? "by employee" : "HR Team"} /></TD>
+                    </>}
                     <TD rowSpan={span}><div className="flex flex-col items-start gap-1"><DocStatus x={x} /><PortalStatus x={x} /><ReplyStatus x={x} hr />{x.verifiedAt && x.byEmployee && x.status === "VERIFIED" && <span className="text-[11px] text-ink-500">Approved {day(x.verifiedAt.slice(0, 10))}</span>}</div></TD>
                     <TD rowSpan={span}><AckStatus x={x} /></TD>
                     <TD rowSpan={span} right>
                       <Acts>
-                        <LogButton onPress={() => setLog(x)} />
                         {x.byEmployee && x.status === "SUBMITTED" && <>
                           <Act label="Approve" icon={CheckCircle2} kind="good" text="Approve" testId="approve" onPress={() => setApproving(x)} />
                           <Act label="Send back" icon={Undo2} kind="warn" text="Send back" testId="sendback" onPress={() => setBack({ doc: x, reply: false })} />
                         </>}
-                        {x.reply?.status === "SUBMITTED" && <>
+                        {SIGNED_COPY && x.reply?.status === "SUBMITTED" && <>
                           <Act label="Approve signed copy" icon={CheckCircle2} kind="good" text="Approve" testId="approve-reply" onPress={() => setApprovingReply(x)} />
                           <Act label="Send back signed copy" icon={Undo2} kind="warn" text="Send back" testId="sendback-reply" onPress={() => setBack({ doc: x, reply: true })} />
                         </>}
                         {/* one switch: publish to the employee or take it off again; nothing while an approval is pending */}
-                        {!(x.status === "SUBMITTED" || x.reply?.status === "SUBMITTED") && (seenByEmployee(x)
+                        {!(x.status === "SUBMITTED" || (SIGNED_COPY && x.reply?.status === "SUBMITTED")) && (seenByEmployee(x)
                           ? <Act label="Unpublish: hide from employee" icon={EyeOff} kind="warn" text="Unpublish" testId="unpublish" onPress={() => { if (window.confirm(`Hide ${x.title} from ${d.person.name}'s My Documents?`)) void unpublish(x, reload); }} />
                           : <Act label="Publish to employee" icon={Send} kind="view" text="Publish" testId="publish" onPress={() => void (x.published ? publishReply(x, reload) : publish(x, reload))} />)}
-                        <Act label={`Delete ${x.title}`} icon={Trash2} kind="danger" text="Delete" testId="delete" onPress={() => remove(x, reload)} />
+                        <Act label={`Delete ${x.title}`} icon={Trash2} kind="danger" text="Delete" testId="delete" onPress={() => setDel(x)} />
                       </Acts>
                     </TD>
                   </tr>
@@ -203,7 +208,7 @@ function PersonDocs({ userId, period, status }: { userId: number; period: Period
 
       {form === "upload" && <UploadForEmployee person={d.person} categories={categories} onCats={setCats} onClose={() => setForm(null)} onSaved={() => { reload(); setTab("docs"); }} />}
       {form === "request" && <RequestForm person={d.person} categories={categories} onClose={() => setForm(null)} onSaved={() => { reload(); setTab("reqs"); }} />}
-      {log && <DocLogModal hr doc={log} onClose={() => setLog(null)} />}
+      {del && <DeleteForm doc={del} onClose={() => setDel(null)} onDelete={(why) => remove(del, why, reload)} />}
       {approvingReply && <ApproveForm signed doc={approvingReply} onClose={() => setApprovingReply(null)} onApprove={(pub) => verifyReply(approvingReply, true, "", reload, pub)} />}
       {approving && <ApproveForm doc={approving} onClose={() => setApproving(null)} onApprove={(pub) => approve(approving, pub, reload)} />}
       {back && <SendBackForm doc={back.doc} reply={back.reply} onClose={() => setBack(null)} onSend={(why) => (back.reply ? verifyReply(back.doc, false, why, reload) : sendBack(back.doc, why, reload))} />}
