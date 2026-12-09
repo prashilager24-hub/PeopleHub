@@ -3,8 +3,8 @@
  * and its supporting files read in place. Previous / next step through the list it was opened from (also ← →).
  */
 import { useEffect, useState } from "react";
-import { CalendarDays, CheckCircle2, ChevronLeft, ChevronRight, Clock, Eye, FileText, Lightbulb, Paperclip, Send, X, XCircle } from "lucide-react";
-import { Button, Modal, ModalBody, ModalContent, Textarea } from "@/components/ui";
+import { CalendarDays, CheckCircle2, ChevronLeft, ChevronRight, Clock, Eye, FileText, Lightbulb, Paperclip, PartyPopper, Send, X, XCircle } from "lucide-react";
+import { Button, Modal, ModalBody, ModalContent, Textarea, addToast } from "@/components/ui";
 import { UserPhoto } from "@/components/common/UserPhoto";
 import { IdeaText } from "./IdeaText";
 import { Attachments } from "./files";
@@ -12,25 +12,52 @@ import { StatusBadge, STATUS } from "./status";
 import { type Idea, REASON_MAX, REASON_MIN, ago, errText, ideaApi, when } from "./api";
 
 /** Executive Leaders: In review / Implemented (with the reason) / Rejected (with the reason) */
+type Decision = "IN_REVIEW" | "IMPLEMENTED" | "REJECTED";
+const DONE: Record<Decision, { title: string; text: string; tone: string; icon: typeof CheckCircle2 }> = {
+  IN_REVIEW: { title: "Marked in review", text: "is told by email and notification that their idea is being looked at.", tone: "border-sky-500 bg-sky-50 text-sky-900", icon: Eye },
+  IMPLEMENTED: { title: "Idea implemented!", text: "is told by email and notification, and HR is told too. This is the final stage.", tone: "border-emerald-500 bg-emerald-50 text-emerald-900", icon: PartyPopper },
+  REJECTED: { title: "Idea rejected", text: "is told by email and notification, with your reason. This is the final stage.", tone: "border-rose-500 bg-rose-50 text-rose-900", icon: XCircle },
+};
+
+/** Clear feedback right after a decision: what happened and who was told */
+function DecisionDone({ status, who }: { status: Decision; who: string }) {
+  const d = DONE[status];
+  return (
+    <div className={`ib-rise flex items-start gap-3 border-l-4 p-4 ${d.tone}`} role="status" data-testid="decision-done">
+      <svg width="40" height="40" viewBox="0 0 56 56" aria-hidden className="shrink-0">
+        <circle cx="28" cy="28" r="24" fill="currentColor" opacity=".12" />
+        <circle className="ib-check-circle" cx="28" cy="28" r="24" fill="none" stroke="currentColor" strokeWidth="3.5" strokeLinecap="round" transform="rotate(-90 28 28)" />
+        <path className="ib-check-tick" d="M17 29 L25 37 L40 21" fill="none" stroke="currentColor" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+      <div><p className="flex items-center gap-2 text-base font-extrabold"><d.icon size={17} />{d.title}</p><p className="text-sm opacity-80">{who} {d.text}</p></div>
+    </div>
+  );
+}
+
 function ReviewPanel({ idea, onChanged }: { idea: Idea; onChanged: (i: Idea) => void }) {
   const [pick, setPick] = useState<"IMPLEMENTED" | "REJECTED" | null>(null);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
-  useEffect(() => { setPick(null); setReason(""); setErr(""); }, [idea.id]);
+  const [done, setDone] = useState<Decision | null>(null);
+  useEffect(() => { setPick(null); setReason(""); setErr(""); setDone(null); }, [idea.id]);
 
-  const send = async (status: "IN_REVIEW" | "IMPLEMENTED" | "REJECTED") => {
+  const send = async (status: Decision) => {
     if (status !== "IN_REVIEW" && reason.trim().length < REASON_MIN) return setErr(`Give a reason (at least ${REASON_MIN} characters).`);
     setBusy(true); setErr("");
     try {
       onChanged(await ideaApi.setStatus(idea.id, status, reason));
-      setPick(null); setReason("");
+      setPick(null); setReason(""); setDone(status);
+      addToast({ title: DONE[status].title, description: `${idea.by.name} ${DONE[status].text}`, color: status === "REJECTED" ? "warning" : "success" });
     } catch (e) { setErr(errText(e, "Could not update the idea. Try again.")); }
     finally { setBusy(false); }
   };
 
+  // Implemented and Rejected are final: no more buttons, only what happened
+  if (idea.status === "IMPLEMENTED" || idea.status === "REJECTED") return done ? <DecisionDone status={done} who={idea.by.name} /> : null;
   return (
-    <section className="flex flex-col gap-3 border border-ink-200 bg-[#fff6ee] p-4 dark:border-white/10 dark:bg-white/5">
+    <section className="flex flex-col gap-3 border border-ink-200 bg-[#fff6ee] p-4 dark:border-white/10 dark:bg-white/5" data-testid="review-panel">
+      {done && <DecisionDone status={done} who={idea.by.name} />}
       <h3 className="text-sm font-extrabold uppercase tracking-[0.14em] text-ink-900 dark:text-white">Your decision</h3>
       <div className="flex flex-wrap gap-2">
         <Button size="sm" variant="bordered" startContent={<Eye size={14} />} isDisabled={busy || idea.status === "IN_REVIEW"} onPress={() => void send("IN_REVIEW")}>Mark in review</Button>
@@ -136,6 +163,7 @@ export function IdeaModal({ ideas, index, onIndex, onClose, showPerson, numberOf
 
             <article className="relative border border-ink-200 bg-white p-5 shadow-sm dark:border-white/10 dark:bg-ink-900/40 sm:p-6">
               <span aria-hidden className="absolute inset-y-0 left-0 w-1 bg-brand-500" />
+              {idea.title && <h2 className="mb-3 text-xl font-extrabold leading-snug text-ink-900 dark:text-white" data-testid="idea-modal-title">{idea.title}</h2>}
               <IdeaText text={idea.text} />
             </article>
 

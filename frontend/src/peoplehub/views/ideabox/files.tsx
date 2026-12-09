@@ -37,9 +37,18 @@ function useObjectUrl(file: File | Blob | null) {
   return url;
 }
 
-function PickedChip({ file, onRemove, disabled }: { file: File; onRemove: () => void; disabled?: boolean }) {
+function PickedChip({ file, onRemove, disabled, small }: { file: File; onRemove: () => void; disabled?: boolean; small?: boolean }) {
   const isImg = kindOf(file.name) === "image";
-  const url = useObjectUrl(isImg ? file : null);
+  const url = useObjectUrl(isImg && !small ? file : null);
+  // short screens: one slim line per file (type badge, name, size, remove)
+  if (small) return (
+    <li className="ib-pop flex min-w-0 max-w-full items-center gap-1.5 border border-ink-200 bg-white py-0.5 pl-1 pr-1 text-[11px]" title={file.name}>
+      <FileBadge name={file.name} size={16} />
+      <span className="max-w-[120px] truncate font-semibold text-ink-900">{file.name}</span>
+      <span className="shrink-0 whitespace-nowrap text-ink-500">· {sizeText(file.size)}</span>
+      <button type="button" disabled={disabled} aria-label={`Remove ${file.name}`} onClick={onRemove} className="p-0.5 text-ink-400 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-40"><X size={12} /></button>
+    </li>
+  );
   return (
     <li className="ib-pop flex min-w-0 items-center gap-2 border border-ink-200 bg-white py-1 pl-1 pr-2 text-xs">
       {url ? <img src={url} alt="" className="h-8 w-8 shrink-0 object-cover" /> : <FileBadge name={file.name} size={32} />}
@@ -53,7 +62,7 @@ function PickedChip({ file, onRemove, disabled }: { file: File; onRemove: () => 
 }
 
 /** "Attach files" button + chips; files can also be dropped anywhere on `dropTarget` */
-export function AttachPicker({ files, onChange, onError, disabled }: { files: File[]; onChange: (f: File[]) => void; onError: (e: string) => void; disabled?: boolean }) {
+export function AttachPicker({ files, onChange, onError, disabled, short }: { files: File[]; onChange: (f: File[]) => void; onError: (e: string) => void; disabled?: boolean; short?: boolean }) {
   const input = useRef<HTMLInputElement>(null);
   const add = (list: FileList | File[] | null) => {
     const next = [...files, ...Array.from(list ?? [])];
@@ -63,18 +72,18 @@ export function AttachPicker({ files, onChange, onError, disabled }: { files: Fi
     if (input.current) input.current.value = "";
   };
   return (
-    <div className="flex flex-col gap-2">
-      <div className="flex flex-wrap items-center gap-2">
+    <div className={`flex flex-col ${short ? "gap-1.5" : "gap-2"}`}>
+      <div className={`flex items-center gap-2 ${short ? "flex-nowrap" : "flex-wrap"}`}>
         <button type="button" disabled={disabled || files.length >= FILE_MAX} onClick={() => input.current?.click()}
-          className="inline-flex items-center gap-1.5 border border-dashed border-ink-300 px-2.5 py-1.5 text-xs font-semibold text-ink-700 transition hover:border-brand-500 hover:bg-brand-50 hover:text-brand-700 disabled:opacity-40">
+          className="inline-flex shrink-0 items-center gap-1.5 border border-dashed border-ink-300 px-2.5 py-1.5 text-xs font-semibold text-ink-700 transition hover:border-brand-500 hover:bg-brand-50 hover:text-brand-700 disabled:opacity-40">
           <Paperclip size={14} />Attach files
         </button>
-        <span className="text-[11px] text-ink-500">Optional · drop files here · PDF, Word, Excel, slides, images, videos · up to {FILE_MAX}, {FILE_MAX_MB} MB each</span>
+        <span className="min-w-0 flex-1 text-[11px] leading-snug text-ink-500">{short ? `Optional · up to ${FILE_MAX} files, ${FILE_MAX_MB} MB each` : <>Optional: screenshots or documents that explain your idea. Drop files here · up to {FILE_MAX}, {FILE_MAX_MB} MB each</>}</span>
         <input ref={input} type="file" multiple accept={FILE_ACCEPT} className="hidden" onChange={(e) => add(e.target.files)} />
       </div>
       {files.length > 0 && (
-        <ul className="flex flex-wrap gap-2">
-          {files.map((f, i) => <PickedChip key={`${f.name}-${f.size}-${i}`} file={f} disabled={disabled} onRemove={() => { onError(""); onChange(files.filter((_, j) => j !== i)); }} />)}
+        <ul className={`flex flex-wrap ${short ? "gap-1" : "gap-2"}`}>
+          {files.map((f, i) => <PickedChip key={`${f.name}-${f.size}-${i}`} file={f} small={short} disabled={disabled} onRemove={() => { onError(""); onChange(files.filter((_, j) => j !== i)); }} />)}
         </ul>
       )}
     </div>

@@ -7,7 +7,7 @@ import { Loader2, Send } from "lucide-react";
 
 type State = "idle" | "ready" | "sending" | "flying";
 
-export const SubmitButton = forwardRef<HTMLButtonElement, { state: State; disabled?: boolean }>(function SubmitButton({ state, disabled }, ref) {
+export const SubmitButton = forwardRef<HTMLButtonElement, { state: State; disabled?: boolean; small?: boolean }>(function SubmitButton({ state, disabled, small }, ref) {
   const label = { idle: "Submit my idea", ready: "Submit my idea", sending: "Sending…", flying: "Flying in…" }[state];
   return (
     <button
@@ -15,7 +15,7 @@ export const SubmitButton = forwardRef<HTMLButtonElement, { state: State; disabl
       type="submit"
       disabled={disabled || state === "sending" || state === "flying"}
       className={[
-        "ib-send group relative inline-flex h-11 items-center gap-2.5 overflow-hidden px-6 text-sm font-extrabold uppercase tracking-wider text-white",
+        `ib-send group relative inline-flex items-center overflow-hidden font-extrabold uppercase tracking-wider text-white ${small ? "h-9 gap-2 px-4 text-xs" : "h-11 gap-2.5 px-6 text-sm"}`,
         "border-b-[3px] border-brand-500 bg-ink-900 transition duration-200",
         "enabled:hover:-translate-y-0.5 enabled:hover:bg-gradient-to-r enabled:hover:from-brand-600 enabled:hover:to-brand-500 enabled:hover:border-brand-800",
         "enabled:active:translate-y-0 enabled:active:scale-[0.97]",

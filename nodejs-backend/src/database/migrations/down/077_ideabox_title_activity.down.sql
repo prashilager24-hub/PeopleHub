@@ -1,0 +1,2 @@
+DROP TABLE IF EXISTS IdeaBoxEvent;
+ALTER TABLE IdeaBoxIdea DROP COLUMN Title;

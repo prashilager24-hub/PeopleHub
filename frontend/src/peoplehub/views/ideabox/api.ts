@@ -3,8 +3,11 @@ import axios from "axios";
 
 const BASE = "/t2.0/authentificationUtilization/ideabox";
 
-export const IDEA_MIN = 10;
+/** the description must be more than 75 characters; the title is required */
+export const IDEA_MIN = 76;
 export const IDEA_MAX = 2000;
+export const TITLE_MIN = 3;
+export const TITLE_MAX = 80;
 /** Supporting files: same limits as the server (ideabox.service.ts) */
 export const FILE_MAX = 5;
 export const FILE_MAX_MB = 25;
@@ -13,6 +16,8 @@ export const FILE_ACCEPT = ".pdf,.doc,.docx,.xls,.xlsx,.csv,.ppt,.pptx,.txt,.png
 export interface IdeaFile { id: number; name: string; mime: string | null; size: number }
 export interface Idea {
   id: number;
+  title: string;
+  /** the description */
   text: string;
   createdAt: string;
   by: { userId: number; name: string; photo: string | null; department: string };
@@ -23,6 +28,7 @@ export interface Idea {
   statusBy: string | null;
   statusAt: string | null;
 }
+export interface IdeaEvent { id: number; status: IdeaStatus; reason: string | null; at: string; by: string; role: string | null }
 export type IdeaStatus = "SUBMITTED" | "IN_REVIEW" | "IMPLEMENTED" | "REJECTED";
 export interface Quota { limit: number; used: number; left: number }
 export const REASON_MIN = 5;
@@ -35,14 +41,17 @@ export const ideaApi = {
   mine: () => axios.get(`${BASE}/mine`).then((r) => data<{ ideas: Idea[]; quota: Quota }>(r)),
   all: () => axios.get(`${BASE}/all`).then((r) => data<Idea[]>(r)),
   departments: () => axios.get(`${BASE}/departments`).then((r) => data<string[]>(r)),
-  submit: (text: string, files: File[] = []) => {
+  submit: (title: string, text: string, files: File[] = []) => {
     const fd = new FormData();
+    fd.append("title", title);
     fd.append("idea", text);
     files.forEach((f) => fd.append("files", f));
     return axios.post(`${BASE}`, fd).then((r) => data<Idea>(r));
   },
   /** An Executive Leader moves an idea along; Implemented and Rejected need a reason */
   setStatus: (id: number, status: Exclude<IdeaStatus, "SUBMITTED">, reason?: string) => axios.patch(`${BASE}/${id}/status`, { status, reason }).then((r) => data<Idea>(r)),
+  /** Super Admin: every step of one idea, oldest first */
+  activity: (id: number) => axios.get(`${BASE}/${id}/activity`).then((r) => data<{ idea: Idea; events: IdeaEvent[] }>(r)),
   /** An attached file's content (read through the API: the files are private) */
   file: (id: number) => axios.get(`${BASE}/files/${id}`, { responseType: "blob" }).then((r) => r.data as Blob),
 };

@@ -1,12 +1,13 @@
 /**
- * Document Centre building blocks: a folder tile, a file badge coloured by type, a document card (grid), a document row
- * (HR's list), a request row, the breadcrumb and the explorer frame every tab sits in.
+ * Document Centre building blocks, all for tables: the table frame and cells, a file badge coloured by type, the file
+ * cell (every file with View and Download), status pills (state, portal, acknowledgement, request), action icon buttons,
+ * the filter bar and the pager.
  */
-import type { ReactNode } from "react";
-import { BadgeCheck, CheckCircle2, ChevronRight, Clock, Download, Eye, Folder, MessageSquareReply, Send, Trash2, Undo2, Upload, X, type LucideIcon } from "lucide-react";
-import { Button, Tooltip } from "@/components/ui";
-import { Avatar, day, downloadFile, sizeText, viewHrFile } from "../common";
-import type { Doc, Req } from "./types";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { BadgeCheck, CheckCircle2, Clock, Download, Eye, Folder, Globe, MessageSquareText, MessagesSquare, PenLine, Lock, Undo2, Upload as UploadIcon, X, type LucideIcon } from "lucide-react";
+import { Pagination, Tooltip } from "@/components/ui";
+import { day, downloadFile, sizeText, viewHrFile } from "../common";
+import type { Doc, FileRef, Req } from "./types";
 
 // ── small pieces ────────────────────────────────────────────────────────────────────────────────
 
@@ -15,12 +16,12 @@ const EXT: Record<string, string> = {
   jpg: "bg-violet-600", jpeg: "bg-violet-600", png: "bg-violet-600", gif: "bg-violet-600", txt: "bg-ink-500",
 };
 /** A little page with the file type on it (PDF red, Word blue, Excel green, slides orange, pictures violet) */
-export function FileBadge({ name, small }: { name: string; small?: boolean }) {
+export function FileBadge({ name }: { name: string }) {
   const ext = (name.split(".").pop() ?? "").toLowerCase();
   return (
-    <span aria-hidden className={`relative flex shrink-0 flex-col justify-end border border-ink-200 bg-white dark:border-white/10 dark:bg-ink-800 ${small ? "h-10 w-8" : "h-12 w-10"}`}>
-      <span className="absolute right-0 top-0 h-2.5 w-2.5 border-b border-l border-ink-200 bg-ink-50 dark:border-white/10 dark:bg-ink-700" />
-      <span className={`${EXT[ext] ?? "bg-ink-400"} py-px text-center text-[9px] font-bold uppercase leading-tight text-white`}>{(ext || "file").slice(0, 4)}</span>
+    <span aria-hidden className="relative flex h-9 w-7 shrink-0 flex-col justify-end border border-ink-200 bg-white dark:border-white/10 dark:bg-ink-800">
+      <span className="absolute right-0 top-0 h-2 w-2 border-b border-l border-ink-200 bg-ink-50 dark:border-white/10 dark:bg-ink-700" />
+      <span className={`${EXT[ext] ?? "bg-ink-400"} py-px text-center text-[8px] font-bold uppercase leading-tight text-white`}>{(ext || "file").slice(0, 4)}</span>
     </span>
   );
 }
@@ -35,263 +36,214 @@ const PILL: Record<Tone, string> = {
   ink: "bg-ink-100 text-ink-600 ring-ink-200 dark:bg-white/10 dark:text-ink-300 dark:ring-white/10",
 };
 export const Pill = ({ tone, icon: Icon, children, title }: { tone: Tone; icon?: LucideIcon; children: ReactNode; title?: string }) => (
-  <span title={title} className={`inline-flex items-center gap-1 whitespace-nowrap px-2 py-0.5 text-[11px] font-semibold ring-1 ring-inset ${PILL[tone]}`}>{Icon && <Icon size={12} />}{children}</span>
+  <span title={title} className={`inline-flex max-w-full items-center gap-1 px-2 py-0.5 text-left text-[11px] font-semibold leading-tight ring-1 ring-inset ${PILL[tone]}`}>{Icon && <Icon size={12} className="shrink-0" />}<span className="min-w-0">{children}</span></span>
 );
 
-/** Where a document stands: not published / waiting for HR / verified / sent back */
-export function DocStatus({ x }: { x: Doc }) {
-  if (!x.published) return <Pill tone="amber" icon={Clock}>Not published</Pill>;
-  if (x.status === "REJECTED") return <Pill tone="rose" icon={Undo2} title={x.remarks}>Sent back</Pill>;
-  if (x.status === "SUBMITTED") return <Pill tone="sky" icon={Clock}>Waiting for HR</Pill>;
-  return <Pill tone="emerald" icon={BadgeCheck}>{x.verifiedBy ? "Verified" : "Published"}</Pill>;
-}
-/** Acknowledgement: HR sees how many acknowledged a company document; everyone else sees their own state */
-export function AckStatus({ x, hr }: { x: Doc; hr?: boolean }) {
-  if (!x.ackRequired) return null;
-  if (hr && x.userId == null) return <Pill tone="emerald" icon={BadgeCheck}>{x.ackCount ?? 0} acknowledged</Pill>;
-  if (!x.published) return <Pill tone="ink">Needs acknowledgement</Pill>;
-  return x.acknowledgedAt ? <Pill tone="emerald" icon={BadgeCheck}>Acknowledged {day(x.acknowledgedAt.slice(0, 10))}</Pill> : <Pill tone="amber" icon={Clock}>Acknowledgement pending</Pill>;
+/** Date and time on two lines (every upload is tracked to the minute) */
+export function Stamp({ at, sub }: { at: string | null | undefined; sub?: ReactNode }) {
+  if (!at) return <span className="text-ink-400">—</span>;
+  const d = new Date(at);
+  return (
+    <span className="block leading-tight">
+      <span className="block whitespace-nowrap text-[13px] font-medium text-ink-900 dark:text-white">{d.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" })}</span>
+      <span className="block text-[11px] text-ink-500">{d.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}{sub ? <> · {sub}</> : null}</span>
+    </span>
+  );
 }
 
+/** Where an employee document stands */
+export function DocStatus({ x }: { x: Doc }) {
+  if (x.status === "REJECTED") return <Pill tone="rose" icon={Undo2} title={x.remarks}>Sent back</Pill>;
+  if (x.byEmployee && x.status === "SUBMITTED") return <Pill tone="amber" icon={Clock}>Approval pending</Pill>;
+  // two different states: the HR Team uploaded it (orange) / the HR Team approved what the employee uploaded (green)
+  return x.byEmployee ? <Pill tone="emerald" icon={BadgeCheck}>Approved</Pill> : <Pill tone="brand" icon={UploadIcon}>Uploaded by HR Team</Pill>;
+}
+/** Can the employee see this document in their My Documents? An approved signed copy kept with the HR Team hides it. */
+export const seenByEmployee = (x: Doc) => x.published && !(x.reply?.status === "VERIFIED" && !x.reply.published);
+export const PortalStatus = ({ x }: { x: Doc }) =>
+  seenByEmployee(x) ? <Pill tone="emerald" icon={Globe}>Published to employee</Pill>
+    : <Pill tone="amber" icon={Lock} title="Kept with the HR Team: the employee does not see this document">Not published to employee</Pill>;
+/** One person's acknowledgement (theirs, or the owner's on Employee Documents) */
+export function AckStatus({ x }: { x: Doc }) {
+  if (!x.ackRequired) return <span className="text-xs text-ink-400">Not needed</span>;
+  if (x.acknowledgedAt) return (
+    <span className="flex flex-col items-start gap-0.5">
+      <Pill tone="emerald" icon={BadgeCheck}>Acknowledged</Pill>
+      <span className="text-[11px] text-ink-500">on {day(x.acknowledgedAt.slice(0, 10))}</span>
+    </span>
+  );
+  const late = !!x.ackDeadline && x.ackDeadline < new Date().toISOString().slice(0, 10);
+  return (
+    <span className="flex flex-col items-start gap-0.5">
+      <Pill tone={late ? "rose" : "amber"} icon={Clock}>{late ? "Overdue" : "Pending"}</Pill>
+      {x.ackDeadline && <span className="text-[11px] text-ink-500">by {day(x.ackDeadline)}</span>}
+    </span>
+  );
+}
 export const ReqStatus = ({ x }: { x: Req }) =>
   x.status === "FULFILLED" ? <Pill tone="emerald" icon={CheckCircle2}>Uploaded {day((x.fulfilledAt ?? "").slice(0, 10))}</Pill>
     : x.status === "CANCELLED" ? <Pill tone="ink" icon={X}>Cancelled</Pill>
     : x.overdue ? <Pill tone="rose" icon={Clock}>Overdue</Pill>
     : <Pill tone="amber" icon={Clock}>Waiting for upload</Pill>;
 
-// ── folders ─────────────────────────────────────────────────────────────────────────────────────
+// ── actions ─────────────────────────────────────────────────────────────────────────────────────
 
-const FOLDER: Record<Tone, string> = {
-  brand: "text-brand-500 fill-brand-100 dark:fill-brand-500/20", amber: "text-amber-500 fill-amber-100 dark:fill-amber-500/20", sky: "text-sky-500 fill-sky-100 dark:fill-sky-500/20",
-  rose: "text-rose-500 fill-rose-100 dark:fill-rose-500/20", emerald: "text-emerald-500 fill-emerald-100 dark:fill-emerald-500/20", ink: "text-ink-400 fill-ink-100 dark:fill-white/10",
+const ACT: Record<string, string> = {
+  view: "border-brand-500 bg-brand-500 text-white hover:bg-brand-600",
+  plain: "border-ink-300 bg-white text-ink-700 hover:border-ink-900 hover:text-ink-900 dark:border-white/20 dark:bg-transparent dark:text-ink-100 dark:hover:border-white",
+  good: "border-emerald-600 bg-emerald-600 text-white hover:bg-emerald-700",
+  warn: "border-amber-400 bg-amber-50 text-amber-800 hover:bg-amber-100 dark:bg-amber-500/10 dark:text-amber-200",
+  danger: "border-ink-300 bg-white text-ink-500 hover:border-rose-500 hover:bg-rose-50 hover:text-rose-600 dark:border-white/20 dark:bg-transparent",
 };
-export interface FolderInfo { key: string; label: string; count: number; sub?: string; tone?: Tone; icon?: LucideIcon; alert?: number }
-/** A folder you open with a click: name, how many files, and a badge when something waits in it */
-export function FolderTile({ f, onOpen }: { f: FolderInfo; onOpen: () => void }) {
-  const Icon = f.icon;
-  const tone = f.tone ?? "brand";
-  return (
-    <button type="button" onClick={onOpen} data-folder={f.key}
-      className="group relative flex min-w-0 items-center gap-3 border border-ink-200 bg-white p-3.5 text-left transition hover:-translate-y-px hover:border-brand-400 hover:shadow-[0_6px_18px_-10px_rgba(255,106,31,.55)] focus-ring dark:border-white/10 dark:bg-ink-900 dark:hover:border-brand-500/60">
-      <span className="relative shrink-0">
-        <Folder size={40} strokeWidth={1.4} className={FOLDER[tone]} />
-        {Icon && <Icon size={14} className={`absolute left-1/2 top-[57%] -translate-x-1/2 -translate-y-1/2 ${FOLDER[tone].split(" ")[0]}`} />}
-      </span>
-      <span className="min-w-0 flex-1">
-        <span className="block truncate text-sm font-semibold text-ink-900 dark:text-white">{f.label}</span>
-        <span className="block truncate text-xs text-ink-500">{f.sub ?? `${f.count} ${f.count === 1 ? "file" : "files"}`}</span>
-      </span>
-      {!!f.alert && <span className="flex h-5 min-w-5 shrink-0 items-center justify-center bg-brand-500 px-1.5 text-[11px] font-bold text-white">{f.alert}</span>}
-      <ChevronRight size={16} className="shrink-0 text-ink-300 transition group-hover:translate-x-0.5 group-hover:text-brand-500" />
-    </button>
+/** A square icon button with its name as a tooltip (View orange, Approve green, Send back amber, Delete red on hover) */
+export const Act = ({ label, icon: Icon, onPress, kind = "plain", testId, text }: { label: string; icon: LucideIcon; onPress: () => void; kind?: keyof typeof ACT; testId?: string; text?: string }) =>
+  text ? (
+    // table actions: icon and name, so every button says what it does
+    <button type="button" aria-label={label} title={label === text ? undefined : label} data-act={testId} onClick={onPress}
+      className={`flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap border px-2.5 text-xs font-semibold transition focus-ring ${ACT[kind]}`}><Icon size={14} className="shrink-0" />{text}</button>
+  ) : (
+    <Tooltip content={label} closeDelay={0}>
+      <button type="button" aria-label={label} data-act={testId} onClick={onPress} className={`flex h-8 w-8 shrink-0 items-center justify-center border transition focus-ring ${ACT[kind]}`}><Icon size={15} /></button>
+    </Tooltip>
   );
-}
-
-export const FolderGrid = ({ children }: { children: ReactNode }) => <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{children}</div>;
-
-export function SectionTitle({ children, right }: { children: ReactNode; right?: ReactNode }) {
-  return (
-    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-      <p className="font-secondary text-[11px] font-semibold uppercase tracking-label text-ink-500">{children}</p>
-      {right}
-    </div>
-  );
-}
-
-/** Document Centre / Company / Policies: each part but the last takes you back up */
-export function Crumbs({ parts }: { parts: { label: string; onClick?: () => void }[] }) {
-  return (
-    <nav aria-label="Folder path" className="flex min-w-0 flex-wrap items-center gap-1 text-sm">
-      {parts.map((p, i) => (
-        <span key={i} className="flex min-w-0 items-center gap-1">
-          {i > 0 && <ChevronRight size={14} className="shrink-0 text-ink-300" />}
-          {p.onClick && i < parts.length - 1
-            ? <button type="button" onClick={p.onClick} className="truncate font-medium text-ink-500 hover:text-brand-600 hover:underline">{p.label}</button>
-            : <span className="truncate font-bold text-ink-900 dark:text-white">{p.label}</span>}
-        </span>
-      ))}
-    </nav>
-  );
-}
-
-// ── documents ───────────────────────────────────────────────────────────────────────────────────
-
-export const IconBtn = ({ label, icon: Icon, onPress, danger }: { label: string; icon: LucideIcon; onPress: () => void; danger?: boolean }) => (
-  <Tooltip content={label} closeDelay={0}>
-    <Button isIconOnly size="sm" variant="light" aria-label={label} onPress={onPress} className={danger ? "text-ink-400 hover:text-rose-600" : "text-ink-500 hover:text-brand-600"}><Icon size={16} /></Button>
-  </Tooltip>
+/** The Document log button: labelled, so people see where the conversation is */
+export const LogButton = ({ onPress }: { onPress: () => void }) => (
+  <button type="button" data-act="log" aria-label="Document log" onClick={onPress}
+    className="flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap border border-brand-500 bg-white px-2.5 text-xs font-semibold text-brand-700 transition hover:bg-brand-50 focus-ring dark:bg-transparent dark:text-brand-300">
+    <MessagesSquare size={14} />Log
+  </button>
 );
+export const Acts = ({ children }: { children: ReactNode }) => <div className="flex flex-wrap items-center justify-end gap-1.5">{children}</div>;
 
-/** A square, bordered icon button for a file (View solid orange, Download outlined), with its name as a tooltip */
-const FileIconBtn = ({ label, icon: Icon, onPress, primary }: { label: string; icon: LucideIcon; onPress: () => void; primary?: boolean }) => (
-  <Tooltip content={label} closeDelay={0}>
-    <button type="button" aria-label={label} onClick={onPress}
-      className={`flex h-8 w-8 items-center justify-center border transition focus-ring ${primary ? "border-brand-500 bg-brand-500 text-white hover:bg-brand-600" : "border-ink-300 bg-white text-ink-700 hover:border-ink-900 hover:text-ink-900 dark:border-white/20 dark:bg-transparent dark:text-ink-100"}`}>
-      <Icon size={15} />
-    </button>
-  </Tooltip>
-);
-
-/** The signed copy an employee sent back, with where it stands */
-const REPLY_STATE: Record<string, { tone: Tone; label: string }> = {
-  SUBMITTED: { tone: "sky", label: "Waiting for HR" }, VERIFIED: { tone: "emerald", label: "Approved" }, REJECTED: { tone: "rose", label: "Sent back" },
-};
-export function ReplyBox({ x, hr, onApprove, onSendBack }: { x: Doc; hr?: boolean; onApprove?: () => void; onSendBack?: () => void }) {
-  const r = x.reply!;
-  const st = REPLY_STATE[r.status] ?? REPLY_STATE.SUBMITTED!;
-  const who = hr ? "signed copy" : "your signed copy";
+/** Every file of a document: badge, name and size, with View and Download */
+export function FilesCell({ files, title }: { files: FileRef[]; title: string }) {
+  if (!files.length) return <span className="text-xs text-ink-400">No file</span>;
   return (
-    <section className="border border-ink-200 bg-ink-50/70 text-xs dark:border-white/10 dark:bg-white/[.03]" data-reply={x.id} aria-label={hr ? "Signed copy" : "Your signed copy"}>
-      <div className="flex items-center justify-between gap-2 border-b border-ink-200 px-2.5 py-1.5 dark:border-white/10">
-        <span className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-ink-500"><MessageSquareReply size={12} className="text-brand-600" />{hr ? "Signed copy from employee" : "Your signed copy"}</span>
-        <Pill tone={st.tone}>{st.label}</Pill>
-      </div>
-      <div className="flex items-center gap-2 px-2.5 py-2">
-        <button type="button" onClick={() => viewHrFile(r.file.id, r.file.name, `Signed copy · ${x.title}`)} className="min-w-0 flex-1 text-left" aria-label={`Open ${who}`}>
-          <span className="block truncate font-semibold text-ink-800 hover:text-brand-700 dark:text-ink-100">{r.file.name}</span>
-          {r.note && <span className="block truncate text-ink-500">“{r.note}”</span>}
-        </button>
-        <span className="flex shrink-0 gap-1.5" data-reply-actions>
-          <FileIconBtn label={`View ${who}`} icon={Eye} primary onPress={() => viewHrFile(r.file.id, r.file.name, `Signed copy · ${x.title}`)} />
-          <FileIconBtn label={`Download ${who}`} icon={Download} onPress={() => downloadFile(r.file.id, r.file.name)} />
-        </span>
-      </div>
-
-      {r.status === "REJECTED" && r.remarks && <p className="mx-2.5 mb-2 border-l-2 border-rose-400 bg-rose-50 px-2 py-1 text-rose-800 dark:bg-rose-500/10 dark:text-rose-200">HR Team: {r.remarks}</p>}
-      {(onApprove || onSendBack) && r.status === "SUBMITTED" && (
-        <div className="flex flex-wrap justify-end gap-1.5 border-t border-ink-200 px-2.5 py-2 dark:border-white/10">
-          {onSendBack && <Button size="sm" variant="bordered" startContent={<Undo2 size={13} />} onPress={onSendBack}>Send back</Button>}
-          {onApprove && <Button size="sm" color="primary" startContent={<CheckCircle2 size={13} />} onPress={onApprove}>Approve</Button>}
-        </div>
-      )}
-    </section>
-  );
-}
-
-/** A document as a card: what it is, one clear View / Download pair for the document, where it stands, then the signed copy (if any) */
-export function DocTile({ x, hr, onDelete, onReply, showOwner }: { x: Doc; hr?: boolean; onDelete?: () => void; onReply?: () => void; showOwner?: boolean }) {
-  const view = () => viewHrFile(x.file.id, x.file.name, x.title);
-  const canReply = onReply && (!x.reply || x.reply.status === "REJECTED");
-  const mineWithCopy = !!x.reply && !hr && x.scope !== "COMPANY";
-  return (
-    <article className="flex min-w-0 flex-col border border-ink-200 bg-white transition hover:border-ink-300 hover:shadow-[0_8px_22px_-14px_rgba(15,23,42,.35)] dark:border-white/10 dark:bg-ink-900" data-doc={x.id}>
-      <div className="flex items-start gap-2 p-4 pb-3">
-        <button type="button" onClick={view} className="flex min-w-0 flex-1 gap-3 text-left" aria-label={`Open ${x.title}`}>
-          <FileBadge name={x.file.name} />
-          <div className="min-w-0 flex-1">
-            <h3 className="line-clamp-2 text-sm font-semibold leading-snug text-ink-900 hover:text-brand-700 dark:text-white">{x.title}</h3>
-            <p className="mt-0.5 truncate text-xs text-ink-500">{x.categoryLabel} · {day(x.uploadedAt.slice(0, 10))}</p>
-            {showOwner && x.owner && <p className="truncate text-xs text-ink-500">{x.owner}</p>}
-          </div>
-        </button>
-        {/* the employee's own card with a signed copy: the document's buttons sit top right, the signed copy's inside its box */}
-        {mineWithCopy && (
-          <span className="flex shrink-0 gap-1.5" data-doc-top-actions>
-            <FileIconBtn label={`View ${x.title}`} icon={Eye} primary onPress={view} />
-            <FileIconBtn label={`Download ${x.title}`} icon={Download} onPress={() => downloadFile(x.file.id, x.file.name)} />
+    <ul className="flex flex-col gap-2">
+      {files.map((f) => (
+        <li key={f.id} className="flex min-w-0 items-center gap-2.5">
+          <FileBadge name={f.name} />
+          <button type="button" onClick={() => viewHrFile(f.id, f.name, title)} className="min-w-0 flex-1 text-left" title={f.name}>
+            <span className="block truncate text-[13px] font-semibold text-ink-800 hover:text-brand-700 hover:underline dark:text-ink-100">{f.name}</span>
+            <span className="block text-[11px] text-ink-500">{sizeText(f.size)}</span>
+          </button>
+          <span className="flex shrink-0 gap-1">
+            <Act label={`View ${f.name}`} icon={Eye} kind="view" testId="view" onPress={() => viewHrFile(f.id, f.name, title)} />
+            <Act label={`Download ${f.name}`} icon={Download} testId="download" onPress={() => downloadFile(f.id, f.name)} />
           </span>
-        )}
-      </div>
-      {x.description && <p className="line-clamp-2 px-4 text-xs leading-relaxed text-ink-600 dark:text-ink-300">{x.description}</p>}
-      {x.status === "REJECTED" && x.remarks && <p className="mx-4 mt-2 border-l-2 border-rose-400 bg-rose-50 px-2 py-1 text-xs text-rose-800 dark:bg-rose-500/10 dark:text-rose-200">HR Team: {x.remarks}</p>}
-      <div className="flex flex-wrap gap-1.5 px-4 pt-3">
-        {x.scope !== "COMPANY" && <DocStatus x={x} />}
-        <AckStatus x={x} hr={hr} />
-      </div>
-      {x.reply && <div className="mx-4 mt-3"><ReplyBox x={x} /></div>}
-      {canReply && (
-        <div className="mx-4 mt-3">
-          <Button size="sm" variant="bordered" className="w-full" startContent={<MessageSquareReply size={14} />} onPress={onReply}>{x.reply ? "Send the signed copy again" : "Send the signed copy"}</Button>
-        </div>
-      )}
-      <div className="min-h-3 flex-1" />
-      <div className="flex min-h-[40px] items-center justify-between gap-2 border-t border-ink-100 px-3 py-1 dark:border-white/5">
-        <span className="min-w-0 truncate pl-1 text-[11px] text-ink-400">{sizeText(x.file.size)} · by {x.uploadedBy}</span>
-        <span className="flex shrink-0 items-center" data-doc-actions>
-          {!mineWithCopy && <>
-            <Button size="sm" variant="light" startContent={<Eye size={14} />} onPress={view} className="min-w-0 px-2">View</Button>
-            <Button size="sm" variant="light" startContent={<Download size={14} />} onPress={() => downloadFile(x.file.id, x.file.name)} className="min-w-0 px-2">Download</Button>
-          </>}
-          {onDelete && <IconBtn label={`Remove ${x.title}`} icon={Trash2} onPress={onDelete} danger />}
-        </span>
-      </div>
-    </article>
+        </li>
+      ))}
+    </ul>
   );
 }
 
-export const TileGrid = ({ children }: { children: ReactNode }) => <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{children}</div>;
+/** "08 Dec 2026, 12:03 am" */
+const short = (iso: string) => { const d = new Date(iso); return `${d.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" })}, ${d.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}`; };
 
-/** HR's row for one employee document: the file, whose it is, where it stands, and the next step */
-export function DocRow({ x, onPublish, onVerify, onSendBack, onDelete, onApproveReply, onSendBackReply }: {
-  x: Doc; onPublish: () => void; onVerify: () => void; onSendBack: () => void; onDelete: () => void; onApproveReply: () => void; onSendBackReply: () => void;
-}) {
-  const waiting = x.published && x.status === "SUBMITTED";
+/** The signed copy the employee uploaded (who and when), as one more file under the document's own (its state is in the Status column) */
+export function SignedCopy({ x }: { x: Doc; hr?: boolean }) {
+  const r = x.reply;
+  if (!r?.file || r.status === "REJECTED") return null;
   return (
-    <div className="border-b border-ink-100 px-4 py-3 last:border-b-0 hover:bg-ink-50/60 dark:border-white/5 dark:hover:bg-white/[.03]" data-doc={x.id}>
-      <div className="grid items-center gap-3 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,auto)_auto]">
-        <button type="button" onClick={() => viewHrFile(x.file.id, x.file.name, x.title)} className="flex min-w-0 items-center gap-3 text-left" aria-label={`View ${x.title}`}>
-          <FileBadge name={x.file.name} small />
-          <div className="min-w-0">
-            <p className="truncate text-sm font-semibold text-ink-900 hover:text-brand-700 dark:text-white">{x.title}</p>
-            <p className="truncate text-xs text-ink-500">{x.categoryLabel} · {day(x.uploadedAt.slice(0, 10))} · {sizeText(x.file.size)} · by {x.uploadedBy}</p>
-            {x.description && <p className="truncate text-xs text-ink-400">{x.description}</p>}
-          </div>
-        </button>
-        <div className="flex min-w-0 items-center gap-2.5">
-          <Avatar name={x.owner ?? "?"} size={30} />
-          <div className="min-w-0">
-            <p className="truncate text-sm font-medium text-ink-800 dark:text-ink-100">{x.owner}</p>
-            <p className="truncate text-xs text-ink-500" title={x.department}>{x.department || "—"}</p>
-          </div>
-        </div>
-        <div className="flex flex-wrap items-center gap-1.5">
-          <DocStatus x={x} />
-          <AckStatus x={x} />
-        </div>
-        <div className="flex items-center justify-end gap-1">
-          {!x.published && <Button size="sm" color="primary" startContent={<Send size={13} />} onPress={onPublish}>Publish</Button>}
-          {waiting && <Button size="sm" color="primary" startContent={<CheckCircle2 size={13} />} onPress={onVerify}>Verify</Button>}
-          {waiting && <IconBtn label="Send back" icon={Undo2} onPress={onSendBack} />}
-          <IconBtn label={`View ${x.title}`} icon={Eye} onPress={() => viewHrFile(x.file.id, x.file.name, x.title)} />
-          <IconBtn label={`Download ${x.file.name}`} icon={Download} onPress={() => downloadFile(x.file.id, x.file.name)} />
-          <IconBtn label={`Remove ${x.title}`} icon={Trash2} onPress={onDelete} danger />
-        </div>
-      </div>
-      {x.reply && <div className="mt-2.5 md:ml-11"><ReplyBox x={x} hr onApprove={onApproveReply} onSendBack={onSendBackReply} /></div>}
+    <div className="mt-2.5 border-t border-dashed border-ink-200 pt-2.5 dark:border-white/10" data-reply={x.id}>
+      <p className="text-[11px] font-bold uppercase tracking-wider text-ink-500">Signed copy</p>
+      <p className="mb-1.5 text-[11px] text-ink-500">Uploaded by {x.owner || "the employee"} · {short(r.at)}</p>
+      <FilesCell files={[r.file]} title={`Signed copy · ${x.title}`} />
     </div>
   );
 }
 
-/** One request: what was asked, from whom (HR's view), by when, and Upload / Cancel */
-export function ReqRow({ x, hr, onUpload, onCancel }: { x: Req; hr?: boolean; onUpload?: () => void; onCancel?: () => void }) {
-  const open = x.status === "OPEN";
+/** Where the signed copy stands, for the Status column */
+export function ReplyStatus({ x, hr }: { x: Doc; hr?: boolean }) {
+  const r = x.reply;
+  // asked for a signed copy and none sent yet
+  if (!r) return x.signedCopyRequired && !x.byEmployee ? <Pill tone="amber" icon={PenLine}>{hr ? "Waiting for signed copy" : "Signed copy needed"}</Pill> : null;
+  if (r.status === "VERIFIED") return (
+    <span className="flex flex-col items-start gap-1">
+      <Pill tone="emerald" icon={BadgeCheck}>Signed copy approved</Pill>
+      {r.verifiedAt && <span className="text-[11px] text-ink-500">on {short(r.verifiedAt)}</span>}
+    </span>
+  );
+  if (r.status === "REJECTED") return <span className="flex flex-col items-start gap-0.5"><Pill tone="rose" icon={Undo2}>Signed copy sent back</Pill>{r.remarks && <span className="text-[11px] text-rose-700 dark:text-rose-300">{r.remarks}</span>}</span>;
+  // still with the HR Team: say plainly that approval is pending
+  return <Pill tone="amber" icon={Clock}>Signed copy: approval pending</Pill>;
+}
+
+// ── table frame ─────────────────────────────────────────────────────────────────────────────────
+
+export const TH = ({ children, right, w }: { children?: ReactNode; right?: boolean; w?: string }) => (
+  <th scope="col" className={`whitespace-nowrap px-4 py-3.5 text-[11px] font-bold uppercase tracking-wider text-white ${right ? "text-right" : "text-left"} ${w ?? ""}`}>{children}</th>
+);
+export const TD = ({ children, right, className = "", rowSpan }: { children?: ReactNode; right?: boolean; className?: string; rowSpan?: number }) => (
+  <td rowSpan={rowSpan} className={`whitespace-normal px-4 py-4 align-top ${right ? "text-right" : ""} ${className}`}>{children}</td>
+);
+/** `fixed`: columns keep the widths their headers set (w-[…]) and the first one takes what is left, so nothing is pushed off the side */
+export function Table({ head, children, testId, fixed, minW = "min-w-[1000px]" }: { head: ReactNode; children: ReactNode; testId?: string; fixed?: boolean; minW?: string }) {
   return (
-    <div className="grid items-center gap-3 border-b border-ink-100 px-4 py-3 last:border-b-0 md:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_auto_auto] dark:border-white/5" data-req={x.id}>
-      <div className="flex min-w-0 items-center gap-3">
-        <span className={`flex h-10 w-10 shrink-0 items-center justify-center ${open ? (x.overdue ? "bg-rose-50 text-rose-600" : "bg-amber-50 text-amber-600") : "bg-ink-100 text-ink-400"} dark:bg-white/5`}><Upload size={17} /></span>
-        <div className="min-w-0">
-          <p className="truncate text-sm font-semibold text-ink-900 dark:text-white">{x.title}</p>
-          <p className="line-clamp-2 text-xs text-ink-500">{x.categoryLabel} · asked by {x.requestedBy} on {day(x.requestedAt.slice(0, 10))}</p>
-          {x.note && <p className="line-clamp-2 text-xs text-ink-600 dark:text-ink-300">“{x.note}”</p>}
-        </div>
-      </div>
-      {hr ? (
-        <div className="flex min-w-0 items-center gap-2.5">
-          <Avatar name={x.employee} size={30} />
-          <div className="min-w-0"><p className="truncate text-sm font-medium">{x.employee}</p><p className="truncate text-xs text-ink-500">{x.department || "—"}</p></div>
-        </div>
-      ) : <span className="text-xs text-ink-500">{x.dueDate ? <>Needed by <b className="text-ink-800 dark:text-ink-100">{day(x.dueDate)}</b></> : "No due date"}</span>}
-      <div className="flex flex-wrap items-center gap-1.5">
-        <ReqStatus x={x} />
-        {hr && x.dueDate && <span className="text-[11px] text-ink-500">due {day(x.dueDate)}</span>}
-      </div>
-      <div className="flex justify-end gap-1">
-        {onUpload && open && <Button size="sm" color="primary" startContent={<Upload size={13} />} onPress={onUpload}>Upload</Button>}
-        {onCancel && open && <Button size="sm" variant="light" onPress={onCancel}>Cancel</Button>}
-      </div>
+    <div className="overflow-x-auto border border-ink-300 bg-white dark:border-white/15 dark:bg-ink-900">
+      <table className={`border-collapse [&_th]:border [&_th]:border-white/20 [&_td]:border [&_td]:border-ink-300 dark:[&_td]:border-white/15 w-full text-sm ${fixed ? `${minW} table-fixed` : "min-w-[820px]"}`} data-testid={testId}>
+        <thead className="bg-ink-900 dark:bg-black/40"><tr>{head}</tr></thead>
+        <tbody className="divide-y divide-ink-100 dark:divide-white/5">{children}</tbody>
+      </table>
+    </div>
+  );
+}
+/** One note on one line: who wrote it, then the text; "More" opens it when it is cut off (measured, right at any width) */
+function NoteLine({ who, text }: { who: string; text: string }) {
+  const hr = who === "HR" || who === "About"; // the HR Team orange, the employee blue
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLParagraphElement>(null);
+  const [cut, setCut] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || open) return;
+    const check = () => setCut(el.scrollHeight > el.clientHeight + 1);
+    check();
+    const ro = new ResizeObserver(check); ro.observe(el);
+    return () => ro.disconnect();
+  }, [open, text]);
+  return (
+    <div data-testid="doc-note" className={`flex min-w-0 items-start gap-1.5 border-l-2 px-2 py-1 ${hr ? "border-brand-400 bg-brand-50/60 dark:bg-brand-500/10" : "border-sky-400 bg-sky-50/70 dark:bg-sky-500/10"}`}>
+      <p ref={ref} className={`min-w-0 flex-1 break-words text-xs leading-5 text-ink-700 dark:text-ink-200 ${open ? "" : "line-clamp-1"}`}>
+        <MessageSquareText size={12} className={`mr-1 inline -translate-y-px ${hr ? "text-brand-600" : "text-sky-600"}`} />
+        <b className={`font-semibold ${hr ? "text-brand-700 dark:text-brand-300" : "text-sky-700 dark:text-sky-300"}`}>{who}:</b> {text}
+      </p>
+      {(cut || open) && <button type="button" onClick={() => setOpen(!open)} className={`shrink-0 text-[11px] font-semibold leading-5 hover:underline ${hr ? "text-brand-600" : "text-sky-600"}`}>{open ? "Less" : "More"}</button>}
     </div>
   );
 }
 
-/** The frame a list sits in, so lists look the same everywhere */
-export const ListBox = ({ children }: { children: ReactNode }) => <div className="border border-ink-200 bg-white dark:border-white/10 dark:bg-ink-900">{children}</div>;
+/**
+ * Document cell: the name and its category as a small grey tag. Company Documents also shows its description on one
+ * line ("About:"). Notes between the HR Team and the employee are in the Document log (the chat), not in the table.
+ */
+export function DocName({ x, company }: { x: Doc; mine?: boolean; company?: boolean }) {
+  const notes: [string, string][] = company ? [["About", x.description]] : [];
+  const shown = notes.filter(([, t]) => t && t.trim());
+  return (
+    <div className="min-w-0">
+      <p className="break-words font-semibold text-ink-900 dark:text-white">{x.title}</p>
+      <span className="mt-1.5 inline-flex max-w-full items-center gap-1 border border-ink-200 bg-ink-50 px-1.5 py-0.5 text-[11px] font-medium text-ink-600 dark:border-white/15 dark:bg-white/5 dark:text-ink-300">
+        <Folder size={11} className="shrink-0" /><span className="truncate">{x.categoryLabel}</span>
+      </span>
+      {shown.length > 0 && <div className="mt-2 flex flex-col gap-1">{shown.map(([who, t]) => <NoteLine key={who} who={who} text={t} />)}</div>}
+    </div>
+  );
+}
+
+/** The filter row: the fields, then how many shown and a reset */
+export function Filters({ children, shown, total, onReset, noun = "document" }: { children: ReactNode; shown: number; total: number; onReset?: () => void; noun?: string }) {
+  return (
+    <div className="flex flex-col gap-3 border border-ink-200 bg-white p-4 dark:border-white/10 dark:bg-ink-900">
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">{children}</div>
+      <div className="flex items-center justify-between text-xs text-ink-500">
+        <span>{shown === total ? `${total} ${total === 1 ? noun : `${noun}s`}` : `${shown} of ${total} ${total === 1 ? noun : `${noun}s`}`}</span>
+        {onReset && <button type="button" onClick={onReset} className="font-semibold text-brand-600 hover:underline">Clear filters</button>}
+      </div>
+    </div>
+  );
+}
+export function Pager({ page, pages, onPage }: { page: number; pages: number; onPage: (n: number) => void }) {
+  return pages > 1 ? <div className="flex justify-center"><Pagination showControls page={page} total={pages} onChange={onPage} variant="light" /></div> : null;
+}
+

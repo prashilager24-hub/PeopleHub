@@ -60,7 +60,7 @@ export async function mine(userId: number) {
     `SELECT n.*, s.ReadAt FROM Notification n
        JOIN Users u ON u.UserID = ?
        LEFT JOIN NotificationState s ON s.NotificationID = n.NotificationID AND s.UserID = u.UserID
-      WHERE n.IsActive = 1 AND n.Source <> 'APPRAISAL' AND n.DeliveredAt IS NOT NULL AND (n.ExpiresAt IS NULL OR n.ExpiresAt > ?) AND s.DismissedAt IS NULL AND ${AUDIENCE_SQL}
+      WHERE n.IsActive = 1 AND n.Source <> 'APPRAISAL' AND n.DeliveredAt IS NOT NULL AND (n.ExpiresAt IS NULL OR n.ExpiresAt > ?) AND s.DismissedAt IS NULL AND s.ReadAt IS NULL AND ${AUDIENCE_SQL}
       ORDER BY n.DeliveredAt DESC LIMIT 50`, [userId, new Date()]);
   return rows.map((r) => ({ ...shape(r), read: !!r['ReadAt'] }));
 }

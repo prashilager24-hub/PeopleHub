@@ -34,7 +34,7 @@ const FLOATERS = [
 
 export function IdeaBoxArt({ ready, burst, slotRef }: { ready: boolean; burst: number; slotRef: Ref<SVGPolygonElement> }) {
   return (
-    <div className="relative mx-auto w-full max-w-[340px]">
+    <div className="relative mx-auto w-full">
       {/* glow and floating ideas */}
       <span aria-hidden className="ib-glow pointer-events-none absolute left-1/2 top-[52%] h-[78%] w-[92%] -translate-x-1/2 -translate-y-1/2 rounded-full bg-[radial-gradient(circle,rgba(255,122,48,0.32),rgba(255,122,48,0.08)_55%,transparent_72%)]" />
       {FLOATERS.map((f, i) => {

@@ -43,8 +43,11 @@ const takeFiles = (req: Request, res: Response, next: NextFunction) => {
 router.get('/mine', requireModule('hub_ideabox_my'), wrap(async (req) => ({ ideas: await svc.mine(me(req)), quota: await svc.quota(me(req)) })));
 router.post('/', requireModule('hub_ideabox_my', 'create'), takeFiles,
   // messages read as "Idea must have at least 10 characters." (validate() puts the field name first)
-  validate(z.object({ idea: z.string().trim().min(svc.IDEA_MIN, `must have at least ${svc.IDEA_MIN} characters`).max(svc.IDEA_MAX, `must have at most ${svc.IDEA_MAX} characters`) })),
-  wrap((req) => svc.submit(me(req), req.body.idea, (req.files as Express.Multer.File[] | undefined) ?? [])));
+  validate(z.object({
+    title: z.string().trim().min(svc.TITLE_MIN, 'is required').max(svc.TITLE_MAX, `must have at most ${svc.TITLE_MAX} characters`),
+    idea: z.string().trim().min(svc.IDEA_MIN, `(description) must be more than ${svc.IDEA_MIN - 1} characters`).max(svc.IDEA_MAX, `must have at most ${svc.IDEA_MAX} characters`),
+  })),
+  wrap((req) => svc.submit(me(req), req.body.title, req.body.idea, (req.files as Express.Multer.File[] | undefined) ?? [])));
 
 // All Ideas: everyone's for the Super Admin and HR Operations; an Executive Leader sees only their own team's
 router.get('/all', requireModule('hub_ideabox_all'), wrap(async (req) => { await svc.assertAllIdeas(me(req)); return svc.all(me(req)); }));
@@ -61,6 +64,13 @@ router.patch('/:id/status', requireModule('hub_ideabox_all', 'update'),
     return svc.setStatus(me(req), id, req.body.status, req.body.reason);
   }));
 
+// Activity log: every step of one idea, for the Super Admin
+router.get('/:id/activity', requireModule('hub_ideabox_all'), wrap(async (req) => {
+  await svc.assertSuperAdmin(me(req));
+  const id = Number(req.params['id']);
+  if (!Number.isInteger(id) || id <= 0) throw AppError.badRequest('Pick an idea');
+  return svc.activity(id);
+}));
 
 // An attached file (the author, or whoever may read All Ideas); shown inline in the idea window
 router.get('/files/:id', async (req, res, next) => {

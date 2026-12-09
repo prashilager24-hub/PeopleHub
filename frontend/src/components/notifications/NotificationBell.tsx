@@ -47,8 +47,9 @@ export default function NotificationBell() {
     const unread = items.filter((n) => !n.read).length;
 
     const dismiss = (id: number) => { setItems((l) => l.filter((n) => n.id !== id)); last.current = ""; notificationsApi.dismiss(id).catch(load); };
-    const read = (id: number) => { setItems((l) => l.map((n) => (n.id === id ? { ...n, read: true } : n))); last.current = ""; notificationsApi.read(id).catch(load); };
-    const readAll = () => { setItems((l) => l.map((n) => ({ ...n, read: true }))); last.current = ""; notificationsApi.readAll().catch(load); };
+    // the list holds only notifications not viewed yet: View (or Mark all read) takes them out of it
+    const read = (id: number) => { setItems((l) => l.filter((n) => n.id !== id)); last.current = ""; notificationsApi.read(id).catch(load); };
+    const readAll = () => { setItems([]); last.current = ""; notificationsApi.readAll().catch(load); };
     const clearAll = () => { setItems([]); last.current = ""; notificationsApi.dismissAll().catch(load); };
 
     return (
@@ -85,7 +86,7 @@ export default function NotificationBell() {
                         ) : items.map((n) => (
                             <div key={n.id} className={cn("relative flex gap-3 border-b border-ink-100 py-3 pl-4 pr-2 last:border-0 dark:border-white/5", !n.read && "bg-brand-50/60 dark:bg-brand-500/10")}>
                                 <span className={cn("mt-0.5 w-1 shrink-0 self-stretch", BAR[n.level] ?? BAR.info)} aria-hidden />
-                                <div className="min-w-0 flex-1" onMouseEnter={() => { if (!n.read) read(n.id); }}>
+                                <div className="min-w-0 flex-1">
                                     <p className="text-[13px] font-semibold leading-snug text-ink-900 dark:text-white">{n.title}</p>
                                     {n.body && <p className="mt-0.5 whitespace-pre-line text-[12.5px] leading-snug text-ink-600 dark:text-ink-300">{n.body}</p>}
                                     <div className="mt-1.5 flex items-center gap-3 text-[11px] text-ink-400">
