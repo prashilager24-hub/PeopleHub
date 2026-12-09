@@ -12,6 +12,7 @@ import History from "@/pages/history";
 import AccessManagementPage from "@/pages/accessManagement";
 import ProfilePage from "@/pages/profile";
 import UserLocationsPage from "@/pages/userLocations";
+import MasterLogPage from "@/pages/masterLog";
 import NotificationsPage from "@/pages/notifications";
 import { PmsIndex, PmsDashboardPage, PmsFeedbackPage, PmsQuarterlyPage, PmsMyQuarterPage, PmsReportPage } from "@/pages/pmsPages";
 import { MyAppraisalPage, AppraisalDepartmentsPage, DepartmentDetailPage, SplitPage, AllocationPage, RequestsPage, PersonPage, HrPostponementsPage, AppraisalSetupPage } from "@/pages/appraisalPages";
@@ -69,6 +70,7 @@ function App() {
         <Route path="/profile/:userId" element={<ProfilePage />} />
         <Route path="/access-management" element={<ProtectedRoute module="accessmgmt"><AccessManagementPage /></ProtectedRoute>} />
         <Route path="/user-locations" element={<ProtectedRoute module="userLocations"><UserLocationsPage /></ProtectedRoute>} />
+        <Route path="/master-log" element={<ProtectedRoute module="masterLog"><MasterLogPage /></ProtectedRoute>} />
         <Route path="/efficiency-report" element={<ProtectedRoute module="perf"><Efficiency /></ProtectedRoute>} />
         <Route path="/dashboard/performance-report" element={<ProtectedRoute module="perf_report"><PerformanceReport /></ProtectedRoute>} />
         <Route path="/Goal-management" element={<ProtectedRoute module="goalmgmt"><GoalManagement /></ProtectedRoute>} />

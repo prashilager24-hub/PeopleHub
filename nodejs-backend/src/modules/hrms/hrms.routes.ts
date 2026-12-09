@@ -8,6 +8,7 @@ import { z } from 'zod';
 import { authenticate } from '../../middlewares/auth';
 import { requireAnyModule, requireModule } from '../../middlewares/permission';
 import { validate } from '../../middlewares/validate';
+import { masterNote } from '../../middlewares/masterLog';
 import { AppError } from '../../utils/AppError';
 import { pool } from '../../config/db';
 import { assessorsOf } from '../access/hierarchy';
@@ -177,9 +178,12 @@ router.post('/documents/:id/verify', requireAnyModule([DE, DO], 'update'), valid
 router.post('/documents/:id/reply/verify', requireModule(DE, 'update'), validate(z.object({ ok: z.boolean(), remarks: text(500), publish: z.boolean().optional() })), wrap(async (req) => { await docs.verifyReply(who(req), id(req.params['id']), req.body.ok, req.body.remarks, !!req.body.publish); return { ok: true }; }));
 router.post('/documents/:id/reply/publish', requireModule(DE, 'update'), wrap(async (req) => { await docs.publishReply(who(req), id(req.params['id'])); return { ok: true }; }));
 router.post('/documents/:id/unpublish', requireModule(DE, 'update'), wrap(async (req) => { await docs.unpublish(who(req), id(req.params['id'])); return { ok: true }; }));
-// the conversation of one employee document (HR Team: any; employee: their own, checked in the service)
-router.get('/documents/:id/log', requireAnyModule([DE, DM, DO]), wrap((req) => docs.documentLog(who(req), id(req.params['id']))));
-router.delete('/documents/:id', requireAnyModule([DC, DE], 'update'), wrap(async (req) => { await docs.remove(who(req), id(req.params['id'])); return { ok: true }; }));
+// delete needs a reason (sent as JSON body); the Master Log keeps it with the document's name
+router.delete('/documents/:id', requireAnyModule([DC, DE], 'update'), validate(z.object({ reason: text(500, 3) })), wrap(async (req, res) => {
+  const d = await docs.remove(who(req), id(req.params['id']), req.body.reason);
+  masterNote(res, `${d.title}${d.owner ? ` of ${d.owner}` : ' (company document)'} · Reason: ${req.body.reason}`);
+  return { ok: true };
+}));
 
 // ── Onboarding (HR) ──
 const O = 'hub_hrms_onboarding';

@@ -7,6 +7,7 @@ import { logger } from './config/logger';
 import { requestId } from './middlewares/requestId';
 import { apiLimiter, publicFormLimiter, publicRolesLimiter } from './middlewares/rateLimiter';
 import { errorHandler, notFoundHandler } from './middlewares/errorHandler';
+import { masterLog } from './middlewares/masterLog';
 
 // Route imports
 import authRouter from './modules/auth/auth.routes';
@@ -35,6 +36,7 @@ import activityRouter from './modules/activity/activity.routes';
 import variablePayRouter from './modules/variablePay/variablePay.routes';
 import hrmsRouter from './modules/hrms/hrms.routes';
 import ideaboxRouter from './modules/ideabox/ideabox.routes';
+import masterLogRouter from './modules/masterlog/masterLog.routes';
 import metaRouter from './modules/users/meta.routes';
 import usersRouter from './modules/users/users.api.routes';
 import monthlyTargetsRouter from './modules/targets/monthlyTargets.routes';
@@ -63,7 +65,7 @@ app.use(
     origin: env.FRONTEND_URL,
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization', 'X-Request-Id', 'X-File-Name'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'X-Request-Id', 'X-File-Name', 'X-Auto'],
   }),
 );
 
@@ -82,6 +84,9 @@ app.use(
     },
   }),
 );
+
+// ── Master Log: one row for every change anyone makes (Admin → Master Log) ──
+app.use(masterLog);
 
 // ── Rate limiting ─────────────────────────────────────────────────────────────
 app.use(apiLimiter);
@@ -207,6 +212,7 @@ app.use(`${BASE}/activity`, activityRouter); // geo location while signed in; Ad
 app.use(`${BASE}/variable-pay`, variablePayRouter);
 app.use(`${BASE}/hrms`, hrmsRouter);
 app.use(`${BASE}/ideabox`, ideaboxRouter); // People Hub → Idea Box (My Ideas, All Ideas)
+app.use(`${BASE}/master-log`, masterLogRouter); // Admin → Master Log (every change anyone makes)
 app.use(BASE, reportsRouter);
 
 // ── Meta/reference data ───────────────────────────────────────────────────────
