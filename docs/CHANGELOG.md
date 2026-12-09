@@ -135,6 +135,19 @@ Restart both. Then, only if needed, restore the backup from step 1. HRMS has an 
 
 ---
 
+## 2026-12-09 — Module briefs and code copies: Idea Box and Document Centre  (commits: see the merge "module-briefs")
+Summary: each module has its own folder under `docs/` with its module brief (for rebuilding it in another codebase),
+a README and a read-only copy of its code.
+### Frontend    – none
+### Backend     – none
+### Database    – none
+### Env / config – none
+### Notes       – `docs/idea-box/` and `docs/document-centre/`: `*-brief.md`, `README.md`, `code/` (same paths as in the
+repo, copied 9 Dec 2026 from main de1ca7e). The copies are not built or run; the live code is unchanged and the copies
+do not update with it.
+
+---
+
 ## 2026-12-09 — Admin → Master Log, delete reasons, signed copies switched off, no notes in the document tables  (commits: not yet)
 Summary: a new Admin page logs every change anyone makes. Deleting a document now needs a reason. The whole signed copy feature is switched off for now (it can be switched back on). Employee document tables no longer show notes, and the Document log button is gone. Uploading and requesting documents work as before. The Idea Box table headers are white again.
 ### Frontend
