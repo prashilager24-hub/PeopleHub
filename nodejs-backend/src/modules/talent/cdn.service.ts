@@ -63,7 +63,7 @@ const MIME: Record<string, string> = { '.pdf': 'application/pdf', '.doc': 'appli
 export async function uploadToCDN(
   buffer: Buffer,
   originalName: string,
-  prefix: 'resumes' | 'jd' | 'cover-letters',
+  prefix: 'resumes' | 'jd' | 'cover-letters' | 'offer-letters',
   mimeType: string,
 ): Promise<UploadResult> {
   const ext = path.extname(originalName).toLowerCase();

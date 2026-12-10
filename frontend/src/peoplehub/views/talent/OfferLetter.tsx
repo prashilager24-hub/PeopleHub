@@ -2,7 +2,7 @@ import { useState, useCallback, useEffect, useRef } from "react"
 import axios from "axios"
 import { renderAsync } from "docx-preview"
 import mammoth from "mammoth"
-import { Download, Loader2, FileText, CheckCircle2, Upload, RefreshCw } from "lucide-react"
+import { Download, Loader2, CheckCircle2, Upload, RefreshCw } from "lucide-react"
 import { NativeSelect, PageHeader, Panel } from "@/peoplehub/blocks/page"
 import { Button, Label, TextInput as Input, toast } from "@/peoplehub/ui"
 
@@ -300,7 +300,7 @@ export function OfferLetter() {
     probation: form.probation,
   }), [])
 
-  async function downloadDocx() {
+  async function downloadPdf() {
     if (!f.offerDate)            { toast.error("Please select the offer date."); return }
     if (!f.name.trim())          { toast.error("Please enter the candidate name."); return }
     if (!f.guardianName.trim())  { toast.error("Please enter the father / guardian name."); return }
@@ -314,15 +314,13 @@ export function OfferLetter() {
     if (!f.joining)              { toast.error("Please select the date of joining."); return }
     setDownloading(true)
     try {
-      const res = await axios.post(`${BASE}/offer-letter/generate`, buildPayload(f), {
+      const res = await axios.post(`${BASE}/offer-letter/generate-pdf`, buildPayload(f), {
         responseType: "blob",
       })
-      const url = URL.createObjectURL(new Blob([res.data], {
-        type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-      }))
+      const url = URL.createObjectURL(new Blob([res.data], { type: "application/pdf" }))
       const a = document.createElement("a")
       a.href = url
-      a.download = `${(f.name || "Offer").replace(/\s+/g, "_")}_Offer_Letter_TapMind.docx`
+      a.download = `${(f.name || "Offer").replace(/\s+/g, "_")}_Offer_Letter_TapMind.pdf`
       a.click()
       URL.revokeObjectURL(url)
       const stored = res.headers["x-offer-letter-path"] as string | undefined
@@ -333,7 +331,7 @@ export function OfferLetter() {
         toast.success("Offer letter downloaded.")
       }
     } catch {
-      toast.error("Failed to generate offer letter.")
+      toast.error("Failed to generate PDF. Please try again.")
     } finally {
       setDownloading(false)
     }
@@ -397,12 +395,12 @@ export function OfferLetter() {
       <PageHeader
         eyebrow="Talent Acquisition"
         title="Offer Letter Generation"
-        description="Fill in the details and download the offer letter as a Word document."
+        description="Fill in the details and download the offer letter as a PDF."
         actions={
           tab === "generate" ? (
-            <Button onClick={downloadDocx} disabled={downloading}>
+            <Button onClick={downloadPdf} disabled={downloading}>
               {downloading ? <Loader2 className="size-4 animate-spin" /> : <Download />}
-              {downloading ? "Generating…" : "Download DOCX"}
+              {downloading ? "Generating PDF…" : "Download PDF"}
             </Button>
           ) : (
             <>
@@ -428,7 +426,7 @@ export function OfferLetter() {
 
       {/* ── Tab switcher ── */}
       <div className="flex gap-1 border-b border-ink-200 dark:border-white/10">
-        {(["generate", "template"] as const).map(t => (
+        {(["generate"] as const).map(t => (
           <button
             key={t}
             onClick={() => setTab(t)}

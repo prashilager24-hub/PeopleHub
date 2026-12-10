@@ -48,6 +48,7 @@ import { publicApplicationsRouter, adminApplicationsRouter } from './modules/tal
 import { getRecentAll } from './modules/talent/talentLogs.service';
 import { offerLetterRouter } from './modules/talent/offerLetter.routes';
 import { newHireNotificationRouter } from './modules/talent/newHireNotification.routes';
+import ldRouter from './modules/ld/ld.routes';
 import { getAllDepartments } from './modules/departments/departments.service';
 
 const app = express();
@@ -93,6 +94,7 @@ const UPLOADS = path.join(__dirname, '..', 'uploads');
 app.use('/uploads/resumes', express.static(path.join(UPLOADS, 'resumes'), { index: false, dotfiles: 'deny' }));
 app.use('/uploads/jd', express.static(path.join(UPLOADS, 'jd'), { index: false, dotfiles: 'deny' }));
 app.use('/uploads/avatars', express.static(path.join(UPLOADS, 'avatars'), { index: false, dotfiles: 'deny' }));
+app.use('/uploads/offer-letters', express.static(path.join(UPLOADS, 'offer-letters'), { index: false, dotfiles: 'deny' }));
 
 // ── Health check ──────────────────────────────────────────────────────────────
 app.get('/health', (_req, res) => {
@@ -227,6 +229,9 @@ app.use(`${BASE}/offer-letter`, authenticate, requireAnyModule(TALENT_PAGES), of
 
 // ── New Hire Notifications ────────────────────────────────────────────────────
 app.use(`${BASE}/new-hire-notifications`, authenticate, requireAnyModule(TALENT_PAGES), newHireNotificationRouter);
+
+// ── L&D (Learning & Development) ─────────────────────────────────────────────
+app.use(`${BASE}/ld`, ldRouter);
 
 // ── Talent: department name list (for dropdowns — no admin module required) ───
 app.get(`${BASE}/talent/departments`, authenticate, requireAnyModule(TALENT_PAGES), async (_req, res) => {

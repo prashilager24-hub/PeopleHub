@@ -399,6 +399,15 @@ adminApplicationsRouter.post('/upload-applicant', handleUpload('resume'), async 
     res.status(400).json({ success: false, message: 'fullName, email, and roleTitle are required.' });
     return;
   }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    res.status(400).json({ success: false, message: 'email must be a valid email address.' });
+    return;
+  }
+  const VALID_NOTICE_PERIODS = ['Immediate', '15 days', '30 days', '45 days', '60 days', '90 days'];
+  if (noticePeriod && !VALID_NOTICE_PERIODS.includes(noticePeriod)) {
+    res.status(400).json({ success: false, message: `noticePeriod must be one of: ${VALID_NOTICE_PERIODS.join(', ')}` });
+    return;
+  }
 
   let resumePath: string | undefined;
   if (req.file) {
@@ -474,6 +483,13 @@ adminApplicationsRouter.get('/:id/logs', async (req: Request, res: Response) => 
   res.json({ success: true, data: logs });
 });
 
+// GET single application by ID
+adminApplicationsRouter.get('/:id', async (req: Request, res: Response) => {
+  const app = await svc.getById(Number(req.params.id));
+  if (!app) { res.status(404).json({ success: false, message: 'Not found' }); return; }
+  res.json({ success: true, data: app });
+});
+
 // GET all applications — supports optional ?page=1&limit=50 for pagination (G-001)
 adminApplicationsRouter.get('/', async (req: Request, res: Response) => {
   const pageParam = req.query.page ? Number(req.query.page) : undefined;
@@ -496,6 +512,7 @@ adminApplicationsRouter.patch('/:id/interview-stage', async (req: Request, res: 
     rejectionReason,
     offeredCtc, expectedDoj,
     expectedCtc, noticePeriod,
+    interviewDate, interviewerName, interviewMode, interviewLink,
   } = req.body as Record<string, string>;
 
   const allowed = ['applied', 'screened', 'l1', 'l2', 'l3', 'offer', 'rejected'];
@@ -526,6 +543,22 @@ adminApplicationsRouter.patch('/:id/interview-stage', async (req: Request, res: 
     }
   }
 
+  // Backend validation for required fields per stage
+  if (stage === 'screened' && !sourcedBy?.trim()) {
+    res.status(400).json({ success: false, message: 'sourcedBy is required when moving to Screened.' });
+    return;
+  }
+  if (['l1', 'l2', 'l3'].includes(stage)) {
+    if (!interviewDate?.trim()) {
+      res.status(400).json({ success: false, message: `interviewDate is required when moving to ${stage.toUpperCase()}.` });
+      return;
+    }
+    if (!interviewerName?.trim()) {
+      res.status(400).json({ success: false, message: `interviewerName is required when moving to ${stage.toUpperCase()}.` });
+      return;
+    }
+  }
+
   // Build field updates
   const updates: Parameters<typeof svc.updateApplication>[1] = {};
   if (stage === 'screened') {
@@ -551,6 +584,23 @@ adminApplicationsRouter.patch('/:id/interview-stage', async (req: Request, res: 
     updates.finalStatus = 'Rejected';
   }
   if (Object.keys(updates).length) await svc.updateApplication(id, updates);
+
+  // Persist interview schedule when moving to l1 / l2 / l3
+  const roundMap: Record<string, number> = { l1: 1, l2: 2, l3: 3 };
+  if (roundMap[stage] && interviewDate) {
+    await pool.query(
+      `INSERT INTO InterviewRounds
+         (applicationId, roundNumber, interviewDate, interviewerName, interviewLink, mode, status)
+       VALUES (?, ?, ?, ?, ?, ?, 'Scheduled')
+       ON DUPLICATE KEY UPDATE
+         interviewDate   = VALUES(interviewDate),
+         interviewerName = VALUES(interviewerName),
+         interviewLink   = COALESCE(VALUES(interviewLink), interviewLink),
+         mode            = COALESCE(VALUES(mode), mode),
+         updatedAt       = CURRENT_TIMESTAMP`,
+      [id, roundMap[stage], interviewDate, interviewerName || null, interviewLink || null, interviewMode || 'online']
+    );
+  }
 
   const updated = await svc.updateInterviewStage(id, stage as any);
   if (!updated) { res.status(404).json({ success: false, message: 'Not found' }); return; }

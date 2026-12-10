@@ -1,6 +1,8 @@
 import path from 'path';
 import fs from 'fs';
+import os from 'os';
 import crypto from 'crypto';
+import { execSync } from 'child_process';
 import { Router, Request, Response } from 'express';
 import multer from 'multer';
 import PizZip from 'pizzip';
@@ -147,6 +149,7 @@ function buildLetterData(body: Record<string, string>): Record<string, string> {
     guardianName,
     addressLine1,
     addressLine2:       addressLine2.trim(),
+    addressFull:        [addressLine1, addressLine2.trim(), city].filter(Boolean).join(' '),
     city,
     state,
     pincode,
@@ -275,6 +278,107 @@ router.post('/generate', async (req: Request, res: Response): Promise<void> => {
   } catch (err) {
     console.error('Offer letter generation error:', err);
     res.status(500).json({ error: 'Failed to generate offer letter' });
+  }
+});
+
+router.post('/generate-pdf', async (req: Request, res: Response): Promise<void> => {
+  try {
+    const { candidateName, designation, annualCtc, joining, applicationId } =
+      req.body as Record<string, string>;
+
+    if (!candidateName || !designation || !annualCtc || !joining) {
+      res.status(400).json({ error: 'Missing required fields' }); return;
+    }
+    const ctc = Number(annualCtc);
+    if (!isFinite(ctc) || ctc < 1) {
+      res.status(400).json({ error: 'annualCtc must be a positive number' }); return;
+    }
+    const variable = Number(req.body.variablePay) || 0;
+    if (variable > ctc) {
+      res.status(400).json({ error: 'variablePay cannot exceed annualCtc' }); return;
+    }
+
+    const data = buildLetterData(req.body as Record<string, string>);
+    const docxBuf = renderTemplate(data);
+
+    const uid = crypto.randomBytes(8).toString('hex');
+    const tmpDocx = path.join(os.tmpdir(), `offer_${uid}.docx`);
+    const tmpPdf  = path.join(os.tmpdir(), `offer_${uid}.pdf`);
+    const tmpPs   = path.join(os.tmpdir(), `offer_${uid}.ps1`);
+
+    fs.writeFileSync(tmpDocx, docxBuf);
+
+    // Use Word COM via PowerShell to convert DOCX → PDF
+    const psScript = [
+      `$w = New-Object -ComObject Word.Application`,
+      `$w.Visible = $false`,
+      `try {`,
+      `  $d = $w.Documents.Open(${JSON.stringify(tmpDocx)})`,
+      `  $d.SaveAs2(${JSON.stringify(tmpPdf)}, 17)`,
+      `  $d.Close($false)`,
+      `} finally {`,
+      `  $w.Quit()`,
+      `  [System.Runtime.InteropServices.Marshal]::ReleaseComObject($w) | Out-Null`,
+      `}`,
+    ].join('\r\n');
+
+    fs.writeFileSync(tmpPs, psScript, 'utf8');
+
+    try {
+      execSync(`powershell -ExecutionPolicy Bypass -NonInteractive -File "${tmpPs}"`, {
+        timeout: 60000,
+        stdio: 'pipe',
+      });
+    } catch (convErr) {
+      console.error('[offer-pdf] Word conversion failed:', (convErr as Error).message);
+      res.status(500).json({ error: 'PDF conversion failed. Ensure Microsoft Word is installed.' });
+      return;
+    } finally {
+      if (fs.existsSync(tmpPs)) fs.unlinkSync(tmpPs);
+      if (fs.existsSync(tmpDocx)) fs.unlinkSync(tmpDocx);
+    }
+
+    if (!fs.existsSync(tmpPdf)) {
+      res.status(500).json({ error: 'PDF was not created.' }); return;
+    }
+
+    const pdfBuf = fs.readFileSync(tmpPdf);
+    fs.unlinkSync(tmpPdf);
+
+    const filename = `${(candidateName || 'Offer').replace(/\s+/g, '_')}_Offer_Letter_TapMind.pdf`;
+
+    // Optionally store and link to applicant record
+    if (applicationId) {
+      try {
+        let storedPath: string | null = null;
+        if (cdnConfigured()) {
+          try {
+            const { cdnUrl } = await uploadToCDN(pdfBuf, filename, 'offer-letters', 'application/pdf');
+            storedPath = cdnUrl;
+          } catch { /* fall through */ }
+        }
+        if (!storedPath) {
+          if (!fs.existsSync(OFFER_LETTERS_DIR)) fs.mkdirSync(OFFER_LETTERS_DIR, { recursive: true });
+          const localName = `offer-${crypto.randomBytes(16).toString('hex')}.pdf`;
+          fs.writeFileSync(path.join(OFFER_LETTERS_DIR, localName), pdfBuf);
+          storedPath = `/uploads/offer-letters/${localName}`;
+        }
+        await svc.updateApplication(Number(applicationId), {
+          offerLetterPath: storedPath,
+          offerLetterData: JSON.stringify(data),
+        });
+        res.setHeader('X-Offer-Letter-Path', storedPath);
+      } catch (uploadErr) {
+        console.error('[offer-pdf] Storage failed:', (uploadErr as Error).message);
+      }
+    }
+
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.send(pdfBuf);
+  } catch (err) {
+    console.error('Offer PDF generation error:', err);
+    res.status(500).json({ error: 'Failed to generate PDF' });
   }
 });
 

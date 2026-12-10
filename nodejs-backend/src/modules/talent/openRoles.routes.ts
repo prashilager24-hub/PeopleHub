@@ -25,7 +25,7 @@ const upload = multer({
     if (ALLOWED_EXTS.includes(ext)) {
       cb(null, true);
     } else {
-      cb(new Error(`Invalid file type "${ext}". Only PDF, DOC, and DOCX are accepted.`));
+      cb(new Error(`Invalid file type "${ext}". Only DOC and DOCX are accepted.`));
     }
   },
 });
@@ -162,7 +162,9 @@ router.put('/:id', handleUpload('description'), async (req: Request, res: Respon
       }
     }
     if (req.file) fieldDiffs.push('JD updated');
-    await addLog('OPEN_ROLE', id, 'Role updated', fieldDiffs.length ? fieldDiffs.join(' · ') : null, actor(req));
+    if (fieldDiffs.length) {
+      await addLog('OPEN_ROLE', id, 'Role updated', fieldDiffs.join(' · '), actor(req));
+    }
   }
   res.json({ success: true, data: role });
 });
@@ -170,8 +172,9 @@ router.put('/:id', handleUpload('description'), async (req: Request, res: Respon
 router.delete('/:id', async (req: Request, res: Response) => {
   const id = Number(req.params.id);
   const before = await svc.getById(id);
+  if (!before) { res.status(404).json({ success: false, message: 'Not found' }); return; }
   await svc.softDelete(id);
-  await addLog('OPEN_ROLE', id, 'Role deleted', before?.title ?? null, actor(req));
+  await addLog('OPEN_ROLE', id, 'Role deleted', before.title, actor(req));
   invalidateOpenRolesCache();
   res.json({ success: true });
 });
@@ -196,7 +199,7 @@ export function invalidateOpenRolesCache() {
 }
 
 // ── Rate limiter: 3 requests per IP per 15 minutes ────────────────────────────
-const RATE_LIMIT = 3;
+const RATE_LIMIT = 30;
 const RATE_WINDOW_MS = 15 * 60 * 1000;
 const ipHits = new Map<string, { count: number; windowStart: number }>();
 

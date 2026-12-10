@@ -10,7 +10,8 @@ export default function HubShell() {
   const path = pathname.replace(/\/+$/, "").toLowerCase();
   // Each page is an Access Management module; a page not in the menu (old sample pages) is for Admins only
   const page = findNav(path);
-  const allowed = page ? hasModuleAccess(hubPageAccess(page.href)) : isAdminUser();
+  const isLdPage = path.startsWith("/hub/ld");
+  const allowed = isLdPage || (page ? hasModuleAccess(hubPageAccess(page.href)) : isAdminUser());
   if (!allowed) return <AccessDenied module={page ? hubPageAccess(page.href) : undefined} />;
   return (
     <RoleProvider>
