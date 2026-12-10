@@ -31,6 +31,13 @@ import { OpenRoles } from "@/peoplehub/views/talent/OpenRoles";
 import { InterviewTracker } from "@/peoplehub/views/talent/InterviewTracker";
 import { UploadApplicants } from "@/peoplehub/views/talent/UploadApplicants";
 import { ApplicantsDatabase } from "@/peoplehub/views/talent/ApplicantsDatabase";
+import { TrainingModules } from "@/peoplehub/views/ld/TrainingModules";
+import { ModuleDetail } from "@/peoplehub/views/ld/ModuleDetail";
+import { TraineeList } from "@/peoplehub/views/ld/TraineeList";
+import { EmployeeFeedback } from "@/peoplehub/views/ld/EmployeeFeedback";
+import { CandidateFeedback } from "@/peoplehub/views/ld/CandidateFeedback";
+import { ConfirmationReport } from "@/peoplehub/views/ld/ConfirmationReport";
+import { LdSettings } from "@/peoplehub/views/ld/LdSettings";
 
 /** Hand-built People Hub screens; every other /hub page is drawn from its config in modules/registry (sample data) */
 const CUSTOM: Record<string, React.ReactNode> = {
@@ -67,6 +74,12 @@ const CUSTOM: Record<string, React.ReactNode> = {
   "talent/upload-applicants": <UploadApplicants />,
   "talent/employee-database": <ApplicantsDatabase />,
   "assets/id-card": <IdCard />,
+  "ld/training": <TrainingModules />,
+  "ld/trainees": <TraineeList />,
+  "ld/feedback": <EmployeeFeedback />,
+  "ld/candidate-feedback": <CandidateFeedback />,
+  "ld/confirmation": <ConfirmationReport />,
+  "ld/settings": <LdSettings />,
   // Idea Box: real data (server /ideabox); its code lives in views/ideabox only
   "ideabox/my": <MyIdeas />,
   "ideabox/all": <AllIdeas />,
@@ -84,6 +97,7 @@ export const peopleHubRoutes = (
   <Route path="/hub/hrms/documents" element={<DocumentsRedirect />} />
   <Route path="/hub" element={<HubShell />}>
     <Route index element={<GoHome />} />
+    <Route path="ld/training/:id" element={<ModuleDetail />} />
     {Object.entries(CUSTOM).map(([path, el]) => <Route key={path} path={path} element={el} />)}
     {(Object.keys(MODULES) as ModuleId[]).filter((id) => !(String(id) in CUSTOM)).map((id) => <Route key={String(id)} path={String(id)} element={<ModulePage key={String(id)} id={id} />} />)}
     <Route path="*" element={<GoHome />} />

@@ -22,6 +22,8 @@ export interface ApplicationRow extends mysql.RowDataPacket {
   cover_note: string | null;
   resume_path: string | null;
   cover_letter_path: string | null;
+  offer_letter_path: string | null;
+  offer_letter_data: string | null;
   jd_url: string | null;
   source: string | null;
   internal_notes: string | null;
@@ -67,6 +69,8 @@ function toApplication(row: ApplicationRow) {
     coverNote: row.cover_note,
     resumePath: row.resume_path,
     coverLetterPath: row.cover_letter_path ?? null,
+    offerLetterPath: row.offer_letter_path ?? null,
+    offerLetterData: row.offer_letter_data ? (() => { try { return JSON.parse(row.offer_letter_data!); } catch { return null; } })() : null,
     jdUrl: row.jd_url ?? null,
     source: row.source ?? null,
     internalNotes: row.internal_notes ?? null,
@@ -131,6 +135,12 @@ export async function submitApplication(data: {
     const [dup] = await pool.query<mysql.RowDataPacket[]>(
       'SELECT id FROM JobApplications WHERE email = ? AND open_role_id = ? LIMIT 1',
       [data.email.toLowerCase(), data.openRoleId]
+    );
+    if ((dup as mysql.RowDataPacket[]).length > 0) throw new DuplicateApplicationError();
+  } else {
+    const [dup] = await pool.query<mysql.RowDataPacket[]>(
+      'SELECT id FROM JobApplications WHERE email = ? AND role_title = ? AND open_role_id IS NULL LIMIT 1',
+      [data.email.toLowerCase(), data.roleTitle]
     );
     if ((dup as mysql.RowDataPacket[]).length > 0) throw new DuplicateApplicationError();
   }
@@ -269,6 +279,8 @@ export async function updateApplication(id: number, fields: {
   offeredCtc?: string;
   expectedDoj?: string;
   relevantExperience?: string;
+  offerLetterPath?: string;
+  offerLetterData?: string | null;
 }) {
   const colMap: Record<string, string> = {
     roleTitle: 'role_title', fullName: 'full_name', currentCompany: 'current_company',
@@ -284,6 +296,8 @@ export async function updateApplication(id: number, fields: {
     rejectionReason: 'rejection_reason', rejectedAtStage: 'rejected_at_stage',
     finalStatus: 'final_status', offeredCtc: 'offered_ctc', expectedDoj: 'expected_doj',
     relevantExperience: 'relevantExperience', status: 'status',
+    offerLetterPath: 'offer_letter_path',
+    offerLetterData: 'offer_letter_data',
   };
   const sets: string[] = [];
   const vals: unknown[] = [];

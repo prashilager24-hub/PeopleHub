@@ -975,7 +975,7 @@ function KanbanCard({ app, stageIdx, onSelect, onOpenWithMove, onFeedback }: {
             </button>
           </div>
         ) : app.interviewStage === "offer" ? (
-          <a href={`/hub/talent/offer-letter?applicantId=${app.id}&name=${encodeURIComponent(app.fullName)}&role=${encodeURIComponent(app.roleTitle)}&location=${encodeURIComponent(app.currentLocation ?? "")}&ctc=${encodeURIComponent(app.offeredCtc ?? app.expectedCtc ?? "")}`}
+          <a href={`/hub/talent/offer-letter?applicationId=${app.id}&name=${encodeURIComponent(app.fullName)}&role=${encodeURIComponent(app.roleTitle)}&location=${encodeURIComponent(app.currentLocation ?? "")}`}
             className="ml-auto inline-flex items-center gap-1.5 text-xs font-bold bg-brand-600 text-white px-3 py-1.5 rounded hover:bg-brand-700 transition-colors">
             <Send className="size-3" /> Send Offer →
           </a>

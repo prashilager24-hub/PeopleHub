@@ -119,8 +119,12 @@ export const NAV: NavModule[] = [
     roles: both,
     children: [
       { title: "Training Modules", href: "/hub/ld/training", roles: both },
+      { title: "Trainee List", href: "/hub/ld/trainees", roles: both },
       { title: "Employee Feedback (30/60/90)", href: "/hub/ld/feedback", roles: both },
+      { title: "Candidate Feedback", href: "/hub/ld/candidate-feedback", roles: both },
+      { title: "Confirmation Report", href: "/hub/ld/confirmation", roles: both },
       { title: "PIP", href: "/hub/ld/pip", roles: both },
+      { title: "Settings", href: "/hub/ld/settings", roles: both },
     ],
   },
   {
