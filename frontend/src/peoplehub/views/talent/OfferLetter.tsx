@@ -2,7 +2,7 @@ import { useState, useCallback, useEffect, useRef } from "react"
 import axios from "axios"
 import { renderAsync } from "docx-preview"
 import mammoth from "mammoth"
-import { Download, Loader2, CheckCircle2, Upload, RefreshCw } from "lucide-react"
+import { Download, Loader2, CheckCircle2, Upload, RefreshCw, FileText } from "lucide-react"
 import { NativeSelect, PageHeader, Panel } from "@/peoplehub/blocks/page"
 import { Button, Label, TextInput as Input, toast } from "@/peoplehub/ui"
 
